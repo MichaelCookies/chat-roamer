@@ -1,0 +1,52 @@
+{
+  "name": "chat-roamer",
+  "version": "1.0.0",
+  "description": "本地多源 AI 会话记忆库与跨助手漫游协作桌面端（支持 AI Studio、Codex、Claude Code、Antigravity）",
+  "author": "Michael Cookies",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "check:client": "node scripts/tasks.mjs check:client",
+    "check:server": "node scripts/tasks.mjs check:server",
+    "check": "node scripts/tasks.mjs check",
+    "build:client": "node scripts/tasks.mjs build:client",
+    "build:server": "node scripts/tasks.mjs build:server",
+    "build": "node scripts/tasks.mjs build",
+    "start": "node --no-warnings dist/server/index.mjs",
+    "gui": "node scripts/gui.mjs",
+    "desktop": "node scripts/tasks.mjs desktop",
+    "desktop:build": "node scripts/tasks.mjs desktop:build",
+    "mcp": "node --no-warnings dist/server/mcp.mjs",
+    "mcp:codex": "node --no-warnings dist/server/mcp-codex.mjs",
+    "test": "node scripts/tasks.mjs test"
+  },
+  "dependencies": {
+    "@material/material-color-utilities": "^0.4.0",
+    "dompurify": "^3.2.5",
+    "fzstd": "^0.1.1",
+    "highlight.js": "^11.11.1",
+    "jsonc-parser": "^3.3.1",
+    "katex": "^0.16.21",
+    "marked": "^15.0.12",
+    "smol-toml": "^1.6.1"
+  },
+  "devDependencies": {
+    "@mdi/js": "^7.4.47",
+    "@types/dompurify": "^3.2.0",
+    "@types/katex": "^0.16.7",
+    "@types/node": "^22.15.0",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "electron": "^35.7.5",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0",
+    "vue-tsc": "^2.2.8"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,459 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const ROOT = process.cwd();
+
+function listFiles(dir: string, ext: string): string[] {
+  const full = path.join(ROOT, dir);
+  if (!fs.existsSync(full)) return [];
+  const results: string[] = [];
+  const stack = [full];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const entryPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(entryPath);
+      } else if (entry.isFile() && entry.name.endsWith(ext)) {
+        results.push(entryPath);
+      }
+    }
+  }
+  return results;
+}
+
+function readStripCssComments(filePath: string): string {
+  return fs.readFileSync(filePath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+function extractTemplate(vueSource: string): string {
+  const start = vueSource.indexOf("<template>");
+  const end = vueSource.lastIndexOf("</template>");
+  if (start < 0 || end <= start) return "";
+  return vueSource
+    .slice(start + "<template>".length, end)
+    .replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function extractBalancedBlock(text: string, openBraceIndex: number): { body: string; endIndex: number } {
+  let depth = 0;
+  for (let i = openBraceIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        return { body: text.slice(openBraceIndex + 1, i), endIndex: i };
+      }
+    }
+  }
+  throw new Error(`Unclosed brace starting at offset ${openBraceIndex}`);
+}
+
+const BANNED_UI_PATTERN =
+  /·|停笔|收信|信箱|邮箱|投递上下文|加入信箱|寻址方式|唤醒链上限|下轮发话捎带|CLI 后台续跑|链路 0 \/ 3|能力查询 API/;
+
+test("UI 模板文案不含中间点与淘汰后端术语", () => {
+  const vueFiles = [
+    path.join(ROOT, "src/App.vue"),
+    ...listFiles("src/components", ".vue"),
+    ...listFiles("src/pages", ".vue"),
+  ];
+  assert.ok(vueFiles.length > 0);
+  for (const file of vueFiles) {
+    const template = extractTemplate(fs.readFileSync(file, "utf8"));
+    const match = template.match(BANNED_UI_PATTERN);
+    assert.equal(
+      match,
+      null,
+      `${path.relative(ROOT, file)} 出现禁用文案：${match?.[0] ?? ""}`,
+    );
+  }
+  const formatSrc = fs.readFileSync(path.join(ROOT, "src/lib/format.ts"), "utf8");
+  assert.ok(!formatSrc.includes("·"), "src/lib/format.ts 不得包含违禁中间点 ·");
+});
+
+test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
+  const vueFiles = [...listFiles("src/components", ".vue"), ...listFiles("src/pages", ".vue")];
+  for (const file of vueFiles) {
+    const template = extractTemplate(fs.readFileSync(file, "utf8"));
+    assert.ok(
+      !template.includes("md3e-select--pill"),
+      `${path.relative(ROOT, file)} 仍使用已淘汰的 md3e-select--pill`,
+    );
+    assert.ok(
+      !/<select\b/i.test(template),
+      `${path.relative(ROOT, file)} 禁止使用原生 <select> 下拉框（请使用 AppSelectMenu）`,
+    );
+    const inputs = template.match(/<input\b[^>]*>/gi) ?? [];
+    for (const tag of inputs) {
+      if (!/type\s*=\s*["']checkbox["']/i.test(tag)) continue;
+      assert.ok(
+        /md3e-switch-input|filter-cli-checkbox-input/.test(tag),
+        `${path.relative(ROOT, file)} 发现未经封装的原生 checkbox：${tag}`,
+      );
+    }
+  }
+});
+
+test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () => {
+  const cssFiles = listFiles("src/styles", ".css");
+  assert.ok(cssFiles.length > 0);
+  for (const file of cssFiles) {
+    const css = readStripCssComments(file);
+    const badPadding = css.match(/padding\s*:\s*0\s+\d+px\s+1px\b/i);
+    assert.equal(
+      badPadding,
+      null,
+      `${path.relative(ROOT, file)} 存在非对称 1px 内边距补偿：${badPadding?.[0] ?? ""}`,
+    );
+  }
+});
+
+test("动画关键帧须位于顶层（@layer 外）、不耦合定位偏移且带 both 填充", () => {
+  const cssFiles = listFiles("src/styles", ".css");
+  for (const file of cssFiles) {
+    const css = readStripCssComments(file);
+    let depth = 0;
+    for (let i = 0; i < css.length; i++) {
+      const ch = css[i];
+      if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+      } else if (ch === "@" && css.startsWith("@keyframes", i)) {
+        assert.equal(
+          depth,
+          0,
+          `${path.relative(ROOT, file)} 的 @keyframes 不得嵌套在 @layer/@media 内部`,
+        );
+        const openBrace = css.indexOf("{", i);
+        assert.ok(openBrace > i);
+        const { body, endIndex } = extractBalancedBlock(css, openBrace);
+        assert.ok(
+          !/translateX?\(\s*-50%/i.test(body),
+          `${path.relative(ROOT, file)} 的 @keyframes 不得包含 translateX(-50%) 居中偏移`,
+        );
+        i = endIndex;
+      }
+    }
+  }
+
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  for (const selector of [
+    ".md3e-menu-surface",
+    ".md3e-menu-surface.is-up",
+    ".md3e-menu-surface.is-contained",
+  ]) {
+    const idx = componentsCss.indexOf(`${selector} {`);
+    assert.ok(idx >= 0, `缺少 ${selector} 样式块`);
+    const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
+    const animMatch = body.match(/animation\s*:[^;]+;/);
+    assert.ok(animMatch, `${selector} 缺少 animation 声明`);
+    assert.ok(/\bboth\b/.test(animMatch[0]), `${selector} 的 animation 须包含 both 填充模式`);
+  }
+});
+
+test("禁用普通组件点按圆角塌缩、过冲曲线、hover 上浮位移并适配 reduced-motion", () => {
+  const cssFiles = listFiles("src/styles", ".css");
+  for (const file of cssFiles) {
+    const css = readStripCssComments(file);
+
+    // 1. 禁止普通按钮、标签与卡片在 :active 时改变 border-radius
+    for (const selRe of [
+      /\.md3e-btn:active[^{]*\{/g,
+      /\.md3e-chip:active[^{]*\{/g,
+      /\.md3e-card--interactive:active[^{]*\{/g,
+    ]) {
+      for (const m of css.matchAll(selRe)) {
+        const braceIdx = css.indexOf("{", m.index!);
+        const { body } = extractBalancedBlock(css, braceIdx);
+        assert.ok(
+          !/border-radius\s*:/.test(body),
+          `${path.relative(ROOT, file)} 禁止 ${m[0].slice(0, -1)} 修改 border-radius`,
+        );
+      }
+    }
+
+    // 2. 禁止 y1 > 1 或 y2 > 1 的过冲弹跳 cubic-bezier
+    const beziers = css.matchAll(/cubic-bezier\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^)]+)\)/g);
+    for (const m of beziers) {
+      const y1 = Number(m[2]);
+      const y2 = Number(m[4]);
+      assert.ok(
+        Number.isFinite(y1) && Number.isFinite(y2) && y1 >= 0 && y1 <= 1 && y2 >= 0 && y2 <= 1,
+        `${path.relative(ROOT, file)} 禁止过冲或负向回弹曲线：${m[0]}`,
+      );
+    }
+
+    // 3. 禁止 :hover 触发垂直上浮位移 translateY(-...)
+    for (const m of css.matchAll(/([^{};]*:hover[^{};]*)\{/g)) {
+      const braceIdx = css.indexOf("{", m.index!);
+      const { body } = extractBalancedBlock(css, braceIdx);
+      assert.ok(
+        !/translateY\(\s*-/.test(body),
+        `${path.relative(ROOT, file)} 禁止 ${m[1].trim()} 使用向上悬停位移`,
+      );
+    }
+  }
+
+  // 4. reduced-motion 覆盖弹窗、浮层、折叠面板、页面转场与加载动画
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const rmIdx = componentsCss.indexOf("@media (prefers-reduced-motion: reduce)");
+  assert.ok(rmIdx >= 0, "components.css 缺少 prefers-reduced-motion 适配");
+  const { body: rmBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", rmIdx));
+  for (const requiredSelector of [
+    ".md3e-dialog",
+    ".md3e-menu-surface",
+    ".md3e-collapse",
+    ".md3e-popover-enter-active",
+    ".md3e-page-enter-active",
+    ".md3e-loading-shape",
+    ".md3e-spinner",
+    ".md3e-inline-spinner",
+  ]) {
+    assert.ok(rmBody.includes(requiredSelector), `prefers-reduced-motion 缺少 ${requiredSelector}`);
+  }
+  assert.ok(/animation\s*:\s*none/.test(rmBody));
+  assert.ok(/transition-duration\s*:/.test(rmBody));
+});
+
+test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、零等待路由转场与统一动效入口", () => {
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  assert.ok(componentsCss.includes("@starting-style"), "components.css 缺少弹窗 @starting-style 入场过渡");
+  assert.ok(componentsCss.includes("allow-discrete"), "components.css 缺少弹窗 allow-discrete 退场过渡");
+  assert.ok(componentsCss.includes(".md3e-collapse"), "components.css 缺少 .md3e-collapse 平滑折叠原语");
+  assert.ok(componentsCss.includes(".md3e-collapse.is-instant"), "components.css 缺少超长折叠降级开关 .is-instant");
+  assert.ok(componentsCss.includes(".md3e-page-enter-active"), "components.css 缺少 .md3e-page-enter-active 路由转场");
+  assert.ok(!componentsCss.includes(".md3e-page-leave-active"), "路由转场须零等待，不得包含 .md3e-page-leave-active");
+
+  const appearanceVue = fs.readFileSync(
+    path.join(ROOT, "src/components/AppearanceDialog.vue"),
+    "utf8",
+  );
+  assert.ok(!appearanceVue.includes("Expressive 弹性"), "AppearanceDialog 不应再保留已淘汰的动效方案开关");
+  assert.ok(!appearanceVue.includes("交互动效方案"), "AppearanceDialog 不应再展示冗余动效方案分组");
+});
+
+test("Markdown 表格容器保持标准 table 布局（禁止 display: block 破坏列宽）", () => {
+  const proseCss = readStripCssComments(path.join(ROOT, "src/styles/prose.css"));
+  const tableIdx = proseCss.indexOf(".article-prose table {");
+  assert.ok(tableIdx >= 0, "prose.css 缺少 .article-prose table 样式块");
+  const { body } = extractBalancedBlock(proseCss, proseCss.indexOf("{", tableIdx));
+  assert.ok(!/display\s*:\s*block\b/i.test(body), ".article-prose table 不得使用 display: block");
+  assert.ok(proseCss.includes(".article-prose .md-table-wrap"), "prose.css 缺少 .md-table-wrap 滚动容器");
+});
+
+test("交互遮罩伪元素须继承圆角，且组件样式表无重复或废弃原语", () => {
+  const cssFiles = listFiles("src/styles", ".css");
+  for (const file of cssFiles) {
+    const css = readStripCssComments(file);
+    for (const m of css.matchAll(/([^{};]*::(?:before|after)[^{};]*)\{/g)) {
+      const braceIdx = css.indexOf("{", m.index!);
+      const { body } = extractBalancedBlock(css, braceIdx);
+      if (/position\s*:\s*absolute\b/i.test(body) && /inset\s*:\s*0\b/i.test(body)) {
+        assert.ok(
+          /border-radius\s*:\s*inherit\b/i.test(body),
+          `${path.relative(ROOT, file)} 的 ${m[1].trim()} 使用了 inset: 0 遮罩但缺少 border-radius: inherit`,
+        );
+      }
+    }
+  }
+
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const menuItemDefs = [...componentsCss.matchAll(/\.md3e-menu-item\s*\{/g)];
+  assert.equal(menuItemDefs.length, 1, "components.css 中的 .md3e-menu-item 定义必须唯一");
+  assert.ok(!/\.md3e-menu\s*\{/.test(componentsCss), "components.css 不得保留已淘汰的 .md3e-menu");
+  assert.ok(!componentsCss.includes(".md3e-select--pill"), "components.css 不得保留已淘汰的 .md3e-select--pill");
+
+  const spinnerIdx = componentsCss.indexOf(".md3e-spinner {");
+  assert.ok(spinnerIdx >= 0, "components.css 缺少 .md3e-spinner 样式块");
+  const { body: spinnerBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", spinnerIdx));
+  assert.ok(!/background-color\s*:/i.test(spinnerBody), ".md3e-spinner 默认无容器模式不应自带圆形 background-color");
+  assert.ok(!/border-radius\s*:\s*50%/i.test(spinnerBody), ".md3e-spinner 默认无容器模式不应自带 border-radius: 50%");
+});
+
+test("浮层菜单表面须自适应内容宽度、裁剪溢出且模板禁止写死固定宽度", () => {
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const surfaceIdx = componentsCss.indexOf(".md3e-menu-surface {");
+  assert.ok(surfaceIdx >= 0, "components.css 缺少 .md3e-menu-surface 样式块");
+  const { body: surfaceBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", surfaceIdx));
+  assert.ok(/width\s*:\s*max-content\b/i.test(surfaceBody), ".md3e-menu-surface 须声明 width: max-content");
+  assert.ok(/overflow\s*:\s*hidden\b/i.test(surfaceBody), ".md3e-menu-surface 须声明 overflow: hidden");
+
+  const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  for (const selector of [".source-dropdown-menu {", ".app-select-menu {"]) {
+    const idx = layoutCss.indexOf(selector);
+    assert.ok(idx >= 0, `layout.css 缺少 ${selector}`);
+    const { body } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", idx));
+    assert.ok(/width\s*:\s*max-content\b/i.test(body), `${selector} 须声明 width: max-content`);
+    assert.ok(/overflow\s*:\s*hidden\b/i.test(body), `${selector} 须声明 overflow: hidden`);
+  }
+
+  const vueFiles = [...listFiles("src/components", ".vue"), ...listFiles("src/pages", ".vue")];
+  for (const file of vueFiles) {
+    const template = extractTemplate(fs.readFileSync(file, "utf8"));
+    for (const tag of template.match(/<div\b[^>]*md3e-menu-surface[^>]*>/gi) ?? []) {
+      const styleMatch = tag.match(/style\s*=\s*"([^"]*)"/i);
+      if (styleMatch) {
+        assert.ok(
+          !/(?:^|[;\s])width\s*:\s*\d+px/i.test(styleMatch[1]),
+          `${path.relative(ROOT, file)} 的浮层菜单不得写死固定 width:px（请使用 min-width）：${styleMatch[1]}`,
+        );
+      }
+    }
+  }
+});
+
+test("桌面固定工作区与零套娃滚动守卫：禁止整页灰槽、网页底栏及工具日志与追问外框内层滚动条", () => {
+  const baseCss = readStripCssComments(path.join(ROOT, "src/styles/base.css"));
+  assert.ok(!/scrollbar-gutter\s*:\s*stable/i.test(baseCss), "base.css 不得开启整页常驻 scrollbar-gutter: stable");
+  assert.ok(/scrollbar-width\s*:\s*none/i.test(baseCss), "base.css 须隐藏原生浏览器灰轨滚动条");
+
+  for (const cssFile of listFiles("src/styles", ".css")) {
+    const cssText = readStripCssComments(cssFile);
+    assert.ok(
+      !/scrollbar-width\s*:\s*(?:thin|auto)\b/i.test(cssText),
+      `${path.relative(ROOT, cssFile)} 不得局部恢复 scrollbar-width: thin/auto，以免出现原生与悬浮双滑块重叠`,
+    );
+  }
+
+  const appVue = fs.readFileSync(path.join(ROOT, "src/App.vue"), "utf8");
+  assert.ok(!/<footer\b[^>]*app-footer/i.test(appVue), "App.vue 不得保留网页式底部版权栏");
+  assert.ok(appVue.includes("OverlayScrollThumb"), "App.vue 须挂载全局自动隐藏悬浮滑块");
+
+  const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  const shellIdx = layoutCss.indexOf(".app-shell {");
+  assert.ok(shellIdx >= 0);
+  const { body: shellBody } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", shellIdx));
+  assert.ok(/height\s*:\s*100dvh\b/i.test(shellBody), ".app-shell 须固定 100dvh 桌面工作区高度");
+  assert.ok(/overflow\s*:\s*hidden\b/i.test(shellBody), ".app-shell 外层须锁定 overflow: hidden");
+
+  const logIdx = layoutCss.indexOf(".mcp-call-log {");
+  assert.ok(logIdx >= 0);
+  const { body: logBody } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", logIdx));
+  assert.ok(!/overflow(?:-y)?\s*:\s*auto\b/i.test(logBody), ".mcp-call-log 不得嵌套内层纵向滚动条");
+
+  const chatCss = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
+  for (const selector of [".tool-step-pre {", ".reader-composer-popover {"]) {
+    const idx = chatCss.indexOf(selector);
+    assert.ok(idx >= 0, `chat.css 缺少 ${selector}`);
+    const { body } = extractBalancedBlock(chatCss, chatCss.indexOf("{", idx));
+    assert.ok(!/overflow(?:-y)?\s*:\s*auto\b/i.test(body), `${selector} 不得嵌套纵向滚动条`);
+  }
+});
+
+test("总览页受控 KeepAlive 保活、停用态路由守卫与按帧渐进挂载守卫", () => {
+  const appVue = fs.readFileSync(path.join(ROOT, "src/App.vue"), "utf8");
+  assert.ok(
+    /<KeepAlive\b[^>]*include="SourceOverviewPage"/i.test(appVue),
+    "App.vue 须使用受控 <KeepAlive include=\"SourceOverviewPage\"> 保活总览页",
+  );
+
+  const overviewVue = fs.readFileSync(
+    path.join(ROOT, "src/pages/SourceOverviewPage.vue"),
+    "utf8",
+  );
+  assert.ok(
+    /defineOptions\(\{\s*name:\s*"SourceOverviewPage"/m.test(overviewVue),
+    "SourceOverviewPage.vue 须显式声明组件名 SourceOverviewPage 以匹配 KeepAlive",
+  );
+  assert.ok(
+    overviewVue.includes("onActivated") &&
+      overviewVue.includes("onDeactivated") &&
+      overviewVue.includes("if (!isPageActive.value) return;"),
+    "SourceOverviewPage.vue 须在停用态冻结路由监听并在激活时恢复滚动与阅读进度",
+  );
+  const pageActiveDeclIdx = overviewVue.indexOf("const isPageActive =");
+  const lastActiveDeclIdx = overviewVue.indexOf("const lastActiveSourceId =");
+  const activeSourceDeclIdx = overviewVue.indexOf("const activeSourceId =");
+  assert.ok(
+    pageActiveDeclIdx >= 0 &&
+      lastActiveDeclIdx >= 0 &&
+      activeSourceDeclIdx >= 0 &&
+      pageActiveDeclIdx < activeSourceDeclIdx &&
+      lastActiveDeclIdx < activeSourceDeclIdx,
+    "SourceOverviewPage.vue 中 isPageActive / lastActiveSourceId 须在 activeSourceId 之前声明以防止初始化白屏",
+  );
+  assert.ok(
+    overviewVue.includes("requestAnimationFrame") &&
+      overviewVue.includes("v-for=\"item in visibleCards\""),
+    "SourceOverviewPage.vue 须通过 requestAnimationFrame 按帧分批挂载会话卡片",
+  );
+
+  const markdownTs = fs.readFileSync(
+    path.join(ROOT, "src/lib/markdown.ts"),
+    "utf8",
+  );
+  assert.ok(
+    markdownTs.includes("MAX_HIGHLIGHT_CODE_CHARS"),
+    "markdown.ts 须限制超长单代码块同步语法高亮上限以防止切页掉帧",
+  );
+});
+
+test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const groupIdx = componentsCss.indexOf(".md3e-connected-group {");
+  assert.ok(groupIdx >= 0, "components.css 缺少 .md3e-connected-group 样式块");
+  const { body: groupBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", groupIdx));
+  assert.ok(/gap\s*:\s*2px\b/i.test(groupBody), ".md3e-connected-group 须使用 2px 细缝");
+
+  const activeIdx = componentsCss.indexOf(".md3e-connected-item.is-active {");
+  assert.ok(activeIdx >= 0, "components.css 缺少 .md3e-connected-item.is-active 样式块");
+  const { body: activeBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", activeIdx));
+  assert.ok(
+    /border-radius\s*:\s*var\(--connected-pill-radius\)/i.test(activeBody),
+    ".md3e-connected-item.is-active 须使用有界胶囊半径 --connected-pill-radius 实现平滑圆角形变",
+  );
+  assert.ok(
+    !/var\(--m3-shape-full\)|9999px/i.test(activeBody),
+    ".md3e-connected-item.is-active 不得使用 9999px/--m3-shape-full 以免浏览器跳过圆角插值动画",
+  );
+  assert.ok(
+    componentsCss.includes(".md3e-tab-panel-enter-active"),
+    "components.css 缺少 .md3e-tab-panel-enter-active Tab 内容过渡",
+  );
+  assert.ok(
+    componentsCss.includes(".md3e-connected-item,\n") || componentsCss.includes(".md3e-connected-item,"),
+    "prefers-reduced-motion 须覆盖 .md3e-connected-item",
+  );
+
+  const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  const switcherIdx = layoutCss.indexOf(".source-switcher-trigger {");
+  assert.ok(switcherIdx >= 0, "layout.css 缺少 .source-switcher-trigger");
+  const { body: switcherBody } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", switcherIdx));
+  assert.ok(
+    !/var\(--m3-secondary-container\)/.test(switcherBody),
+    "顶栏 .source-switcher-trigger 不得使用蓝色胶囊底纹",
+  );
+
+  const pluginsDialog = fs.readFileSync(
+    path.join(ROOT, "src/components/SourcePluginsDialog.vue"),
+    "utf8",
+  );
+  assert.ok(
+    !pluginsDialog.includes("md3e-btn--outlined"),
+    "SourcePluginsDialog.vue 不得使用带边框胶囊按钮 md3e-btn--outlined",
+  );
+
+  for (const relPath of [
+    "src/components/SearchDialog.vue",
+    "src/components/overview/ConversationBreakdownCard.vue",
+    "src/components/ReferencePickerDialog.vue",
+    "src/components/AutoCollabDialog.vue",
+    "src/components/QueueDialog.vue",
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
+    assert.ok(src.includes("md3e-connected-group"), `${relPath} 必须使用 .md3e-connected-group`);
+  }
+
+  for (const relPath of [
+    "src/components/QueueDialog.vue",
+    "src/pages/ReaderPage.vue",
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
+    assert.ok(src.includes("PendingMailCard"), `${relPath} 必须复用共享组件 PendingMailCard`);
+  }
+});

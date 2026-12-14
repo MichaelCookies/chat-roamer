@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import AppIcon from "./AppIcon.vue";
+
+export interface SelectMenuOption {
+  value: string;
+  label: string;
+}
+
+const props = withDefaults(
+  defineProps<{
+    modelValue: string;
+    options: SelectMenuOption[];
+    label: string;
+    variant?: "pill" | "plain" | "field";
+    align?: "left" | "right";
+    disabled?: boolean;
+  }>(),
+  {
+    variant: "pill",
+    align: "left",
+    disabled: false,
+  },
+);
+
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+}>();
+
+const open = ref(false);
+const rootRef = ref<HTMLElement | null>(null);
+
+const currentLabel = computed(
+  () =>
+    props.options.find((opt) => opt.value === props.modelValue)?.label ??
+    props.options[0]?.label ??
+    "",
+);
+
+function selectOption(value: string) {
+  open.value = false;
+  if (value !== props.modelValue) {
+    emit("update:modelValue", value);
+  }
+}
+
+function onDocumentClick(event: MouseEvent) {
+  if (!open.value) return;
+  const el = rootRef.value;
+  if (el && !el.contains(event.target as Node)) {
+    open.value = false;
+  }
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.key === "Escape" && open.value) {
+    open.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener("click", onDocumentClick);
+  window.addEventListener("keydown", onKeyDown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("click", onDocumentClick);
+  window.removeEventListener("keydown", onKeyDown);
+});
+</script>
+
+<template>
+  <div ref="rootRef" class="app-select-wrap" :class="{ 'is-block': variant === 'field' }">
+    <button
+      type="button"
+      :class="variant === 'plain' ? 'app-select-plain' : variant === 'field' ? 'app-select-field' : 'app-select-pill'"
+      :aria-label="label"
+      aria-haspopup="listbox"
+      :aria-expanded="open"
+      :disabled="disabled"
+      @click="!disabled && (open = !open)"
+    >
+      <span>{{ currentLabel }}</span>
+      <AppIcon name="chevron-down" :size="15" />
+    </button>
+
+    <Transition name="md3e-menu">
+      <div
+        v-if="open"
+        class="app-select-menu"
+        :class="{ 'is-right': align === 'right' }"
+        role="listbox"
+        :aria-label="label"
+      >
+        <button
+          v-for="opt in options"
+          :key="opt.value"
+          type="button"
+          role="option"
+          :aria-selected="opt.value === modelValue"
+          class="source-dropdown-item"
+          :class="{ 'is-active': opt.value === modelValue }"
+          @click="selectOption(opt.value)"
+        >
+          <span class="source-dropdown-name">{{ opt.label }}</span>
+          <AppIcon
+            v-if="opt.value === modelValue"
+            name="check"
+            :size="15"
+          />
+        </button>
+      </div>
+    </Transition>
+  </div>
+</template>

@@ -1,0 +1,475 @@
+export type SourceId = string;
+
+export type ThreadKind = "user" | "subagent" | "guardian" | "system";
+export type CodexThreadKind = ThreadKind;
+
+export interface SourceCapabilities {
+  supportsClientFileImport?: boolean;
+  supportsDeepLink?: boolean;
+  deepLinkPlaceholder?: string;
+  deepLinkPrefixes?: string[];
+  acceptsUuidDeepLink?: boolean;
+  externalOpenLabel?: string;
+  supportsArchivedScope?: boolean;
+  supportsInternalScope?: boolean;
+  supportsCliScope?: boolean;
+  cliScopeLabel?: string;
+  supportsWorkspaceCwd?: boolean;
+  supportsToolCalls?: boolean;
+  supportsGrounding?: boolean;
+}
+
+export interface SourcePluginSummary {
+  id: SourceId;
+  name: string;
+  title: string;
+  description: string;
+  icon: string;
+  enabled: boolean;
+  rootDir: string;
+  defaultDirHint: string;
+  dirExists: boolean;
+  capabilities: SourceCapabilities;
+}
+
+export type McpToolName =
+  | "archive_list_sources"
+  | "archive_list_conversations"
+  | "archive_read_conversation"
+  | "archive_search"
+  | "archive_project_progress"
+  | "archive_enqueue_context"
+  | "archive_pull_context"
+  | "archive_wait_for_context";
+
+export interface McpToolSpec {
+  name: McpToolName;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface McpPrivacyPolicy {
+  allowThoughts: boolean;
+  allowArchived: boolean;
+  allowInternal: boolean;
+}
+
+export type SendModePreference = "auto" | "now" | "next";
+
+export interface McpConfig {
+  allowInjection: boolean;
+  allowAutoWake: boolean;
+  enabled: boolean;
+  exposedSources: SourceId[];
+  enabledTools: McpToolName[];
+  privacy: McpPrivacyPolicy;
+  defaultSendMode: SendModePreference;
+  defaultMaxHops: number;
+  preferredPort: number;
+}
+
+export interface McpConfigPatch {
+  allowInjection?: boolean;
+  allowAutoWake?: boolean;
+  enabled?: boolean;
+  exposedSources?: SourceId[];
+  enabledTools?: McpToolName[];
+  privacy?: Partial<McpPrivacyPolicy>;
+  defaultSendMode?: SendModePreference;
+  defaultMaxHops?: number;
+  preferredPort?: number;
+}
+
+export interface McpEffectiveSourceSummary {
+  id: SourceId;
+  name: string;
+  title: string;
+  dirExists: boolean;
+  capabilities: SourceCapabilities;
+}
+
+export interface McpCapabilitiesResponse {
+  enabled: boolean;
+  endpoint: string;
+  sseEndpoint: string;
+  stdioEntryPath: string;
+  stdioCommand?: string;
+  stdioArgs?: string[];
+  stdioEnv?: Record<string, string>;
+  protocolVersions: string[];
+  effectiveSources: McpEffectiveSourceSummary[];
+  effectiveTools: McpToolSpec[];
+  privacy: McpPrivacyPolicy;
+}
+
+export interface McpClientSessionSummary {
+  sessionId: string;
+  clientName: string;
+  clientVersion?: string;
+  transport: "streamable-http" | "sse" | "stdio-bridge";
+  connectedAt: string;
+  lastActiveAt: string;
+  callCount: number;
+  activeStream: boolean;
+}
+
+export interface McpCallLogEntry {
+  id: string;
+  timestamp: string;
+  sessionId: string;
+  clientName: string;
+  transport: "streamable-http" | "sse" | "stdio-bridge";
+  method: string;
+  toolName?: string;
+  argsSummary?: string;
+  durationMs: number;
+  ok: boolean;
+  blocked?: boolean;
+  errorMessage?: string;
+}
+
+export interface McpStatusResponse {
+  config: McpConfig;
+  endpoint: string;
+  sseEndpoint: string;
+  stdioEntryPath: string;
+  stdioCommand?: string;
+  stdioArgs?: string[];
+  stdioEnv?: Record<string, string>;
+  capabilitiesEndpoint: string;
+  protocolVersions: string[];
+  availableSources: SourcePluginSummary[];
+  effectiveSources: McpEffectiveSourceSummary[];
+  availableTools: McpToolSpec[];
+  effectiveTools: McpToolSpec[];
+  telemetry: {
+    activeStreams: number;
+    totalCalls: number;
+    blockedCalls: number;
+    sessions: McpClientSessionSummary[];
+    recentCalls: McpCallLogEntry[];
+  };
+}
+
+export interface SourcesStatusResponse {
+  sources: SourcePluginSummary[];
+}
+
+export interface EnvironmentInfoItem {
+  label: string;
+  value: string;
+  mono?: boolean;
+  href?: string;
+}
+
+export interface GroundingSource {
+  referenceNumber: number;
+  title: string;
+  uri: string;
+}
+
+export interface GroundingSegment {
+  index: number;
+  footnoteNumber: number;
+  uri: string;
+}
+
+export interface GroundingInfo {
+  webSearchQueries: string[];
+  groundingSources: GroundingSource[];
+  corroborationSegments: GroundingSegment[];
+}
+
+export interface ThoughtBlock {
+  text: string;
+  tokenCount: number;
+  thinkingBudget?: number;
+  createTime?: string;
+  steps: string[];
+}
+
+export interface ToolCallFileChange {
+  path: string;
+  kind: string;
+  diff?: string;
+}
+
+export interface ToolCallStep {
+  id: string;
+  kind: "command" | "fileChange" | "mcp" | "imageView" | "subAgent" | "other";
+  title: string;
+  status?: string;
+  exitCode?: number;
+  durationMs?: number;
+  input?: string;
+  output?: string;
+  files?: ToolCallFileChange[];
+}
+
+export interface MessageAttachment {
+  kind: "image" | "document" | "externalLink" | "unsupported";
+  mediaType?: "image" | "document";
+  label: string;
+  id?: string;
+  url?: string;
+  mimeType?: string;
+  dataUrl?: string;
+  tokenCount?: number;
+}
+
+export interface QuestionReplyItem {
+  question: string;
+  answer: string;
+}
+
+export interface QuestionPromptItem {
+  header?: string;
+  question: string;
+  options: string[];
+  selectedAnswer?: string;
+}
+
+export interface UserAnnotationItem {
+  sourceLabel?: string;
+  sourceUri?: string;
+  target?: string;
+  comment: string;
+  hasImage?: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  turnNumber: number;
+  role: "user" | "model";
+  text: string;
+  tokenCount?: number;
+  createTime?: string;
+  finishReason?: string;
+  errorMessage?: string;
+  model?: string;
+  reasoningEffort?: string;
+  thought?: ThoughtBlock;
+  toolCalls?: ToolCallStep[];
+  grounding?: GroundingInfo;
+  attachments?: MessageAttachment[];
+  questionReplies?: QuestionReplyItem[];
+  questionPrompts?: QuestionPromptItem[];
+  annotations?: UserAnnotationItem[];
+}
+
+export interface ConversationStats {
+  turnCount: number;
+  userMessageCount: number;
+  modelMessageCount: number;
+  thoughtCount: number;
+  groundingCount: number;
+  attachmentCount: number;
+  toolCallCount?: number;
+  userTokens: number;
+  modelTokens: number;
+  thoughtTokens: number;
+  totalTokens: number;
+  tokenBreakdownAvailable?: boolean;
+  charCount: number;
+}
+
+export interface ConversationMeta {
+  starred: boolean;
+  tags: string[];
+  note: string;
+}
+
+export interface ConversationSummary {
+  activityState?: ActivityState;
+  lastActivityAt?: string;
+  id: string;
+  source: SourceId;
+  filename: string;
+  title: string;
+  model: string;
+  modelLabel: string;
+  sizeBytes: number;
+  updatedAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  preview: string;
+  hasSystemInstruction: boolean;
+  searchEnabled: boolean;
+  sourceUri?: string;
+  cwd?: string;
+  gitBranch?: string;
+  archived?: boolean;
+  clientChannel?: "desktop" | "cli";
+  clientChannelLabel?: string;
+  threadKind?: ThreadKind;
+  threadKindLabel?: string;
+  parentThreadId?: string;
+  segmentCount?: number;
+  stats: ConversationStats;
+  meta: ConversationMeta;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  liveCursor?: string;
+  environmentInfo: EnvironmentInfoItem[];
+  systemInstruction: string;
+  citations: string[];
+  pendingInputs: Array<{ role: string; text: string }>;
+  rawMeta?: Record<string, unknown>;
+  messages: ChatMessage[];
+}
+
+export interface SearchMatch {
+  messageId: string;
+  turnNumber: number;
+  role: "user" | "model";
+  inThought: boolean;
+  snippet: string;
+}
+
+export interface SearchHit {
+  conversationId: string;
+  source: SourceId;
+  title: string;
+  modelLabel: string;
+  updatedAt: string;
+  archived?: boolean;
+  cwd?: string;
+  clientChannel?: "desktop" | "cli";
+  clientChannelLabel?: string;
+  threadKind?: ThreadKind;
+  totalMatches: number;
+  matches: SearchMatch[];
+}
+
+export interface ArchiveListResponse {
+  archiveDir: string;
+  source: SourceId;
+  dirExists?: boolean;
+  counts?: {
+    active: number;
+    archived: number;
+    internal: number;
+    cli?: number;
+  };
+  items: ConversationSummary[];
+  totals: {
+    conversations: number;
+    turns: number;
+    tokens: number;
+    thoughtTokens: number;
+    groundingReplies: number;
+  };
+}
+
+export type Harness = "antigravity" | "codex" | "claude";
+export type DeliveryMode = "wake_on_stop" | "next_prompt";
+export type ActivityState = "writing" | "waiting_tool" | "idle";
+export type HookEvent = "stop" | "pre_invocation" | "user_prompt_submit";
+
+export interface MailReference {
+  source: SourceId;
+  conversationId: string;
+  title: string;
+  turns: number[];
+  summary?: string;
+}
+
+export interface ClientConnectionStatus {
+  harness: Harness;
+  hookConnected: boolean;
+  mcpConnected: boolean;
+  connected: boolean;
+}
+
+export interface ClientConnectionsResponse {
+  clients: Record<Harness, ClientConnectionStatus>;
+  activePort: number;
+  preferredPort: number;
+}
+
+export type ActivityProbeStatus = "busy" | "idle" | "unknown" | "denied";
+
+export interface TargetActivityProbeResult {
+  status: ActivityProbeStatus;
+  activityState?: ActivityState;
+  reason?: string;
+}
+
+export interface ActiveTaskProbe {
+  busy: boolean;
+  runningConversations: Array<{
+    source: Harness;
+    id: string;
+    title: string;
+    activityState: ActivityState;
+  }>;
+  pendingQueueCount: number;
+  incomplete?: boolean;
+  unknownSources?: Harness[];
+}
+
+export interface MailTarget {
+  targetSource: Harness;
+  targetConversationId?: string;
+  targetCwd?: string;
+}
+
+export interface ContextMail extends MailTarget {
+  id: string;
+  origin: "web" | "mcp";
+  originLabel?: string;
+  targetTitle?: string;
+  targetClientChannel?: "desktop" | "cli";
+  collabKind?: "standby" | "pairing";
+  content: string;
+  references?: MailReference[];
+  deliveryMode: DeliveryMode;
+  chainId: string;
+  hopCount: number;
+  maxHops: number;
+  createdAt: string;
+  expiresAt: string;
+  status: "queued" | "delivered" | "cancelled" | "running" | "needs_review";
+  ownerId?: string;
+  ownerPid?: number;
+  attemptId?: string;
+  leaseExpiresAt?: string;
+  interruptedAt?: string;
+  interruptedReason?: string;
+  lastError?: string;
+  completedAt?: string;
+  deliveredAt?: string;
+  deliveredBy?: HookEvent | "mcp" | "cli";
+  recipientId?: string;
+}
+
+export interface StandbySessionInfo {
+  source: Harness;
+  conversationId?: string;
+  cwd?: string;
+  state: "waiting" | "grace";
+  startedAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface MailboxView {
+  items: ContextMail[];
+  cli: Record<Harness, boolean>;
+  standbySessions?: StandbySessionInfo[];
+}
+
+export interface HookPreview {
+  revision: string;
+  files: { path: string; snippet: string; diff: string; backup?: string }[];
+}
+
+export interface LiveUpdate {
+  activityState: ActivityState;
+  lastActivityAt: string;
+  cursor: string;
+  standbyWaiting?: boolean;
+  replaceFrom?: number;
+  patch?: Pick<ConversationDetail, "messages" | "stats" | "updatedAt" | "endedAt" | "sizeBytes" | "segmentCount" | "model" | "modelLabel" | "title">;
+}

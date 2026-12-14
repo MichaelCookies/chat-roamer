@@ -1,0 +1,289 @@
+/* ============================================================
+   对话正文排版、KaTeX 公式与双主题代码高亮（限定 .article-prose 作用域）
+   ============================================================ */
+@layer components {
+  .article-prose {
+    width: 100%;
+    max-width: 780px;
+    font-size: var(--reading-font-size, 1rem);
+    line-height: 1.8;
+    color: var(--m3-on-surface);
+    overflow-wrap: break-word;
+  }
+
+  html[data-reading-size="compact"] .article-prose {
+    --reading-font-size: 0.9375rem;
+    line-height: 1.72;
+  }
+  html[data-reading-size="large"] .article-prose {
+    --reading-font-size: 1.09375rem;
+    line-height: 1.88;
+  }
+
+  .article-prose > *:first-child {
+    margin-top: 0;
+  }
+  .article-prose > *:last-child {
+    margin-bottom: 0;
+  }
+
+  .article-prose h1,
+  .article-prose h2,
+  .article-prose h3,
+  .article-prose h4 {
+    margin-top: 26px;
+    margin-bottom: 10px;
+    font-family: var(--m3-font-display);
+    font-weight: var(--app-heading-weight);
+    line-height: 1.35;
+    color: var(--m3-on-surface);
+  }
+  .article-prose h2 {
+    font-size: 1.35rem;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--m3-outline-variant);
+  }
+  .article-prose h3 {
+    font-size: 1.15rem;
+  }
+  .article-prose h4 {
+    font-size: 1.03rem;
+  }
+
+  .article-prose p {
+    margin-block: 12px;
+  }
+
+  .article-prose ul,
+  .article-prose ol {
+    margin-block: 12px;
+    padding-inline-start: 24px;
+  }
+  .article-prose li {
+    margin-block: 6px;
+  }
+  .article-prose li > ul,
+  .article-prose li > ol {
+    margin-block: 6px;
+  }
+
+  .article-prose a {
+    color: var(--m3-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .article-prose a:hover {
+    opacity: 0.85;
+  }
+
+  .article-prose blockquote {
+    margin-block: 16px;
+    padding: 12px 16px;
+    border-inline-start: 3px solid var(--m3-primary);
+    background-color: var(--m3-surface-container-low);
+    border-radius: 0 var(--m3-shape-md) var(--m3-shape-md) 0;
+    color: var(--m3-on-surface-variant);
+  }
+  .article-prose blockquote p:first-child {
+    margin-top: 0;
+  }
+  .article-prose blockquote p:last-child {
+    margin-bottom: 0;
+  }
+
+  .article-prose hr {
+    margin-block: 24px;
+    border: 0;
+    border-top: 1px solid var(--m3-outline-variant);
+  }
+
+  .article-prose .md-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    margin-block: 18px;
+    border: 1px solid var(--m3-outline-variant);
+    border-radius: var(--m3-shape-md);
+    background-color: var(--m3-surface-container-lowest);
+  }
+  [data-theme-variant="dark"] .article-prose .md-table-wrap {
+    background-color: var(--m3-surface-container);
+  }
+
+  .article-prose table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  .article-prose thead {
+    background-color: var(--m3-surface-container);
+  }
+  [data-theme-variant="dark"] .article-prose thead {
+    background-color: var(--m3-surface-container-high);
+  }
+  .article-prose th,
+  .article-prose td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--m3-outline-variant);
+    text-align: start;
+    vertical-align: top;
+  }
+  .article-prose th {
+    font-weight: var(--m3-weight-label);
+    color: var(--m3-on-surface);
+    white-space: nowrap;
+  }
+  .article-prose tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .article-prose :not(pre) > code {
+    font-family: var(--m3-font-mono);
+    font-size: 0.875em;
+    padding: 2px 6px;
+    border-radius: var(--m3-shape-xs);
+    background-color: var(--m3-surface-container);
+    color: var(--m3-on-surface);
+  }
+  .article-prose code.md-file-ref {
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  [data-theme-variant="dark"] .article-prose :not(pre) > code {
+    background-color: var(--m3-surface-container-highest);
+  }
+
+  /* KaTeX 公式排版微调 */
+  .article-prose .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 8px;
+    margin-block: 14px;
+  }
+  .article-prose .katex {
+    font-size: 1.04em;
+  }
+
+  /* 终端风代码块 */
+  .article-prose .md-code-block {
+    margin-block: 16px;
+    border-radius: var(--m3-shape-md);
+    border: 1px solid var(--m3-outline-variant);
+    background-color: var(--m3-surface-container);
+    overflow: hidden;
+  }
+  [data-theme-variant="dark"] .article-prose .md-code-block {
+    background-color: var(--m3-surface-container-lowest);
+  }
+
+  .article-prose .md-code-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 38px;
+    padding: 6px 12px 6px 16px;
+    border-bottom: 1px solid var(--m3-outline-variant);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-high) 65%,
+      transparent
+    );
+  }
+  [data-theme-variant="dark"] .article-prose .md-code-toolbar {
+    background-color: var(--m3-surface-container);
+  }
+
+  .article-prose .md-code-lang {
+    font-family: var(--m3-font-mono);
+    font-size: 12px;
+    font-weight: var(--m3-weight-label);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--m3-on-surface-variant);
+  }
+
+  .article-prose .md-code-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--m3-outline-variant);
+    border-radius: var(--m3-shape-sm);
+    background-color: var(--m3-surface-container-lowest);
+    color: var(--m3-on-surface);
+    font-size: 12px;
+    font-weight: var(--m3-weight-label);
+    cursor: pointer;
+    transition:
+      background-color var(--m3-motion-effect-fast-duration)
+        var(--m3-motion-effect-fast),
+      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
+      border-color var(--m3-motion-effect-fast-duration)
+        var(--m3-motion-effect-fast);
+  }
+  [data-theme-variant="dark"] .article-prose .md-code-copy {
+    background-color: var(--m3-surface-container-high);
+  }
+  .article-prose .md-code-copy:hover {
+    background-color: var(--m3-secondary-container);
+    color: var(--m3-on-secondary-container);
+    border-color: transparent;
+  }
+  .article-prose .md-code-copy.is-copied {
+    background-color: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+    border-color: transparent;
+  }
+
+  .article-prose .md-code-block pre {
+    margin: 0;
+    padding: 16px;
+    overflow-x: auto;
+    font-family: var(--m3-font-mono);
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--m3-on-surface);
+  }
+  .article-prose .md-code-block code {
+    font-family: inherit;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  /* 双主题 highlight.js 令牌映射 */
+  .article-prose .hljs-keyword,
+  .article-prose .hljs-selector-tag,
+  .article-prose .hljs-built_in {
+    color: var(--m3-primary);
+    font-weight: 500;
+  }
+  .article-prose .hljs-string,
+  .article-prose .hljs-attr,
+  .article-prose .hljs-template-variable {
+    color: var(--m3-secondary);
+  }
+  .article-prose .hljs-number,
+  .article-prose .hljs-literal,
+  .article-prose .hljs-type,
+  .article-prose .hljs-title {
+    color: var(--m3-tertiary);
+  }
+  .article-prose .hljs-comment,
+  .article-prose .hljs-quote {
+    color: var(--m3-on-surface-variant);
+    font-style: italic;
+  }
+  .article-prose .hljs-deletion {
+    color: var(--m3-error);
+  }
+  .article-prose .hljs-addition {
+    color: var(--m3-primary);
+  }
+}

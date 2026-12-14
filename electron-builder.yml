@@ -1,0 +1,37 @@
+appId: com.michaelcookies.chatroamer
+productName: 会话漫游机
+directories:
+  output: release
+  buildResources: desktop/assets
+files:
+  - dist/client/**/*
+  - dist/server/**/*
+  - desktop/**/*
+  - package.json
+  - "!node_modules/**/*"
+asar: true
+asarUnpack:
+  - dist/client/**/*
+  - dist/server/**/*
+  - desktop/server-worker.mjs
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: desktop/assets/icon.ico
+  signExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  selectPerMachineByDefault: true
+  allowElevation: true
+  packElevateHelper: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 会话漫游机
+  installerIcon: desktop/assets/icon.ico
+  uninstallerIcon: desktop/assets/icon.ico
+  language: "2052"
+  artifactName: ChatRoamer-Setup-${version}.${ext}

@@ -1,0 +1,213 @@
+import type { ActiveTaskProbe, ClientConnectionsResponse, Harness } from "../../shared/types";
+import type {
+  ArchiveListResponse,
+  LiveUpdate,
+  MailboxView,
+  ContextMail,
+  HookPreview,
+  ConversationDetail,
+  ConversationMeta,
+  McpCapabilitiesResponse,
+  McpConfigPatch,
+  McpStatusResponse,
+  SearchHit,
+  SourceId,
+  SourcePluginSummary,
+  SourcesStatusResponse,
+  StandbySessionInfo,
+} from "../../shared/types";
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    throw new Error("本地服务暂时无法连接，请确认服务运行后重试");
+  }
+  let data: (T & { error?: string }) | null = null;
+  try {
+    data = (await res.json()) as T & { error?: string };
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const serverMsg =
+      data && typeof data.error === "string" && data.error.trim()
+        ? data.error.trim()
+        : "";
+    if (serverMsg) {
+      throw new Error(serverMsg);
+    }
+    if (res.status === 404) {
+      throw new Error("未找到该对话记录，可能已被移动或删除");
+    }
+    if (res.status === 403) {
+      throw new Error("当前请求未被授权");
+    }
+    if (res.status >= 500) {
+      throw new Error("本地服务处理异常，请稍后重试");
+    }
+    throw new Error("请求未能完成，请稍后重试");
+  }
+  return (data ?? {}) as T;
+}
+
+export function fetchSourcesStatus(): Promise<SourcesStatusResponse> {
+  return requestJson<SourcesStatusResponse>("/api/sources");
+}
+
+export function updateSourcePlugin(
+  sourceId: SourceId,
+  patch: { enabled?: boolean; rootDir?: string },
+): Promise<{ updated: SourcePluginSummary; status: SourcesStatusResponse }> {
+  return requestJson(`/api/sources/${encodeURIComponent(sourceId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function fetchSourceConversations(
+  sourceId: SourceId,
+  options: { refresh?: boolean; signal?: AbortSignal } = {},
+): Promise<ArchiveListResponse> {
+  const qs = options.refresh ? "?refresh=1" : "";
+  return requestJson<ArchiveListResponse>(
+    `/api/sources/${encodeURIComponent(sourceId)}/conversations${qs}`,
+    { signal: options.signal },
+  );
+}
+
+export function fetchSourceDetail(
+  sourceId: SourceId,
+  id: string,
+  signal?: AbortSignal,
+): Promise<ConversationDetail> {
+  return requestJson<ConversationDetail>(
+    `/api/sources/${encodeURIComponent(sourceId)}/conversations/${encodeURIComponent(id)}`,
+    { signal },
+  );
+}
+
+export function patchSourceMeta(
+  sourceId: SourceId,
+  id: string,
+  patch: Partial<ConversationMeta>,
+): Promise<ConversationMeta> {
+  return requestJson<ConversationMeta>(
+    `/api/sources/${encodeURIComponent(sourceId)}/conversations/${encodeURIComponent(id)}/meta`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export function searchSources(
+  query: string,
+  options: {
+    source?: SourceId;
+    includeThoughts?: boolean;
+    includeArchived?: boolean;
+    includeInternal?: boolean;
+    signal?: AbortSignal;
+  } = {},
+): Promise<{ query: string; hits: SearchHit[] }> {
+  const params = new URLSearchParams({
+    q: query,
+    includeThoughts: options.includeThoughts ? "1" : "0",
+    includeArchived: options.includeArchived === false ? "0" : "1",
+    includeInternal: options.includeInternal ? "1" : "0",
+  });
+  if (options.source) {
+    params.set("source", options.source);
+  }
+  return requestJson<{ query: string; hits: SearchHit[] }>(
+    `/api/search?${params.toString()}`,
+    { signal: options.signal },
+  );
+}
+
+export function resolveSourceDeepLink(
+  sourceId: SourceId,
+  input: string,
+): Promise<{
+  id: string | null;
+  exists: boolean;
+  archived?: boolean;
+  title?: string;
+}> {
+  return requestJson(
+    `/api/sources/${encodeURIComponent(sourceId)}/resolve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ input }),
+    },
+  );
+}
+
+export function fetchMcpCapabilities(): Promise<McpCapabilitiesResponse> {
+  return requestJson<McpCapabilitiesResponse>("/api/mcp/capabilities");
+}
+
+export function fetchMcpStatus(): Promise<McpStatusResponse> {
+  return requestJson<McpStatusResponse>("/api/mcp/status");
+}
+
+export function patchMcpConfig(
+  patch: McpConfigPatch,
+): Promise<McpStatusResponse> {
+  return requestJson<McpStatusResponse>("/api/mcp/config", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function fetchLiveUpdate(source: string, id: string, cursor: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ source, id, cursor });
+  return requestJson<LiveUpdate>(`/api/live/update?${params}`, { signal });
+}
+
+function post<T>(url: string, body: object) {
+  return requestJson<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+export const fetchMailbox = () => requestJson<MailboxView>("/api/mailbox");
+export const updateMailbox = (action: "enqueue" | "cancel" | "resume", body: object) =>
+  post<ContextMail>(`/api/mailbox/${action}`, body);
+export const enqueueAndRunMailbox = (body: object) =>
+  post<{ item: ContextMail; handedToStandby: boolean }>(
+    "/api/mailbox/enqueue-and-run",
+    body,
+  );
+export const pairMailboxCollab = (body: { standby: object; pairing: object }) =>
+  post<{ standby: ContextMail; pairing: ContextMail }>("/api/mailbox/pair", body);
+export const resolveMailboxReview = (body: {
+  id: string;
+  action: "done" | "cancel";
+}) => post<ContextMail>("/api/mailbox/resolve-review", body);
+export const stopMailboxStandby = (body: {
+  targetSource: Harness;
+  targetConversationId?: string;
+  targetCwd?: string;
+  chainId?: string;
+}) =>
+  post<{
+    ok: boolean;
+    stoppedWaiters: number;
+    cancelledQueued: number;
+    standbySessions: StandbySessionInfo[];
+  }>("/api/mailbox/stop-standby", body);
+export const updateHooks = (action: "preview" | "install" | "uninstall", body: object) =>
+  post<HookPreview>(`/api/hooks/${action}`, body);
+export const fetchClientConnections = () =>
+  requestJson<ClientConnectionsResponse>("/api/clients/status");
+export const updateClientConnection = (harness: Harness, action: "install" | "uninstall") =>
+  post<{ clients: ClientConnectionsResponse["clients"]; backups: string[] }>("/api/clients/connect", { harness, action });
+export const fetchActiveTasks = () =>
+  requestJson<ActiveTaskProbe>("/api/system/active-tasks");

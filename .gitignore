@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+.local/
+.env.local
+*.log
+*.bat
+*.cmd
+*.ps1
+*.sh
+*.exe
+*.tsbuildinfo
+*.bak

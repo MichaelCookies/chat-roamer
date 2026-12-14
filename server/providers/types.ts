@@ -1,0 +1,61 @@
+import type {
+  ArchiveListResponse,
+  CodexThreadKind,
+  ConversationDetail,
+  ConversationMeta,
+  SearchHit,
+  SourceCapabilities,
+  SourceId,
+} from "../../shared/types";
+import type { LocalMetaStore } from "../meta-store";
+
+export interface SourceSearchOptions {
+  includeThoughts?: boolean;
+  includeArchived?: boolean;
+  includeInternal?: boolean;
+}
+
+export interface DeepLinkResolution {
+  id: string | null;
+  exists: boolean;
+  archived?: boolean;
+  title?: string;
+  threadKind?: CodexThreadKind;
+}
+
+export interface ArchiveSourceInstance {
+  readonly sourceId: SourceId;
+  getRootDir(): string;
+  setRootDir(nextDir: string): Promise<ArchiveListResponse>;
+  listConversations(options?: {
+    refresh?: boolean;
+    live?: boolean;
+  }): Promise<ArchiveListResponse>;
+  getConversation(id: string, options?: { live?: boolean }): Promise<ConversationDetail | null>;
+  updateConversationMeta(
+    id: string,
+    patch: Partial<ConversationMeta>,
+  ): Promise<ConversationMeta | null>;
+  searchConversations(
+    query: string,
+    options?: SourceSearchOptions,
+  ): Promise<SearchHit[]>;
+  resolveDeepLink?(rawInput: string): Promise<DeepLinkResolution>;
+  resolveAttachmentPath?(rawPath: string): string | null;
+}
+
+export interface ArchiveSourcePlugin {
+  id: SourceId;
+  name: string;
+  title: string;
+  description: string;
+  icon: string;
+  defaultEnabled: boolean;
+  defaultDirHint: string;
+  capabilities: SourceCapabilities;
+  resolveDefaultDir(env: NodeJS.ProcessEnv): string;
+  createInstance(ctx: {
+    rootDir: string;
+    metaStore: LocalMetaStore;
+  }): ArchiveSourceInstance;
+}

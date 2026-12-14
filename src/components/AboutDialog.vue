@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { ref, watch } from "vue";
+import type { DesktopDataStorageInfo } from "../types/desktop";
+import AppDialog from "./AppDialog.vue";
+
+const props = defineProps<{
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+}>();
+
+const storageInfo = ref<DesktopDataStorageInfo | null>(null);
+const canOpenStorage = Boolean(window.archiveDesktop?.openDataDirectory);
+
+watch(
+  () => props.open,
+  async (isOpen) => {
+    if (!isOpen || !window.archiveDesktop?.getDataStorage) return;
+    try {
+      storageInfo.value = await window.archiveDesktop.getDataStorage();
+    } catch {
+      storageInfo.value = null;
+    }
+  },
+  { immediate: true },
+);
+
+async function openDataDir() {
+  await window.archiveDesktop?.openDataDirectory?.();
+}
+</script>
+
+<template>
+  <AppDialog :open="open" title="关于会话漫游机" @close="emit('close')">
+    <div style="display: grid; gap: 18px">
+      <div style="display: flex; align-items: center; gap: 14px">
+        <img
+          src="/logo.png"
+          alt=""
+          width="52"
+          height="52"
+          style="width: 52px; height: 52px; border-radius: 13px; display: block; flex-shrink: 0"
+          aria-hidden="true"
+        />
+        <div style="display: grid; gap: 3px; min-width: 0">
+          <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
+            <strong style="font-size: 18px; line-height: 1.2">会话漫游机</strong>
+            <span class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface-variant)">
+              v1.0.0
+            </span>
+          </div>
+          <span style="font-size: 13px; color: var(--m3-on-surface-variant)">
+            ChatRoamer — 本地多源 AI 会话记忆库与跨助手漫游协作桌面端
+          </span>
+        </div>
+      </div>
+
+      <div
+        class="md3e-card md3e-card--shape-lg md3e-card--elevation-low"
+        style="padding: 14px 18px; display: grid; gap: 10px; font-size: 13px"
+      >
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+          <span style="color: var(--m3-on-surface-variant)">支持对话来源</span>
+          <span style="font-weight: 500">AI Studio、Codex、Claude Code、Antigravity</span>
+        </div>
+        <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
+          <span style="color: var(--m3-on-surface-variant)">数据存储原则</span>
+          <span style="font-weight: 500">原对话文件全程本地只读解析，零云端上传</span>
+        </div>
+        <template v-if="storageInfo">
+          <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+            <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">本地数据目录</span>
+            <div style="display: inline-flex; align-items: center; gap: 10px; min-width: 0">
+              <span
+                :title="storageInfo.currentDir"
+                style="font-family: var(--m3-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
+              >
+                {{ storageInfo.currentDir }}
+              </span>
+              <button
+                v-if="canOpenStorage"
+                type="button"
+                class="reader-text-trigger"
+                style="flex-shrink: 0"
+                @click="openDataDir"
+              >
+                打开文件夹
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <template #actions>
+      <span
+        class="md3e-tabular"
+        style="margin-right: auto; font-size: 12.5px; color: var(--m3-on-surface-variant)"
+      >
+        ©Michael Cookies, 2026
+      </span>
+      <button
+        type="button"
+        class="md3e-btn md3e-btn--filled"
+        @click="emit('close')"
+      >
+        关闭
+      </button>
+    </template>
+  </AppDialog>
+</template>
