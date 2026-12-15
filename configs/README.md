@@ -26,7 +26,28 @@
   - 随时显式唤出选单：`npm run desktop:select`（或在任意构建命令后加 `-- --select`）。
 - **命令行非交互指定（适合脚本或 CI）**：
   - 按代号选择：`node scripts/tasks.mjs desktop:build --profile dev` 或 `ROAMER_PROFILE=dev npm run desktop:build`
+  - 自定义输出目录（类似内核 `make O=...`）：`node scripts/tasks.mjs desktop:build --profile dev O=build/dev-lab` 或 `--out-dir build/dev-lab`
   - 强制共享主版数据目录：`node scripts/tasks.mjs desktop:build --profile liaonima --share-data`
   - 强制使用独立隔离目录：`node scripts/tasks.mjs desktop:build --profile liaonima --isolate-data`
   - 直接指定数据目录名：`node scripts/tasks.mjs desktop:build --profile dev --data-folder CustomRoamer`
   - 禁止交互直接按默认（或环境变量）构建：`node scripts/tasks.mjs desktop:build --no-prompt`
+
+## 按 Profile 隔离的构建产物目录（`build/<profile>/`）
+
+每次按不同 Profile 构建都会输出到各自独立目录，互不覆盖：
+
+```text
+build/
+├── default/       # 默认配置 product.json
+│   ├── dist/      # client/、server/、plugins/、cli/
+│   ├── electron-builder.json
+│   └── release/   # ChatRoamer-Setup-<version>.exe
+├── liaonima/      # configs/liaonima.local.json
+│   ├── dist/
+│   ├── electron-builder.json
+│   └── release/   # LiaoNiMa-Setup-<version>.exe
+└── dev/           # configs/dev.local.json
+    ├── dist/
+    ├── electron-builder.json
+    └── release/   # ChatRoamer-Dev-Setup-<version>.exe
+```

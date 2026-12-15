@@ -2,7 +2,6 @@ import { dispatchTool } from "./mcp-dispatch";
 import { ContextMailbox } from "./mailbox";
 import crypto from "node:crypto";
 import type http from "node:http";
-import path from "node:path";
 import type {
   ContextMail,
   Harness,
@@ -21,6 +20,7 @@ import {
   resolveMailWorkspaceCwd,
   CliSupervisor,
 } from "./context-cli";
+import { resolveDefaultStdioEntryPath } from "./env";
 import { McpConfigStore } from "./mcp-config";
 import {
   buildEffectiveMcpTools,
@@ -100,7 +100,7 @@ export class McpGateway {
     this.registry = options.registry;
     this.configStore = options.configStore ?? new McpConfigStore();
     this.stdioEntryPath =
-      options.stdioEntryPath ?? path.resolve(process.cwd(), "dist/server/mcp.mjs");
+      options.stdioEntryPath ?? resolveDefaultStdioEntryPath();
     this.stdioCommand = options.stdioCommand;
     this.stdioArgs = options.stdioArgs;
     this.stdioEnv = options.stdioEnv;

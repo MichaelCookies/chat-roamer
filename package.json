@@ -6,9 +6,9 @@
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
-  "bin": { "roamer": "dist/cli/roamer.mjs" },
+  "bin": { "roamer": "build/default/dist/cli/roamer.mjs" },
   "scripts": {
-    "roamer": "node --no-warnings dist/cli/roamer.mjs",
+    "roamer": "node --no-warnings build/default/dist/cli/roamer.mjs",
     "predev": "node scripts/tasks.mjs build:plugins",
     "build:plugins": "node scripts/tasks.mjs build:plugins",
     "dev": "node scripts/dev.mjs",
@@ -18,13 +18,13 @@
     "build:client": "node scripts/tasks.mjs build:client",
     "build:server": "node scripts/tasks.mjs build:server",
     "build": "node scripts/tasks.mjs build",
-    "start": "node --no-warnings dist/server/index.mjs",
+    "start": "node --no-warnings build/default/dist/server/index.mjs",
     "gui": "node scripts/gui.mjs",
     "desktop": "node scripts/tasks.mjs desktop",
     "desktop:build": "node scripts/tasks.mjs desktop:build",
     "desktop:select": "node scripts/tasks.mjs desktop:build --select",
-    "mcp": "node --no-warnings dist/server/mcp.mjs",
-    "mcp:codex": "node --no-warnings dist/server/mcp-codex.mjs",
+    "mcp": "node --no-warnings build/default/dist/server/mcp.mjs",
+    "mcp:codex": "node --no-warnings build/default/dist/server/mcp-codex.mjs",
     "test": "node scripts/tasks.mjs test"
   },
   "dependencies": {

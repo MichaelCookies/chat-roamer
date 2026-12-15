@@ -55,7 +55,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "dist/client",
+    outDir: process.env.ROAMER_CLIENT_OUT_DIR || "build/default/dist/client",
     emptyOutDir: true,
     target: "es2022",
     rollupOptions: {

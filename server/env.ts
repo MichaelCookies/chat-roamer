@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * 从工作区或数据目录 `.env.local` 加载未预先注入的环境变量（不覆盖显式传入的进程环境）。
@@ -59,12 +60,31 @@ export function resolveAppDataDir(workspaceRoot = process.cwd()): string {
 }
 
 /**
- * 解析前端静态产物目录，支持通过 `ARCHIVE_CLIENT_DIR` 注入。
+ * 解析前端静态产物目录，支持通过 `ARCHIVE_CLIENT_DIR` 注入，打包后自动相对入口目录定位。
  */
 export function resolveClientDistDir(workspaceRoot = process.cwd()): string {
   const override = process.env.ARCHIVE_CLIENT_DIR?.trim();
   if (override) {
     return path.resolve(override);
   }
+  if (!import.meta.url.endsWith(".ts")) {
+    const sibling = fileURLToPath(new URL("../client", import.meta.url));
+    if (fs.existsSync(sibling)) return sibling;
+  }
+  const profileDefault = path.resolve(workspaceRoot, "build/default/dist/client");
+  if (fs.existsSync(profileDefault)) return profileDefault;
   return path.resolve(workspaceRoot, "dist/client");
+}
+
+/**
+ * 解析默认 stdio MCP 入口脚本路径，支持按构建产物自身相对位置寻址。
+ */
+export function resolveDefaultStdioEntryPath(workspaceRoot = process.cwd()): string {
+  if (!import.meta.url.endsWith(".ts")) {
+    const sibling = fileURLToPath(new URL("./mcp.mjs", import.meta.url));
+    if (fs.existsSync(sibling)) return sibling;
+  }
+  const profileDefault = path.resolve(workspaceRoot, "build/default/dist/server/mcp.mjs");
+  if (fs.existsSync(profileDefault)) return profileDefault;
+  return path.resolve(workspaceRoot, "dist/server/mcp.mjs");
 }

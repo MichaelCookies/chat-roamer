@@ -36,16 +36,16 @@ async function runSequence(steps, env = process.env) {
 }
 
 // 两个纯函数库只参与构建。插件运行时既没有模块加载器，也不依赖宿主源码。
-async function buildPlugins() {
+async function buildPlugins(targetDistDir = "dist") {
   await build({
     entryPoints: ["core/plugin-worker.ts"], bundle: true, format: "esm", platform: "node",
-    target: "node22", outfile: "dist/server/plugin-worker.mjs",
+    target: "node22", outfile: path.join(targetDistDir, "server", "plugin-worker.mjs"),
   });
   for (const dir of fs.readdirSync("plugins", { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
     const source = path.join("plugins", dir.name);
     if (!fs.existsSync(path.join(source, "manifest.json"))) continue;
-    const out = path.join("dist/plugins", dir.name);
+    const out = path.join(targetDistDir, "plugins", dir.name);
     const result = await build({
       entryPoints: [path.join(source, "index.ts")], outfile: path.join(out, "main.js"),
       bundle: true, platform: "neutral", format: "cjs", mainFields: ["module", "main"], target: "es2022", metafile: true,
@@ -56,6 +56,16 @@ async function buildPlugins() {
     }
     for (const file of ["manifest.json", "icon.svg"]) fs.copyFileSync(path.join(source, file), path.join(out, file));
   }
+}
+
+async function buildCli(targetDistDir = "dist", roamerDefine) {
+  const outfile = path.join(targetDistDir, "cli", "roamer.mjs");
+  await build({
+    entryPoints: ["cli/roamer.ts"], bundle: true, format: "esm", platform: "node", target: "node22",
+    external: ["node:sqlite"], banner: { js: "#!/usr/bin/env node" }, outfile,
+    ...(roamerDefine ? { define: roamerDefine } : {}),
+  });
+  if (process.platform !== "win32") fs.chmodSync(outfile, 0o755);
 }
 
 const task = process.argv[2] || "";
@@ -69,25 +79,22 @@ const resolvedProduct = needsProduct
     })
   : null;
 const product = resolvedProduct?.product ?? null;
-const buildEnv = product
+const buildPaths = resolvedProduct?.paths ?? null;
+const buildEnv = product && buildPaths
   ? {
       ...process.env,
+      ROAMER_PROFILE: resolvedProduct.profileId,
+      ROAMER_OUT_DIR: buildPaths.relOutRoot,
       ROAMER_PRODUCT_JSON: JSON.stringify(product),
-      ROAMER_RESOLVED_PRODUCT_PATH: path.join(root, "dist", "server", "product.resolved.json"),
+      ROAMER_DIST_DIR: buildPaths.distDir,
+      ROAMER_CLIENT_OUT_DIR: path.join(buildPaths.distDir, "client"),
+      ROAMER_RESOLVED_PRODUCT_PATH: buildPaths.resolvedProductPath,
     }
   : process.env;
 const roamerDefine = product ? { __ROAMER_PRODUCT__: JSON.stringify(product) } : undefined;
 
-if (["build:plugins", "build", "build:server", "test", "desktop"].includes(task)) await buildPlugins();
-if (["build", "build:server", "test"].includes(task)) {
-  await build({
-    entryPoints: ["cli/roamer.ts"], bundle: true, format: "esm", platform: "node", target: "node22",
-    external: ["node:sqlite"], banner: { js: "#!/usr/bin/env node" }, outfile: "dist/cli/roamer.mjs",
-    ...(roamerDefine ? { define: roamerDefine } : {}),
-  });
-  if (process.platform !== "win32") fs.chmodSync("dist/cli/roamer.mjs", 0o755);
-}
 if (task === "build:plugins") {
+  await buildPlugins("dist");
   console.log("Built dist/plugins");
 } else if (task === "check:client") {
   await runSequence([
@@ -104,9 +111,11 @@ if (task === "build:plugins") {
   ]);
 } else if (task === "build:client") {
   await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
-  if (product) writeResolvedProductArtifacts(root, product);
+  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
 } else if (task === "build:server" || task === "build") {
   const entries = ["index", "mcp", "mcp-codex", "hook-bridge"];
+  await buildPlugins(buildPaths.distDir);
+  await buildCli(buildPaths.distDir, roamerDefine);
   if (task === "build") {
     await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
   }
@@ -118,37 +127,42 @@ if (task === "build:plugins") {
     target: "node22",
     external: ["node:sqlite"],
     mainFields: ["module", "main"],
-    outdir: "dist/server",
+    outdir: path.join(buildPaths.distDir, "server"),
     outExtension: { ".js": ".mjs" },
     ...(roamerDefine ? { define: roamerDefine } : {}),
   });
-  if (product) writeResolvedProductArtifacts(root, product);
+  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
 } else if (task === "desktop") {
-  const clientHtml = path.join(root, "dist", "client", "index.html");
-  const serverEntry = path.join(root, "dist", "server", "index.mjs");
+  await buildPlugins(buildPaths.distDir);
+  const clientHtml = path.join(buildPaths.distDir, "client", "index.html");
+  const serverEntry = path.join(buildPaths.distDir, "server", "index.mjs");
   const hasExplicitProduct = Boolean(
-    cliOpts.profile || cliOpts.configPath || cliOpts.dataFolder || cliOpts.shareData || cliOpts.isolateData || cliOpts.select,
+    cliOpts.profile || cliOpts.configPath || cliOpts.dataFolder || cliOpts.outDir || cliOpts.shareData || cliOpts.isolateData || cliOpts.select,
   );
   if (
     hasExplicitProduct ||
     !fs.existsSync(clientHtml) ||
     !fs.existsSync(serverEntry) ||
-    !fs.existsSync(path.join(root, "dist/server/hook-bridge.mjs"))
+    !fs.existsSync(path.join(buildPaths.distDir, "server", "hook-bridge.mjs"))
   ) {
-    await runSequence([[process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt"]]], buildEnv);
+    await runSequence([
+      [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--out-dir", buildPaths.relOutRoot]],
+    ], buildEnv);
   }
-  if (product) writeResolvedProductArtifacts(root, product);
+  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
   await runSequence([[resolveBin("electron"), ["."]]], buildEnv);
 } else if (task === "desktop:build") {
   await runSequence([
-    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt"]],
+    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--out-dir", buildPaths.relOutRoot]],
     [process.execPath, [path.join(root, "scripts", "generate-icon.mjs")]],
   ], buildEnv);
-  if (product) writeResolvedProductArtifacts(root, product);
+  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
   await runSequence([
-    [resolveBin("electron-builder"), ["--config", ".local/electron-builder.config.json", "--win", "nsis"]],
+    [resolveBin("electron-builder"), ["--config", buildPaths.builderConfigPath, "--win", "nsis"]],
   ], buildEnv);
 } else if (task === "test") {
+  await buildPlugins("dist");
+  await buildCli("dist");
   const testDir = path.join(root, "tests");
   const testFiles = fs
     .readdirSync(testDir)

@@ -60,6 +60,7 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
   let profile = env.ROAMER_PROFILE?.trim() || "";
   let configPath = env.ROAMER_CONFIG?.trim() || "";
   let dataFolder = env.ROAMER_DATA_FOLDER?.trim() || "";
+  let outDir = env.ROAMER_OUT_DIR?.trim() || "";
   let shareData = false;
   let isolateData = false;
   let select = false;
@@ -79,6 +80,12 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
       dataFolder = argv[++i].trim();
     } else if (arg.startsWith("--data-folder=")) {
       dataFolder = arg.slice("--data-folder=".length).trim();
+    } else if (arg === "--out-dir" && i + 1 < argv.length) {
+      outDir = argv[++i].trim();
+    } else if (arg.startsWith("--out-dir=")) {
+      outDir = arg.slice("--out-dir=".length).trim();
+    } else if (arg.startsWith("O=")) {
+      outDir = arg.slice("O=".length).trim();
     } else if (arg === "--share-data") {
       shareData = true;
     } else if (arg === "--isolate-data") {
@@ -90,7 +97,36 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
     }
   }
 
-  return { profile, configPath, dataFolder, shareData, isolateData, select, noPrompt };
+  return { profile, configPath, dataFolder, outDir, shareData, isolateData, select, noPrompt };
+}
+
+export function resolveBuildPaths(rootDir = process.cwd(), profileId = "default", outDir = "") {
+  const absRoot = path.resolve(rootDir);
+  const safeProfile = assertSafeIdentifier(profileId || "default", "profileId");
+  const trimmedOut = typeof outDir === "string" ? outDir.trim() : "";
+  const outRoot = trimmedOut
+    ? path.resolve(absRoot, trimmedOut)
+    : path.join(absRoot, "build", safeProfile);
+
+  const rawRel = path.relative(absRoot, outRoot);
+  if (!rawRel || rawRel === "." || rawRel.startsWith("..") || path.isAbsolute(rawRel)) {
+    throw new Error(`输出目录 "${outDir || safeProfile}" 必须位于仓库根目录之下的子目录中`);
+  }
+  const relOutRoot = rawRel.replace(/\\/g, "/");
+  const distDir = path.join(outRoot, "dist");
+  const relDistDir = `${relOutRoot}/dist`;
+  const releaseDir = path.join(outRoot, "release");
+  const relReleaseDir = `${relOutRoot}/release`;
+  return {
+    outRoot,
+    relOutRoot,
+    distDir,
+    relDistDir,
+    releaseDir,
+    relReleaseDir,
+    builderConfigPath: path.join(outRoot, "electron-builder.json"),
+    resolvedProductPath: path.join(distDir, "server", "product.resolved.json"),
+  };
 }
 
 function readPackageVersion(rootDir) {
@@ -196,6 +232,7 @@ export function resolveProductConfig(options = {}) {
   const profile = options.profile?.trim() || "";
   const configPath = options.configPath?.trim() || "";
   const dataFolder = options.dataFolder?.trim() || "";
+  const outDir = options.outDir?.trim() || "";
   const shareData = Boolean(options.shareData);
   const isolateData = Boolean(options.isolateData);
 
@@ -203,13 +240,17 @@ export function resolveProductConfig(options = {}) {
     throw new Error("--share-data 与 --isolate-data 不能同时使用");
   }
 
-  const hasExplicitOverride = Boolean(profile || configPath || dataFolder || shareData || isolateData);
+  const hasExplicitOverride = Boolean(profile || configPath || dataFolder || outDir || shareData || isolateData);
   if (!hasExplicitOverride && env.ROAMER_PRODUCT_JSON?.trim()) {
     const parsed = JSON.parse(env.ROAMER_PRODUCT_JSON);
+    const valid = validateProductConfig(parsed);
+    const envProfile = env.ROAMER_PROFILE?.trim() || "default";
+    const envOutDir = env.ROAMER_OUT_DIR?.trim() || "";
     return {
-      product: validateProductConfig(parsed),
-      profileId: env.ROAMER_PROFILE?.trim() || "env",
+      product: valid,
+      profileId: envProfile,
       sourcePath: env.ROAMER_RESOLVED_PRODUCT_PATH || path.join(rootDir, "product.json"),
+      paths: resolveBuildPaths(rootDir, envProfile, envOutDir),
     };
   }
 
@@ -251,6 +292,7 @@ export function resolveProductConfig(options = {}) {
     product: validateProductConfig(merged),
     profileId,
     sourcePath,
+    paths: resolveBuildPaths(rootDir, profileId, outDir),
   };
 }
 
@@ -334,6 +376,7 @@ export async function promptInteractiveProductConfig({
       rootDir,
       profile: selectedProfile,
       configPath: cliOpts.configPath,
+      outDir: cliOpts.outDir,
       shareData,
       isolateData,
       dataFolder,
@@ -345,14 +388,21 @@ export async function promptInteractiveProductConfig({
   }
 }
 
-export function printProductSummary({ product, profileId }) {
+export function printProductSummary({ product, profileId, paths }) {
+  const outLabel = paths?.relOutRoot || `build/${profileId}`;
+  const releaseLabel = paths?.relReleaseDir || `build/${profileId}/release`;
   console.log(
-    `[product] profile=${profileId} | name=${product.productName} | appId=${product.appId} | data=%APPDATA%/${product.dataFolderName} | artifact=${product.artifactPrefix}-Setup-${product.version}.exe`,
+    `[product] profile=${profileId} | out=${outLabel} | name=${product.productName} | appId=${product.appId} | data=%APPDATA%/${product.dataFolderName} | artifact=${releaseLabel}/${product.artifactPrefix}-Setup-${product.version}.exe`,
   );
 }
 
-export function buildElectronBuilderConfig(product) {
+export function buildElectronBuilderConfig(
+  product,
+  layout = { relDistDir: "build/default/dist", relReleaseDir: "build/default/release" },
+) {
   const valid = validateProductConfig(product);
+  const relDist = String(layout?.relDistDir || "build/default/dist").replace(/\\/g, "/");
+  const relRelease = String(layout?.relReleaseDir || "build/default/release").replace(/\\/g, "/");
   return {
     appId: valid.appId,
     productName: valid.productName,
@@ -363,22 +413,22 @@ export function buildElectronBuilderConfig(product) {
       author: valid.author,
     },
     directories: {
-      output: "release",
+      output: relRelease,
       buildResources: "desktop/assets",
     },
     files: [
-      "dist/client/**/*",
-      "dist/server/**/*",
-      "dist/plugins/**/*",
       "desktop/**/*",
       "package.json",
       "!node_modules/**/*",
+      { from: `${relDist}/client`, to: "dist/client", filter: ["**/*"] },
+      { from: `${relDist}/server`, to: "dist/server", filter: ["**/*"] },
+      { from: `${relDist}/plugins`, to: "dist/plugins", filter: ["**/*"] },
     ],
     asar: true,
     asarUnpack: [
-      "dist/client/**/*",
-      "dist/server/**/*",
-      "dist/plugins/**/*",
+      `${relDist}/client/**/*`,
+      `${relDist}/server/**/*`,
+      `${relDist}/plugins/**/*`,
       "desktop/server-worker.mjs",
     ],
     win: {
@@ -404,16 +454,20 @@ export function buildElectronBuilderConfig(product) {
   };
 }
 
-export function writeResolvedProductArtifacts(rootDir, product) {
+export function writeResolvedProductArtifacts(rootDir, product, paths) {
   const valid = validateProductConfig(product);
-  const serverDir = path.join(rootDir, "dist", "server");
-  const localDir = path.join(rootDir, ".local");
-  fs.mkdirSync(serverDir, { recursive: true });
-  fs.mkdirSync(localDir, { recursive: true });
+  const targetPaths = paths ?? resolveBuildPaths(rootDir, "default");
+  fs.mkdirSync(path.dirname(targetPaths.resolvedProductPath), { recursive: true });
+  fs.mkdirSync(path.dirname(targetPaths.builderConfigPath), { recursive: true });
 
-  const resolvedProductPath = path.join(serverDir, "product.resolved.json");
-  const builderConfigPath = path.join(localDir, "electron-builder.config.json");
-  fs.writeFileSync(resolvedProductPath, JSON.stringify(valid, null, 2) + "\n", "utf-8");
-  fs.writeFileSync(builderConfigPath, JSON.stringify(buildElectronBuilderConfig(valid), null, 2) + "\n", "utf-8");
-  return { resolvedProductPath, builderConfigPath };
+  fs.writeFileSync(targetPaths.resolvedProductPath, JSON.stringify(valid, null, 2) + "\n", "utf-8");
+  fs.writeFileSync(
+    targetPaths.builderConfigPath,
+    JSON.stringify(buildElectronBuilderConfig(valid, targetPaths), null, 2) + "\n",
+    "utf-8",
+  );
+  return {
+    resolvedProductPath: targetPaths.resolvedProductPath,
+    builderConfigPath: targetPaths.builderConfigPath,
+  };
 }

@@ -73,8 +73,8 @@ if (await isHealthy(url)) {
   process.exit(0);
 }
 
-const clientHtml = path.join(root, "dist", "client", "index.html");
-const serverEntry = path.join(root, "dist", "server", "index.mjs");
+const clientHtml = path.join(root, "build", "default", "dist", "client", "index.html");
+const serverEntry = path.join(root, "build", "default", "dist", "server", "index.mjs");
 
 if (!fs.existsSync(clientHtml) || !fs.existsSync(serverEntry)) {
   console.log("[gui] 首次运行未检测到构建产物，正在执行 npm run build...");

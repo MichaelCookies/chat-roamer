@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PluginInstaller, type GithubOptions } from "../core/plugin-installer";
 import type { ContextMail } from "../shared/types";
 import { CliSupervisor, type CliRunOptions } from "./context-cli";
-import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir } from "./env";
+import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
 import { writeWindowsHookWrapper } from "./hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
 import { ContextMailbox } from "./mailbox";
@@ -41,7 +41,10 @@ export interface ArchiveHttpServerOptions {
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
   return {
     executable: options.stdioCommand || process.execPath,
-    entry: path.resolve(path.dirname(options.stdioEntryPath || "dist/server/mcp.mjs"), "hook-bridge.mjs"),
+    entry: path.resolve(
+      path.dirname(options.stdioEntryPath || resolveDefaultStdioEntryPath()),
+      "hook-bridge.mjs",
+    ),
     electron: Boolean(process.versions.electron || options.stdioEnv?.ELECTRON_RUN_AS_NODE === "1"),
     dataDir: options.dataDir ?? resolveAppDataDir(),
   };
@@ -81,7 +84,7 @@ export function createArchiveHttpServerWithContext(
       cli: cliRunner ? new CliSupervisor((mail, opts) => cliRunner(mail, opts ?? {})) : undefined,
       configStore: options.mcpConfigStore,
       mailbox: options.mailbox ?? new ContextMailbox(options.dataDir, registry.pluginHost),
-      stdioEntryPath: options.stdioEntryPath ?? path.resolve(process.cwd(), "dist/server/mcp.mjs"),
+      stdioEntryPath: options.stdioEntryPath ?? resolveDefaultStdioEntryPath(),
       stdioCommand: options.stdioCommand,
       stdioArgs: options.stdioArgs,
       stdioEnv: options.stdioEnv,

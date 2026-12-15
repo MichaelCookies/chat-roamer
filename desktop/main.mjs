@@ -4,6 +4,20 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 
+function resolveUnpackedDistDir(appPath, isPackaged) {
+  if (isPackaged) {
+    return path.join(appPath.replace(/app\.asar$/i, "app.asar.unpacked"), "dist");
+  }
+  if (process.env.ROAMER_DIST_DIR?.trim()) {
+    return path.resolve(process.env.ROAMER_DIST_DIR.trim());
+  }
+  const defaultBuildDist = path.join(appPath, "build", "default", "dist");
+  if (fs.existsSync(path.join(defaultBuildDist, "server", "index.mjs"))) {
+    return defaultBuildDist;
+  }
+  return path.join(appPath, "dist");
+}
+
 function loadDesktopProductConfig() {
   const defaults = {
     appId: "com.michaelcookies.chatroamer",
@@ -11,10 +25,11 @@ function loadDesktopProductConfig() {
     dataFolderName: "ChatRoamer",
   };
   const appPath = app.getAppPath();
-  const unpackedRoot = app.isPackaged ? appPath.replace(/app\.asar$/i, "app.asar.unpacked") : appPath;
+  const distDir = resolveUnpackedDistDir(appPath, app.isPackaged);
   const candidates = [
     process.env.ROAMER_RESOLVED_PRODUCT_PATH,
-    path.join(unpackedRoot, "dist", "server", "product.resolved.json"),
+    path.join(distDir, "server", "product.resolved.json"),
+    path.join(appPath, "build", "default", "dist", "server", "product.resolved.json"),
     path.join(appPath, "dist", "server", "product.resolved.json"),
     path.join(appPath, "product.json"),
   ].filter(Boolean);
@@ -111,9 +126,10 @@ function resolveDesktopPaths() {
   const unpackedRoot = isPackaged
     ? appPath.replace(/app\.asar$/i, "app.asar.unpacked")
     : appPath;
-  const clientDistDir = path.join(unpackedRoot, "dist", "client");
-  const serverEntry = path.join(unpackedRoot, "dist", "server", "index.mjs");
-  const stdioEntryPath = path.join(unpackedRoot, "dist", "server", "mcp.mjs");
+  const distDir = resolveUnpackedDistDir(appPath, isPackaged);
+  const clientDistDir = path.join(distDir, "client");
+  const serverEntry = path.join(distDir, "server", "index.mjs");
+  const stdioEntryPath = path.join(distDir, "server", "mcp.mjs");
   const workerEntry = path.join(unpackedRoot, "desktop", "server-worker.mjs");
 
   let dataDir;

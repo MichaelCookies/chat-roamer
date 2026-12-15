@@ -7,6 +7,7 @@ import {
   buildElectronBuilderConfig,
   listAvailableProfiles,
   parseProductCliArgs,
+  resolveBuildPaths,
   resolveProductConfig,
 } from "../scripts/product-config.mjs";
 import { resolveWindowsDesktopDataDirs } from "../server/runtime-discovery";
@@ -114,15 +115,35 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
     env: {},
   });
   assert.equal(customFolder.product.dataFolderName, "CustomFolder01");
+  assert.equal(customFolder.paths.relOutRoot, "build/alpha");
+  assert.equal(customFolder.paths.relDistDir, "build/alpha/dist");
+  assert.equal(customFolder.paths.relReleaseDir, "build/alpha/release");
 
-  const builderCfg = buildElectronBuilderConfig(customFolder.product) as {
+  const defaultPaths = resolveBuildPaths(tmpRoot, "default");
+  assert.equal(defaultPaths.relOutRoot, "build/default");
+
+  const customOut = resolveBuildPaths(tmpRoot, "alpha", "build/custom-o");
+  assert.equal(customOut.relOutRoot, "build/custom-o");
+  assert.throws(() => resolveBuildPaths(tmpRoot, "alpha", "../outside"), /子目录/);
+
+  const builderCfg = buildElectronBuilderConfig(customFolder.product, customFolder.paths) as {
     appId: string;
     productName: string;
+    directories: { output: string };
+    files: Array<string | { from: string; to: string; filter?: string[] }>;
+    asarUnpack: string[];
     nsis: { shortcutName: string; artifactName: string };
     extraMetadata: { name: string; version: string; author: string };
   };
   assert.equal(builderCfg.appId, "com.example.alpha");
   assert.equal(builderCfg.productName, "Alpha Local");
+  assert.equal(builderCfg.directories.output, "build/alpha/release");
+  assert.ok(
+    builderCfg.files.some(
+      (entry) => typeof entry === "object" && entry.from === "build/alpha/dist/server" && entry.to === "dist/server",
+    ),
+  );
+  assert.ok(builderCfg.asarUnpack.includes("build/alpha/dist/server/**/*"));
   assert.equal(builderCfg.nsis.shortcutName, "Alpha Local");
   assert.equal(builderCfg.nsis.artifactName, "AlphaLocal-Setup-${version}.${ext}");
   assert.equal(builderCfg.extraMetadata.name, "alpha-roamer");
@@ -144,11 +165,12 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
 
 test("parseProductCliArgs 解析参数并在 isolated tmpdir 下支持自定义 dataFolderName 发现候选路径", (t) => {
   const parsed = parseProductCliArgs(
-    ["--profile", "dev", "--data-folder=ChatRoamer-Lab", "--no-prompt"],
+    ["--profile", "dev", "--data-folder=ChatRoamer-Lab", "O=build/dev-lab", "--no-prompt"],
     {},
   );
   assert.equal(parsed.profile, "dev");
   assert.equal(parsed.dataFolder, "ChatRoamer-Lab");
+  assert.equal(parsed.outDir, "build/dev-lab");
   assert.equal(parsed.noPrompt, true);
 
   const tmpAppData = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-appdata-"));
