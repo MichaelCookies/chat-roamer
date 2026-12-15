@@ -1,0 +1,382 @@
+import crypto from "node:crypto";
+import type http from "node:http";
+import type { McpClientSessionSummary } from "../shared/types";
+import { buildLoopbackCorsHeaders, validateBrowserOrigin } from "./security";
+
+export interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface JsonRpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export type McpTransportKind = "streamable-http" | "sse" | "stdio-bridge";
+
+export interface McpHttpTransportContext {
+  isEnabled: () => boolean;
+  closeSession: (sessionId: string) => void;
+  getLatestSseClient: (sessionId: string) => http.ServerResponse | undefined;
+  addSseClient: (sessionId: string, res: http.ServerResponse) => void;
+  writeSse: (res: http.ServerResponse, frame: string) => void;
+  touchSession: (
+    sessionId: string,
+    transport: McpTransportKind,
+    options?: {
+      clientName?: string;
+      defaultClientName?: string;
+      clientVersion?: string;
+      incrementCall?: boolean;
+      activeStream?: boolean;
+    },
+  ) => McpClientSessionSummary;
+  recordDisabledCall: (entry: {
+    sessionId: string;
+    clientName: string;
+    transport: McpTransportKind;
+    method: string;
+  }) => void;
+  executeRpcRequest: (
+    rpc: JsonRpcRequest,
+    sessionId: string,
+    transport: McpTransportKind,
+    fallbackClientName: string,
+    signal?: AbortSignal,
+  ) => Promise<JsonRpcResponse | null>;
+}
+
+export function detectMcpTransport(req: http.IncomingMessage, pathname: string): McpTransportKind {
+  const header = String(req.headers["x-mcp-transport"] || "").toLowerCase();
+  if (header === "stdio-bridge") return "stdio-bridge";
+  if (pathname === "/mcp/sse" || pathname === "/mcp/messages") return "sse";
+  return "streamable-http";
+}
+
+export function readRawBody(req: http.IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > 2 * 1024 * 1024) {
+        req.destroy();
+        reject(new Error("MCP 请求体过大"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      resolve(Buffer.concat(chunks).toString("utf-8"));
+    });
+    req.on("error", reject);
+  });
+}
+
+export function sendMcpJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  payload: unknown,
+  corsHeaders: Record<string, string> = {},
+  extraHeaders: Record<string, string> = {},
+): void {
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...corsHeaders,
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(payload));
+}
+
+async function handleDisabledGateway(
+  ctx: McpHttpTransportContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  method: string,
+  transport: McpTransportKind,
+  fallbackClientName: string,
+  corsHeaders: Record<string, string>,
+): Promise<boolean> {
+  let rpcId: string | number | null = null;
+  let rpcMethod = method === "GET" ? "sse/connect" : "http/post";
+  const reqSession = String(
+    req.headers["mcp-session-id"] || url.searchParams.get("sessionId") || "uninitialized",
+  );
+  if (method === "POST") {
+    try {
+      const raw = await readRawBody(req);
+      const parsed = JSON.parse(raw) as JsonRpcRequest;
+      if (parsed && typeof parsed === "object") {
+        if (parsed.id !== undefined) rpcId = parsed.id;
+        if (typeof parsed.method === "string") rpcMethod = parsed.method;
+      }
+    } catch {
+      // ignore parse error when disabled
+    }
+  }
+  ctx.recordDisabledCall({
+    sessionId: reqSession,
+    clientName: fallbackClientName,
+    transport,
+    method: rpcMethod,
+  });
+  sendMcpJson(
+    res,
+    503,
+    {
+      jsonrpc: "2.0",
+      id: rpcId,
+      error: {
+        code: -32003,
+        message: "MCP 服务未开启：请在会话漫游机主程序顶栏打开「MCP 控制台」，开启服务并勾选授权数据源。",
+      },
+    },
+    corsHeaders,
+  );
+  return true;
+}
+
+async function handleLegacySsePost(
+  ctx: McpHttpTransportContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  fallbackClientName: string,
+  corsHeaders: Record<string, string>,
+): Promise<boolean> {
+  const sessionId = String(url.searchParams.get("sessionId") || req.headers["mcp-session-id"] || "").trim();
+  const sseRes = sessionId ? ctx.getLatestSseClient(sessionId) : undefined;
+  if (!sessionId || !sseRes) {
+    sendMcpJson(
+      res,
+      404,
+      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "SSE 会话不存在或已断开" } },
+      corsHeaders,
+    );
+    return true;
+  }
+
+  const raw = await readRawBody(req);
+  let parsed: JsonRpcRequest;
+  try {
+    parsed = JSON.parse(raw) as JsonRpcRequest;
+  } catch {
+    sendMcpJson(
+      res,
+      400,
+      { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+      corsHeaders,
+    );
+    return true;
+  }
+
+  const rpcAbort = new AbortController();
+  const abort = () => rpcAbort.abort();
+  if (res.destroyed || sseRes.destroyed || sseRes.writableEnded) abort();
+  res.once("close", abort);
+  sseRes.once("close", abort);
+  sseRes.once("finish", abort);
+  try {
+    if (!rpcAbort.signal.aborted) {
+      const rpcResp = await ctx.executeRpcRequest(parsed, sessionId, "sse", fallbackClientName, rpcAbort.signal);
+      if (rpcResp && !rpcAbort.signal.aborted) {
+        ctx.writeSse(sseRes, `event: message\ndata: ${JSON.stringify(rpcResp)}\n\n`);
+      }
+    }
+    if (!res.destroyed && !res.writableEnded) {
+      res.writeHead(202, corsHeaders);
+      res.end();
+    }
+  } finally {
+    res.off("close", abort);
+    sseRes.off("close", abort);
+    sseRes.off("finish", abort);
+  }
+  return true;
+}
+
+async function handleStreamablePost(
+  ctx: McpHttpTransportContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  transport: McpTransportKind,
+  fallbackClientName: string,
+  corsHeaders: Record<string, string>,
+): Promise<boolean> {
+  const raw = await readRawBody(req);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    sendMcpJson(
+      res,
+      400,
+      { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+      corsHeaders,
+    );
+    return true;
+  }
+
+  const incomingSid = String(req.headers["mcp-session-id"] || "").trim();
+  const sessionId = incomingSid || crypto.randomUUID();
+  const rpcAbort = new AbortController();
+  if (res.destroyed || res.writableEnded) return true;
+  const onClose = () => {
+    if (!res.writableFinished) rpcAbort.abort();
+  };
+  res.once("close", onClose);
+  try {
+    if (Array.isArray(parsed)) {
+      const responses: JsonRpcResponse[] = [];
+      for (const item of parsed) {
+        if (rpcAbort.signal.aborted) return true;
+        if (item && typeof item === "object") {
+          const resp = await ctx.executeRpcRequest(
+            item as JsonRpcRequest,
+            sessionId,
+            transport,
+            fallbackClientName,
+            rpcAbort.signal,
+          );
+          if (resp) responses.push(resp);
+        }
+      }
+      if (rpcAbort.signal.aborted) return true;
+      if (responses.length === 0) {
+        res.writeHead(202, { "Mcp-Session-Id": sessionId, ...corsHeaders });
+        res.end();
+        return true;
+      }
+      sendMcpJson(res, 200, responses, corsHeaders, { "Mcp-Session-Id": sessionId });
+      return true;
+    }
+
+    if (!parsed || typeof parsed !== "object") {
+      sendMcpJson(
+        res,
+        400,
+        { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } },
+        corsHeaders,
+      );
+      return true;
+    }
+
+    const resp = await ctx.executeRpcRequest(
+      parsed as JsonRpcRequest,
+      sessionId,
+      transport,
+      fallbackClientName,
+      rpcAbort.signal,
+    );
+    if (rpcAbort.signal.aborted) return true;
+    if (!resp) {
+      res.writeHead(202, { "Mcp-Session-Id": sessionId, ...corsHeaders });
+      res.end();
+      return true;
+    }
+    sendMcpJson(res, 200, resp, corsHeaders, { "Mcp-Session-Id": sessionId });
+    return true;
+  } finally {
+    res.off("close", onClose);
+  }
+}
+
+export async function handleMcpHttpRequest(
+  ctx: McpHttpTransportContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string,
+  url: URL,
+): Promise<boolean> {
+  if (pathname !== "/mcp" && pathname !== "/mcp/sse" && pathname !== "/mcp/messages") {
+    return false;
+  }
+
+  const method = req.method || "GET";
+  const originCheck = validateBrowserOrigin(req);
+  const corsHeaders = buildLoopbackCorsHeaders(originCheck.allowedOrigin);
+
+  if (!originCheck.ok) {
+    sendMcpJson(
+      res,
+      403,
+      { jsonrpc: "2.0", id: null, error: { code: -32003, message: originCheck.reason || "拒绝跨源请求" } },
+      corsHeaders,
+    );
+    return true;
+  }
+
+  if (method === "OPTIONS") {
+    res.writeHead(204, corsHeaders);
+    res.end();
+    return true;
+  }
+
+  if (pathname === "/mcp" && method === "DELETE") {
+    const sid = String(req.headers["mcp-session-id"] || "").trim();
+    if (sid) ctx.closeSession(sid);
+    sendMcpJson(res, 200, { ok: true }, corsHeaders);
+    return true;
+  }
+
+  const transport = detectMcpTransport(req, pathname);
+  const ua = String(req.headers["user-agent"] || "").trim();
+  const fallbackClientName =
+    transport === "stdio-bridge" ? "Stdio Bridge Client" : ua ? ua.split(/[ /\s]/)[0] || "HTTP Client" : "HTTP Client";
+
+  if (!ctx.isEnabled()) {
+    return handleDisabledGateway(ctx, req, res, url, method, transport, fallbackClientName, corsHeaders);
+  }
+
+  // Legacy HTTP + SSE: GET /mcp/sse
+  if (pathname === "/mcp/sse" && method === "GET") {
+    const sessionId = crypto.randomUUID();
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      ...corsHeaders,
+    });
+    ctx.addSseClient(sessionId, res);
+    ctx.touchSession(sessionId, "sse", { defaultClientName: fallbackClientName, activeStream: true });
+    ctx.writeSse(res, `event: endpoint\ndata: /mcp/messages?sessionId=${encodeURIComponent(sessionId)}\n\n`);
+    return true;
+  }
+
+  // Legacy HTTP + SSE: POST /mcp/messages?sessionId=...
+  if (pathname === "/mcp/messages" && method === "POST") {
+    return handleLegacySsePost(ctx, req, res, url, fallbackClientName, corsHeaders);
+  }
+
+  // Streamable HTTP: GET /mcp (optional server-initiated SSE notification stream)
+  if (pathname === "/mcp" && method === "GET") {
+    const sessionId = String(req.headers["mcp-session-id"] || "").trim() || crypto.randomUUID();
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "Mcp-Session-Id": sessionId,
+      ...corsHeaders,
+    });
+    ctx.addSseClient(sessionId, res);
+    ctx.touchSession(sessionId, "streamable-http", { defaultClientName: fallbackClientName, activeStream: true });
+    ctx.writeSse(res, ": connected\n\n");
+    return true;
+  }
+
+  // Streamable HTTP: POST /mcp
+  if (pathname === "/mcp" && method === "POST") {
+    return handleStreamablePost(ctx, req, res, transport, fallbackClientName, corsHeaders);
+  }
+
+  sendMcpJson(res, 405, { error: "Method Not Allowed" }, corsHeaders);
+  return true;
+}

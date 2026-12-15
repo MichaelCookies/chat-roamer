@@ -28,25 +28,15 @@ import {
   type McpExecutionScope,
 } from "./mcp-queries";
 import type { SourcePluginRegistry } from "./providers/registry";
-import { buildLoopbackCorsHeaders, validateBrowserOrigin } from "./security";
+import {
+  handleMcpHttpRequest,
+  type JsonRpcRequest,
+  type JsonRpcResponse,
+} from "./mcp-transport";
 
 const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
 const MAX_SESSIONS = 50;
 const MAX_CALL_LOG = 30;
-
-interface JsonRpcRequest {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: Record<string, unknown>;
-}
-
-interface JsonRpcResponse {
-  jsonrpc: "2.0";
-  id: string | number | null;
-  result?: unknown;
-  error?: { code: number; message: string };
-}
 
 function summarizeArgs(args: Record<string, unknown>): string {
   const keys = Object.keys(args);
@@ -64,43 +54,6 @@ function summarizeArgs(args: Record<string, unknown>): string {
   }
   if (keys.length > 4) parts.push(`+${keys.length - 4}`);
   return parts.join(", ");
-}
-
-function readRawBody(req: http.IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > 2 * 1024 * 1024) {
-        req.destroy();
-        reject(new Error("MCP 请求体过大"));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      resolve(Buffer.concat(chunks).toString("utf-8"));
-    });
-    req.on("error", reject);
-  });
-}
-
-function sendMcpJson(
-  res: http.ServerResponse,
-  statusCode: number,
-  payload: unknown,
-  corsHeaders: Record<string, string> = {},
-  extraHeaders: Record<string, string> = {},
-): void {
-  if (res.headersSent || res.writableEnded || res.destroyed) return;
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    ...corsHeaders,
-    ...extraHeaders,
-  });
-  res.end(JSON.stringify(payload));
 }
 
 export interface McpGatewayOptions {
@@ -347,16 +300,6 @@ export class McpGateway {
     for (const set of this.sseClients.values()) {
       for (const res of set) this.writeSse(res, frame);
     }
-  }
-
-  private detectTransport(
-    req: http.IncomingMessage,
-    pathname: string,
-  ): "streamable-http" | "sse" | "stdio-bridge" {
-    const header = String(req.headers["x-mcp-transport"] || "").toLowerCase();
-    if (header === "stdio-bridge") return "stdio-bridge";
-    if (pathname === "/mcp/sse" || pathname === "/mcp/messages") return "sse";
-    return "streamable-http";
   }
 
   private touchSession(
@@ -662,311 +605,36 @@ export class McpGateway {
     pathname: string,
     url: URL,
   ): Promise<boolean> {
-    if (
-      pathname !== "/mcp" &&
-      pathname !== "/mcp/sse" &&
-      pathname !== "/mcp/messages"
-    ) {
-      return false;
-    }
-
-    const method = req.method || "GET";
-    const originCheck = validateBrowserOrigin(req);
-    const corsHeaders = buildLoopbackCorsHeaders(originCheck.allowedOrigin);
-
-    if (!originCheck.ok) {
-      sendMcpJson(
-        res,
-        403,
-        {
-          jsonrpc: "2.0",
-          id: null,
-          error: {
-            code: -32003,
-            message: originCheck.reason || "拒绝跨源请求",
-          },
+    return handleMcpHttpRequest(
+      {
+        isEnabled: () => this.configStore.getConfig().enabled,
+        closeSession: (sid) => {
+          this.closeSessionStreams(sid);
+          this.sessions.delete(sid);
         },
-        corsHeaders,
-      );
-      return true;
-    }
-
-    if (method === "OPTIONS") {
-      res.writeHead(204, corsHeaders);
-      res.end();
-      return true;
-    }
-
-    if (pathname === "/mcp" && method === "DELETE") {
-      const sid = String(req.headers["mcp-session-id"] || "").trim();
-      if (sid) {
-        this.closeSessionStreams(sid);
-        this.sessions.delete(sid);
-      }
-      sendMcpJson(res, 200, { ok: true }, corsHeaders);
-      return true;
-    }
-
-    const config = this.configStore.getConfig();
-    const transport = this.detectTransport(req, pathname);
-    const ua = String(req.headers["user-agent"] || "").trim();
-    const fallbackClientName =
-      transport === "stdio-bridge"
-        ? "Stdio Bridge Client"
-        : ua
-          ? ua.split(/[ /\s]/)[0] || "HTTP Client"
-          : "HTTP Client";
-
-    if (!config.enabled) {
-      let rpcId: string | number | null = null;
-      let rpcMethod = method === "GET" ? "sse/connect" : "http/post";
-      let reqSession = String(
-        req.headers["mcp-session-id"] || url.searchParams.get("sessionId") || "uninitialized",
-      );
-      if (method === "POST") {
-        try {
-          const raw = await readRawBody(req);
-          const parsed = JSON.parse(raw) as JsonRpcRequest;
-          if (parsed && typeof parsed === "object") {
-            if (parsed.id !== undefined) rpcId = parsed.id;
-            if (typeof parsed.method === "string") rpcMethod = parsed.method;
-          }
-        } catch {
-          // ignore parse error when disabled
-        }
-      }
-      this.recordCall({
-        sessionId: reqSession,
-        clientName: fallbackClientName,
-        transport,
-        method: rpcMethod,
-        durationMs: 0,
-        ok: false,
-        blocked: true,
-        errorMessage: "MCP 服务在主程序中处于关闭状态",
-      });
-      sendMcpJson(
-        res,
-        503,
-        {
-          jsonrpc: "2.0",
-          id: rpcId,
-          error: {
-            code: -32003,
-            message:
-              "MCP 服务未开启：请在会话漫游机主程序顶栏打开「MCP 控制台」，开启服务并勾选授权数据源。",
-          },
+        getLatestSseClient: (sid) => {
+          const set = this.sseClients.get(sid);
+          return set ? Array.from(set).at(-1) : undefined;
         },
-        corsHeaders,
-      );
-      return true;
-    }
-
-    // Legacy HTTP + SSE: GET /mcp/sse
-    if (pathname === "/mcp/sse" && method === "GET") {
-      const sessionId = crypto.randomUUID();
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        ...corsHeaders,
-      });
-      this.addSseClient(sessionId, res);
-      this.touchSession(sessionId, "sse", {
-        defaultClientName: fallbackClientName,
-        activeStream: true,
-      });
-      this.writeSse(res,
-        `event: endpoint\ndata: /mcp/messages?sessionId=${encodeURIComponent(sessionId)}\n\n`,
-      );
-      return true;
-    }
-
-    // Legacy HTTP + SSE: POST /mcp/messages?sessionId=...
-    if (pathname === "/mcp/messages" && method === "POST") {
-      const sessionId = String(
-        url.searchParams.get("sessionId") || req.headers["mcp-session-id"] || "",
-      ).trim();
-      const sseSet = this.sseClients.get(sessionId);
-      const sseRes = sseSet ? Array.from(sseSet).at(-1) : undefined;
-      if (!sessionId || !sseRes) {
-        sendMcpJson(
-          res,
-          404,
-          {
-            jsonrpc: "2.0",
-            id: null,
-            error: { code: -32001, message: "SSE 会话不存在或已断开" },
-          },
-          corsHeaders,
-        );
-        return true;
-      }
-
-      const raw = await readRawBody(req);
-      let parsed: JsonRpcRequest;
-      try {
-        parsed = JSON.parse(raw) as JsonRpcRequest;
-      } catch {
-        sendMcpJson(
-          res,
-          400,
-          {
-            jsonrpc: "2.0",
-            id: null,
-            error: { code: -32700, message: "Parse error" },
-          },
-          corsHeaders,
-        );
-        return true;
-      }
-
-      const rpcAbort = new AbortController();
-      const abort = () => rpcAbort.abort();
-      if (res.destroyed || sseRes.destroyed || sseRes.writableEnded) abort();
-      res.once("close", abort);
-      sseRes.once("close", abort);
-      sseRes.once("finish", abort);
-      try {
-        if (!rpcAbort.signal.aborted) {
-          const rpcResp = await this.executeRpcRequest(
-            parsed, sessionId, "sse", fallbackClientName, rpcAbort.signal,
-          );
-          if (rpcResp && !rpcAbort.signal.aborted) {
-            this.writeSse(sseRes, `event: message\ndata: ${JSON.stringify(rpcResp)}\n\n`);
-          }
-        }
-        if (!res.destroyed && !res.writableEnded) {
-          res.writeHead(202, corsHeaders);
-          res.end();
-        }
-      } finally {
-        res.off("close", abort);
-        sseRes.off("close", abort);
-        sseRes.off("finish", abort);
-      }
-      return true;
-    }
-
-    // Streamable HTTP: GET /mcp (optional server-initiated SSE notification stream)
-    if (pathname === "/mcp" && method === "GET") {
-      const sessionId =
-        String(req.headers["mcp-session-id"] || "").trim() ||
-        crypto.randomUUID();
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "Mcp-Session-Id": sessionId,
-        ...corsHeaders,
-      });
-      this.addSseClient(sessionId, res);
-      this.touchSession(sessionId, "streamable-http", {
-        defaultClientName: fallbackClientName,
-        activeStream: true,
-      });
-      this.writeSse(res, ": connected\n\n");
-      return true;
-    }
-
-    // Streamable HTTP: POST /mcp
-    if (pathname === "/mcp" && method === "POST") {
-      const raw = await readRawBody(req);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        sendMcpJson(
-          res,
-          400,
-          {
-            jsonrpc: "2.0",
-            id: null,
-            error: { code: -32700, message: "Parse error" },
-          },
-          corsHeaders,
-        );
-        return true;
-      }
-
-      const incomingSid = String(req.headers["mcp-session-id"] || "").trim();
-      const sessionId = incomingSid || crypto.randomUUID();
-
-      const rpcAbort = new AbortController();
-      if (res.destroyed || res.writableEnded) return true;
-      const onClose = () => {
-        if (!res.writableFinished) rpcAbort.abort();
-      };
-      res.once("close", onClose);
-      try {
-        if (Array.isArray(parsed)) {
-          const responses: JsonRpcResponse[] = [];
-          for (const item of parsed) {
-            if (rpcAbort.signal.aborted) return true;
-            if (item && typeof item === "object") {
-              const resp = await this.executeRpcRequest(
-                item as JsonRpcRequest,
-                sessionId,
-                transport,
-                fallbackClientName,
-                rpcAbort.signal,
-              );
-              if (resp) responses.push(resp);
-            }
-          }
-          if (rpcAbort.signal.aborted) return true;
-          if (responses.length === 0) {
-            res.writeHead(202, {
-              "Mcp-Session-Id": sessionId,
-              ...corsHeaders,
-            });
-            res.end();
-            return true;
-          }
-          sendMcpJson(res, 200, responses, corsHeaders, {
-            "Mcp-Session-Id": sessionId,
+        addSseClient: (sid, sseRes) => this.addSseClient(sid, sseRes),
+        writeSse: (sseRes, frame) => this.writeSse(sseRes, frame),
+        touchSession: (sid, transport, options) => this.touchSession(sid, transport, options),
+        recordDisabledCall: (entry) => {
+          this.recordCall({
+            ...entry,
+            durationMs: 0,
+            ok: false,
+            blocked: true,
+            errorMessage: "MCP 服务在主程序中处于关闭状态",
           });
-          return true;
-        }
-
-        if (!parsed || typeof parsed !== "object") {
-          sendMcpJson(
-            res,
-            400,
-            {
-              jsonrpc: "2.0",
-              id: null,
-              error: { code: -32600, message: "Invalid Request" },
-            },
-            corsHeaders,
-          );
-          return true;
-        }
-
-        const resp = await this.executeRpcRequest(
-          parsed as JsonRpcRequest,
-          sessionId,
-          transport,
-          fallbackClientName,
-          rpcAbort.signal,
-        );
-        if (rpcAbort.signal.aborted) return true;
-        if (!resp) {
-          res.writeHead(202, {
-            "Mcp-Session-Id": sessionId,
-            ...corsHeaders,
-          });
-          res.end();
-          return true;
-        }
-        sendMcpJson(res, 200, resp, corsHeaders, { "Mcp-Session-Id": sessionId });
-        return true;
-      } finally {
-        res.off("close", onClose);
-      }
-    }
-
-    sendMcpJson(res, 405, { error: "Method Not Allowed" }, corsHeaders);
-    return true;
+        },
+        executeRpcRequest: (rpc, sid, transport, fallbackClientName, signal) =>
+          this.executeRpcRequest(rpc, sid, transport, fallbackClientName, signal),
+      },
+      req,
+      res,
+      pathname,
+      url,
+    );
   }
 }

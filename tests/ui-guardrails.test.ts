@@ -431,20 +431,23 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "顶栏 .source-switcher-trigger 不得使用蓝色胶囊底纹",
   );
 
-  const pluginsDialog = fs.readFileSync(
+  for (const fullPath of [
     path.join(ROOT, "src/components/SourcePluginsDialog.vue"),
-    "utf8",
-  );
-  assert.ok(
-    !pluginsDialog.includes("md3e-btn--outlined"),
-    "SourcePluginsDialog.vue 不得使用带边框胶囊按钮 md3e-btn--outlined",
-  );
+    ...listFiles("src/components/plugins", ".vue"),
+  ]) {
+    const pluginsSrc = fs.readFileSync(fullPath, "utf8");
+    const relPath = path.relative(ROOT, fullPath).replace(/\\/g, "/");
+    assert.ok(
+      !pluginsSrc.includes("md3e-btn--outlined"),
+      `${relPath} 不得使用带边框胶囊按钮 md3e-btn--outlined`,
+    );
+  }
 
   for (const relPath of [
     "src/components/SearchDialog.vue",
     "src/components/overview/ConversationBreakdownCard.vue",
     "src/components/ReferencePickerDialog.vue",
-    "src/components/AutoCollabDialog.vue",
+    "src/components/collab/CollabPartnerPicker.vue",
     "src/components/QueueDialog.vue",
     "src/components/SourcePluginsDialog.vue",
   ]) {
@@ -454,7 +457,7 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
 
   for (const relPath of [
     "src/components/QueueDialog.vue",
-    "src/pages/ReaderPage.vue",
+    "src/components/reader/ReaderComposerPopover.vue",
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
     assert.ok(src.includes("PendingMailCard"), `${relPath} 必须复用共享组件 PendingMailCard`);
@@ -484,13 +487,18 @@ test("前后端核心模块（core / server / src）零硬编码具体数据源�
   }
 
   const readerSrc = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
-  assert.ok(
-    !readerSrc.includes("exportConversationToMarkdown"),
-    "ReaderPage.vue 不得再硬编码调用 exportConversationToMarkdown，须通过动态导出插件执行",
+  const readerHeaderSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"),
+    "utf8",
   );
   assert.ok(
-    readerSrc.includes("runExporterPlugin"),
-    "ReaderPage.vue 须通过 runExporterPlugin 执行导出",
+    !readerSrc.includes("exportConversationToMarkdown") &&
+      !readerHeaderSrc.includes("exportConversationToMarkdown"),
+    "ReaderPage / ReaderHeaderCard 不得再硬编码调用 exportConversationToMarkdown，须通过动态导出插件执行",
+  );
+  assert.ok(
+    readerHeaderSrc.includes("runExporterPlugin"),
+    "ReaderHeaderCard.vue 须通过 runExporterPlugin 执行导出",
   );
 
   const builtinIds = builtinHost.listPlugins().filter((p) => p.origin === "builtin").map((p) => p.id);
@@ -499,4 +507,24 @@ test("前后端核心模块（core / server / src）零硬编码具体数据源�
     const svg = builtinHost.getIcon(id);
     assert.ok(svg && svg !== DEFAULT_PLUGIN_ICON, `内置插件 ${id} 的 icon.svg 未通过安全净化或回退为了默认图标`);
   }
+});
+
+test("M4 模块体量守卫：前后端核心与前端源码单文件不超过 960 行", () => {
+  const MAX_MODULE_LINES = 960;
+  const targets = [
+    ...listFiles("core", ".ts"),
+    ...listFiles("cli", ".ts"),
+    ...listFiles("server", ".ts"),
+    ...listFiles("src", ".ts"),
+    ...listFiles("src", ".vue"),
+  ];
+  const oversized: string[] = [];
+  for (const fullPath of targets) {
+    const lineCount = fs.readFileSync(fullPath, "utf8").split(/\r?\n/).length;
+    if (lineCount > MAX_MODULE_LINES) {
+      const rel = path.relative(ROOT, fullPath).replace(/\\/g, "/");
+      oversized.push(`${rel} (${lineCount} 行)`);
+    }
+  }
+  assert.deepEqual(oversized, [], `存在超过 ${MAX_MODULE_LINES} 行的单文件模块：\n${oversized.join("\n")}`);
 });
