@@ -3,7 +3,11 @@
   "version": "1.1.0",
   "description": "本地多源 AI 会话记忆库与跨助手漫游协作桌面端（支持 AI Studio、Codex、Claude Code、Antigravity）",
   "author": "Michael Cookies",
-  "homepage": "https://github.com/MichaelCookies",
+  "homepage": "https://github.com/MichaelCookies/chat-roamer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MichaelCookies/chat-roamer.git"
+  },
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",

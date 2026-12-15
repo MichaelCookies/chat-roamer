@@ -78,7 +78,7 @@ async function openDataDir() {
         <template v-if="PRODUCT.repositoryUrl">
           <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
-            <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">开源主页</span>
+            <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">开源项目</span>
             <a
               :href="PRODUCT.repositoryUrl"
               target="_blank"
