@@ -49,6 +49,7 @@ test("根目录 product.json 与 DEFAULT_PRODUCT_CONFIG 及 electron-builder.yml
   assert.equal(rootProduct.packageName, DEFAULT_PRODUCT_CONFIG.packageName);
   assert.equal(rootProduct.productName, DEFAULT_PRODUCT_CONFIG.productName);
   assert.equal(rootProduct.dataFolderName, DEFAULT_PRODUCT_CONFIG.dataFolderName);
+  assert.equal(rootProduct.repositoryUrl, DEFAULT_PRODUCT_CONFIG.repositoryUrl);
   assert.equal(rootPkg.version, DEFAULT_PRODUCT_CONFIG.version);
   assert.equal(formatProductCopyright(DEFAULT_PRODUCT_CONFIG), "©Michael Cookies, 2026");
 
@@ -160,6 +161,18 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
   assert.throws(
     () => resolveProductConfig({ rootDir: tmpRoot, profile: "missing-profile", env: {} }),
     /未找到打包配置 Profile/,
+  );
+
+  const hiddenRepoCfg = path.join(tmpRoot, "configs", "norepo.local.json");
+  fs.writeFileSync(hiddenRepoCfg, JSON.stringify({ repositoryUrl: "" }), "utf-8");
+  const resolvedHiddenRepo = resolveProductConfig({ rootDir: tmpRoot, profile: "norepo", env: {} });
+  assert.equal(resolvedHiddenRepo.product.repositoryUrl, "");
+
+  const badRepoCfg = path.join(tmpRoot, "configs", "badrepo.local.json");
+  fs.writeFileSync(badRepoCfg, JSON.stringify({ repositoryUrl: "javascript:alert(1)" }), "utf-8");
+  assert.throws(
+    () => resolveProductConfig({ rootDir: tmpRoot, profile: "badrepo", env: {} }),
+    /repositoryUrl/,
   );
 });
 

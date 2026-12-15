@@ -42,6 +42,13 @@ export function validateProductConfig(candidate) {
   if (!candidate || typeof candidate !== "object") {
     throw new Error("无效的 product 配置对象");
   }
+  const rawRepo =
+    candidate.repositoryUrl === undefined || candidate.repositoryUrl === null
+      ? ""
+      : String(candidate.repositoryUrl).trim();
+  if (rawRepo && !/^https?:\/\/\S+$/i.test(rawRepo)) {
+    throw new Error(`配置字段 "repositoryUrl" (${rawRepo}) 必须是合法的 http(s):// URL 或空字符串`);
+  }
   return {
     appId: assertSafeIdentifier(candidate.appId, "appId"),
     packageName: assertSafeIdentifier(candidate.packageName, "packageName", SAFE_PKG_RE),
@@ -53,6 +60,7 @@ export function validateProductConfig(candidate) {
     author: assertNonEmptyString(candidate.author, "author"),
     copyrightYear: assertNonEmptyString(String(candidate.copyrightYear ?? ""), "copyrightYear"),
     version: assertNonEmptyString(candidate.version, "version"),
+    repositoryUrl: rawRepo,
   };
 }
 
@@ -411,6 +419,7 @@ export function buildElectronBuilderConfig(
       version: valid.version,
       description: valid.description,
       author: valid.author,
+      ...(valid.repositoryUrl ? { homepage: valid.repositoryUrl } : {}),
     },
     directories: {
       output: relRelease,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type { DesktopDataStorageInfo } from "../types/desktop";
 import { formatProductCopyright, PRODUCT } from "../../shared/product";
 import AppDialog from "./AppDialog.vue";
+import AppIcon from "./AppIcon.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -14,6 +15,9 @@ const emit = defineEmits<{
 
 const storageInfo = ref<DesktopDataStorageInfo | null>(null);
 const canOpenStorage = Boolean(window.archiveDesktop?.openDataDirectory);
+const repoDisplayLabel = computed(() =>
+  PRODUCT.repositoryUrl.replace(/^https?:\/\//i, "").replace(/\/+$/, ""),
+);
 
 watch(
   () => props.open,
@@ -71,6 +75,26 @@ async function openDataDir() {
           <span style="color: var(--m3-on-surface-variant)">数据存储原则</span>
           <span style="font-weight: 500">原对话文件全程本地只读解析，零云端上传</span>
         </div>
+        <template v-if="PRODUCT.repositoryUrl">
+          <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+            <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">开源项目</span>
+            <a
+              :href="PRODUCT.repositoryUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="reader-text-trigger"
+              :title="PRODUCT.repositoryUrl"
+              style="gap: 6px; padding: 4px 8px; margin: -4px -8px -4px 0; text-decoration: none; color: var(--m3-primary); min-width: 0"
+            >
+              <AppIcon name="github" :size="16" />
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                {{ repoDisplayLabel }}
+              </span>
+              <AppIcon name="external-link" :size="13" />
+            </a>
+          </div>
+        </template>
         <template v-if="storageInfo">
           <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">

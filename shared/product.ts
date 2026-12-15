@@ -9,6 +9,7 @@ export interface ProductConfig {
   author: string;
   copyrightYear: string;
   version: string;
+  repositoryUrl: string;
 }
 
 export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
@@ -22,6 +23,7 @@ export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
   author: "Michael Cookies",
   copyrightYear: "2026",
   version: "1.0.0",
+  repositoryUrl: "https://github.com/MichaelCookies/chat-roamer",
 };
 
 declare const __ROAMER_PRODUCT__: ProductConfig | undefined;

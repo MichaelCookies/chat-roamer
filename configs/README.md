@@ -15,6 +15,7 @@
 | `description` | 应用简介与安装包描述 |
 | `author` | 作者名（用于打包元数据与「关于」弹窗版权署名） |
 | `copyrightYear` | 版权年份字符串（如 `"2026"`） |
+| `repositoryUrl` | 可选；开源仓库 `http(s)://` 地址，将在「关于」弹窗中附带 GitHub 图标展示，设为空字符串 `""` 则隐藏 |
 | `version` | 可选；未填写时自动继承根目录 `package.json` 的 `version` |
 
 `configs/*.local.json` 支持只写需要覆盖的部分字段，其余字段自动回退到根目录 `product.json`。
