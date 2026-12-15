@@ -120,7 +120,7 @@ export function buildLoopbackCorsHeaders(
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
     Vary: "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
       "Content-Type, Accept, Mcp-Session-Id, Last-Event-ID, X-Mcp-Transport",
     "Access-Control-Expose-Headers": "Mcp-Session-Id",

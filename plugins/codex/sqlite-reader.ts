@@ -1,24 +1,5 @@
-import { timeSlice, yieldToIO } from "../index-refresh";
-import fs from "node:fs";
-import { createRequire } from "node:module";
-import path from "node:path";
-
-interface SqliteStatementLike {
-  all(...params: unknown[]): Array<Record<string, unknown>>;
-  get(...params: unknown[]): Record<string, unknown> | undefined;
-}
-
-interface SqliteDbLike {
-  prepare(sql: string): SqliteStatementLike;
-  close(): void;
-}
-
-interface SqliteModuleLike {
-  DatabaseSync: new (
-    path: string,
-    options?: { readOnly?: boolean },
-  ) => SqliteDbLike;
-}
+import { timeSlice, yieldToIO } from "../lib/index-refresh";
+import { path, type ReaderIO } from "../lib/reader";
 
 export interface StateDbRow {
   id: string;
@@ -53,26 +34,16 @@ export interface SqliteSearchItemRow {
   text: string;
 }
 
-const require = createRequire(import.meta.url);
-
-function loadSqliteModule(): SqliteModuleLike | null {
-  try {
-    return require("node:sqlite") as SqliteModuleLike;
-  } catch {
-    return null;
-  }
-}
-
-export function findHighestSqliteFile(
-  codexDir: string,
+export async function findHighestSqliteFile(
+  io: ReaderIO, codexDir: string,
   prefix: string,
-): string | null {
+): Promise<string | null> {
   try {
-    const entries = fs.readdirSync(codexDir, { withFileTypes: true });
+    const entries = await io.entries(codexDir);
     const re = new RegExp(`^${prefix}_(\\d+)\\.sqlite$`, "i");
     let best: { ver: number; filePath: string } | null = null;
     for (const entry of entries) {
-      if (!entry.isFile()) continue;
+      if (!entry.isFile) continue;
       const m = entry.name.match(re);
       if (!m) continue;
       const ver = Number(m[1]);
@@ -86,46 +57,16 @@ export function findHighestSqliteFile(
   }
 }
 
-/** 仅在一次索引构建期间保留观察连接，前后两次读取必须使用同一连接。 */
-export function observeDataVersion(file: string | null) {
-  const sqlite = loadSqliteModule();
-  if (!file || !sqlite) return undefined;
-  let db: SqliteDbLike | undefined;
-  try {
-    db = new sqlite.DatabaseSync(file, { readOnly: true });
-    const statement = db.prepare("PRAGMA data_version");
-    const before = statement.get()?.data_version;
-    const connection = db;
-    return {
-      changed() {
-        try { return statement.get()?.data_version !== before; }
-        catch { return true; }
-      },
-      close() { connection.close(); },
-    };
-  } catch {
-    try { db?.close(); } catch { /* 观察器初始化失败时降级至文件指纹 */ }
-    return undefined;
-  }
-}
-
 /**
  * 以严格只读模式读取 `state_*.sqlite` 的 `threads` 元数据表。
  */
-export function readStateDbThreads(codexDir: string, threadId?: string): Map<string, StateDbRow> {
+export async function readStateDbThreads(io: ReaderIO, codexDir: string, threadId?: string): Promise<Map<string, StateDbRow>> {
   const map = new Map<string, StateDbRow>();
-  const sqliteMod = loadSqliteModule();
-  const dbPath = findHighestSqliteFile(codexDir, "state");
-  if (!sqliteMod || !dbPath) return map;
+  const dbPath = await findHighestSqliteFile(io, codexDir, "state");
+  if (!dbPath) return map;
 
-  let db: SqliteDbLike | null = null;
   try {
-    db = new sqliteMod.DatabaseSync(dbPath, { readOnly: true });
-    const rows = db
-      .prepare(
-        `SELECT id, rollout_path, created_at, updated_at, source, cwd, title, name, archived, tokens_used, first_user_message, model, reasoning_effort, git_branch, preview, thread_source FROM threads${threadId ? " WHERE id = ?" : ""}`,
-      )
-      .all(...(threadId ? [threadId] : []));
+    const rows = await io.query(dbPath, `SELECT id, rollout_path, created_at, updated_at, source, cwd, title, name, archived, tokens_used, first_user_message, model, reasoning_effort, git_branch, preview, thread_source FROM threads${threadId ? " WHERE id = ?" : ""}`, threadId ? [threadId] : []);
     for (const raw of rows) {
       const id =
         typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";
@@ -134,12 +75,6 @@ export function readStateDbThreads(codexDir: string, threadId?: string): Map<str
     }
   } catch {
     // 表结构变更或不可用时静默降级为纯 JSONL
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
   }
   return map;
 }
@@ -148,25 +83,15 @@ export function readStateDbThreads(codexDir: string, threadId?: string): Map<str
  * 从 `thread_history_*.sqlite` 快速聚合各根线程的轮次、思考与工具调用计数。
  */
 export async function readThreadHistoryAggregates(
-  codexDir: string,
+  io: ReaderIO, codexDir: string,
   resolveRootId: (segmentId: string) => string,
 ): Promise<Map<string, ThreadAggregateCounts>> {
   const aggMap = new Map<string, ThreadAggregateCounts>();
-  const sqliteMod = loadSqliteModule();
-  const dbPath = findHighestSqliteFile(codexDir, "thread_history");
-  if (!sqliteMod || !dbPath) return aggMap;
+  const dbPath = await findHighestSqliteFile(io, codexDir, "thread_history");
+  if (!dbPath) return aggMap;
 
-  let db: SqliteDbLike | null = null;
   try {
-    db = new sqliteMod.DatabaseSync(dbPath, { readOnly: true });
-    const rows = db
-      .prepare(
-        `SELECT thread_id, item_type, COUNT(*) as cnt FROM thread_items GROUP BY thread_id, item_type`,
-      )
-      .all();
-    // 结果已经物化，无需在后续分片处理时继续持有数据库连接。
-    db.close();
-    db = null;
+    const rows = await io.query(dbPath, `SELECT thread_id, item_type, COUNT(*) as cnt FROM thread_items GROUP BY thread_id, item_type`, []);
 
     const shouldYield = timeSlice();
     for (const row of rows) {
@@ -213,12 +138,6 @@ export async function readThreadHistoryAggregates(
     }
   } catch {
     // 忽略降级异常
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
   }
   return aggMap;
 }
@@ -227,34 +146,24 @@ export async function readThreadHistoryAggregates(
  * 利用 `thread_history_*.sqlite` 检索正文与可选思考摘要片段，失败时返回 `null` 触发回退扫描。
  */
 export async function searchThreadHistorySqlite(
-  codexDir: string,
+  io: ReaderIO, codexDir: string,
   query: string,
   includeThoughts: boolean,
 ): Promise<SqliteSearchItemRow[] | null> {
-  const sqliteMod = loadSqliteModule();
-  const dbPath = findHighestSqliteFile(codexDir, "thread_history");
-  if (!sqliteMod || !dbPath) return null;
+  const dbPath = await findHighestSqliteFile(io, codexDir, "thread_history");
+  if (!dbPath) return null;
 
-  let db: SqliteDbLike | null = null;
   try {
-    db = new sqliteMod.DatabaseSync(dbPath, { readOnly: true });
     const escaped = query.replace(/[\\%_]/g, "\\$&");
     const allowedTypesSql = includeThoughts
       ? "'userMessage', 'agentMessage', 'reasoning'"
       : "'userMessage', 'agentMessage'";
-    const rows = db
-      .prepare(
-        `SELECT ti.thread_id, ti.item_type, ti.item_json
+    const rows = await io.query(dbPath, `SELECT ti.thread_id, ti.item_type, ti.item_json
          FROM thread_items ti
          WHERE ti.item_type IN (${allowedTypesSql})
            AND ti.item_json LIKE ? ESCAPE '\\'
          ORDER BY ti.created_at_ms DESC
-         LIMIT 600`,
-      )
-      .all(`%${escaped}%`);
-    // 结果已经物化，无需在后续分片处理时继续持有数据库连接。
-    db.close();
-    db = null;
+         LIMIT 600`, [`%${escaped}%`]);
 
     const results: SqliteSearchItemRow[] = [];
     const shouldYield = timeSlice();
@@ -296,11 +205,5 @@ export async function searchThreadHistorySqlite(
     return results;
   } catch {
     return null;
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
   }
 }

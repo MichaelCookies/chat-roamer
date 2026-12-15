@@ -1,0 +1,158 @@
+import { applyEdits, findNodeAtLocation, modify, parseTree, type JSONPath, type Node } from "jsonc-parser";
+export const marker = "chat-roamer-mailbox";
+export type Edit = { after: string; snippet: string; diff: string };
+export type Action = "install" | "uninstall";
+function isBridgeCommand(cmd: unknown): cmd is string {
+  return typeof cmd === "string" && (cmd.includes("hook-bridge.mjs") || cmd.includes("hook-bridge.cmd")) && cmd.includes(marker);
+}
+
+function checkKeys(node: Node) {
+  if (node.type === "object") {
+    const keys = node.children?.map((n) => n.children?.[0].value) ?? [];
+    if (keys.length !== new Set(keys).size) throw new Error("配置包含重复的 JSON 键，无法安全合并");
+  }
+  node.children?.forEach(checkKeys);
+}
+
+export function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Hook 配置结构异常，已停止合并");
+  return value as Record<string, unknown>;
+}
+
+function editJson(before: string, commandsByEvent: Record<string,string>, flat: boolean, action: Action): Edit {
+  const bom = before.startsWith("\uFEFF") ? "\uFEFF" : "";
+  let text = before.trim() ? before.slice(bom.length) : "{}";
+  const root = record(JSON.parse(text));
+  checkKeys(parseTree(text)!);
+
+  const key = flat ? marker : "hooks";
+  const hooks = root[key] === undefined ? {} : record(root[key]);
+  const events = { Stop: "stop", ...(flat ? { PreInvocation: "pre_invocation" } : { UserPromptSubmit: "user_prompt_submit" }) };
+  const snippet: Record<string, unknown[]> = {};
+  const changes: string[] = [];
+  const patch = (location: JSONPath, value: unknown) => {
+    // jsonc-parser 3.3.1 删除紧凑数组尾项会残留一个字符，按节点边界移除该项及前置逗号。
+    const index = location.at(-1);
+    if (value === undefined && typeof index === "number" && index > 0) {
+      const parent = findNodeAtLocation(parseTree(text)!, location.slice(0, -1))!;
+      const previous = parent.children![index - 1];
+      const node = parent.children![index];
+      text = text.slice(0, previous.offset + previous.length) + text.slice(node.offset + node.length);
+    } else {
+      text = applyEdits(text, modify(text, location, value, {}));
+    }
+  };
+  for (const [name, event] of Object.entries(events)) {
+    const command = { type: "command", command: commandsByEvent[event], timeout: 5 };
+    const expected = flat ? command : { hooks: [command] };
+    snippet[name] = [expected];
+    const groups = hooks[name] === undefined ? [] : hooks[name];
+    if (!Array.isArray(groups)) throw new Error(`${name} 必须是数组`);
+    let present = false;
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const group = record(groups[i]);
+      const commands = flat ? [group] : group.hooks;
+      if (!Array.isArray(commands)) throw new Error(`${name} 的 hooks 必须是数组`);
+      const location: JSONPath = [key, name, i];
+      let remaining = commands.length;
+      for (let j = commands.length - 1; j >= 0; j--) {
+        const entry = record(commands[j]);
+        const cmd = entry.command;
+        if (entry.type !== "command" || !isBridgeCommand(cmd)) continue;
+        if (action === "install" && !present) {
+          present = true;
+          if (cmd === command.command) continue;
+          patch([...location, ...(flat ? [] : ["hooks", j]), "command"], command.command);
+          changes.push(`- ${name} ${cmd}`, `+ ${name} ${command.command}`);
+        } else {
+          remaining--;
+          patch(remaining > 0 ? [...location, "hooks", j] : location, undefined);
+          changes.push(`- ${name} ${cmd}`);
+        }
+      }
+    }
+    if (!present && action === "install") {
+      if (hooks[name] === undefined) patch([key, name], [expected]);
+      else patch([key, name, -1], expected);
+      changes.push(`+ ${name} ${JSON.stringify(expected)}`);
+    } else if (action === "uninstall" && groups.length && JSON.parse(text)[key][name].length === 0) {
+      patch([key, name], undefined);
+    }
+  }
+  if (action === "uninstall" && changes.length && !Object.keys(JSON.parse(text)[key]).length) patch([key], undefined);
+  JSON.parse(text);
+  return { after: changes.length ? bom + text : before, snippet: JSON.stringify({ [key]: snippet }, null, 2), diff: changes.join("\n") };
+}
+
+export const MCP_SERVER_KEY = "chat-roamer";
+
+function editJsonMcpServer(before: string, typed: boolean, endpoint: string, action: Action): string {
+  const bom = before.startsWith("\uFEFF") ? "\uFEFF" : "";
+  let text = before.trim() ? before.slice(bom.length) : "{}";
+  const root = record(JSON.parse(text));
+  checkKeys(parseTree(text)!);
+  if (root.mcpServers !== undefined) record(root.mcpServers);
+  const value = action === "install"
+    ? (typed ? { type: "http", url: endpoint } : { url: endpoint })
+    : undefined;
+  if (action === "uninstall" && (!root.mcpServers || record(root.mcpServers)[MCP_SERVER_KEY] === undefined)) {
+    return before;
+  }
+  text = applyEdits(text, modify(text, ["mcpServers", MCP_SERVER_KEY], value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
+  JSON.parse(text);
+  return bom + text;
+}
+
+
+export interface ConfigInput {
+  action: Action;
+  scope: "global" | "workspace";
+  files: Array<{ relPath: string; before: string }>;
+  commands: Record<string, string>;
+  endpoint?: string;
+}
+interface Format {
+  typed?: boolean;
+  flat?: boolean;
+  feature?: (before: string, action: Action) => Edit;
+  mcp?: (before: string, endpoint: string, action: Action) => string;
+  parse?: (text: string) => Record<string, unknown>;
+  enabled?: (config: Record<string, unknown>) => boolean;
+}
+
+// 只在插件内编辑字符串，所有相对路径和命令均由宿主根据清单提供。
+export function configHooks(format: Format) {
+  function plan(ctx: PluginContext, input: ConfigInput) {
+    const paths = ctx.manifest.configFiles!;
+    return input.files.map(({ relPath, before }) => {
+      let edit: Edit = { after: before, snippet: "", diff: "" };
+      try {
+        if (relPath === paths[input.scope]) edit = editJson(before, input.commands, !!format.flat, input.action);
+        if (relPath === paths.featureFile && format.feature && input.commands.stop) edit = format.feature(before, input.action);
+        if (relPath === paths.mcp && input.endpoint) {
+          edit.after = format.mcp ? format.mcp(edit.after, input.endpoint, input.action)
+            : editJsonMcpServer(edit.after, !!format.typed, input.endpoint, input.action);
+        }
+        return { relPath, afterText: edit.after, snippet: edit.snippet, diff: edit.diff };
+      } catch (error) {
+        const reason = error instanceof SyntaxError ? (relPath.endsWith(".toml") ? "TOML 格式无效" : "JSON 格式无效") : String(error);
+        throw new Error(`${relPath}：${reason}`);
+      }
+    });
+  }
+  function inspectClient(ctx: PluginContext, files: Record<string, string>) {
+    const paths = ctx.manifest.configFiles!;
+    function read(rel: string, parse = JSON.parse) {
+      try { return record(parse(files[rel].replace(/^\uFEFF/, ""))); } catch { return {}; }
+    }
+    const hooks = read(paths.global);
+    const config = read(paths.mcp, format.parse);
+    const enabled = format.enabled?.(config) ?? true;
+    const hookConnected = enabled && isBridgeCommand(JSON.stringify(hooks[format.flat ? marker : "hooks"] ?? {}));
+    const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as Record<string, { url?: unknown }> | undefined;
+    const url = servers?.[MCP_SERVER_KEY]?.url;
+    const mcpConnected = typeof url === "string" && !!url.trim();
+    return { harness: ctx.pluginId, hookConnected, mcpConnected, connected: hookConnected && mcpConnected };
+  }
+  return { planHooks: plan, planClientConnect: plan, inspectClient };
+}

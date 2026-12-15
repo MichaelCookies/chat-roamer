@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import type { ContextMail, MailReference, StandbySessionInfo } from "../../shared/types";
-import { iconForPlugin } from "../icons";
 import { resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
@@ -12,6 +11,7 @@ import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
 import PendingMailCard from "./PendingMailCard.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -201,9 +201,8 @@ function itemHintText(item: ContextMail): string {
     return `上次运行失败：${item.lastError}`;
   }
   if (item.status === "queued" && !canRunNow(item)) {
-    if (item.targetSource === "antigravity" && item.targetClientChannel !== "cli") {
-      return "Antigravity IDE 会话不支持后台接管，切回原窗口发任意消息或复制收件口令即可处理";
-    }
+    const cannotWake = sources.getCannotWakeHint(item.targetSource, item.targetClientChannel);
+    if (cannotWake) return cannotWake;
     return "未检测到本地运行入口，切回原会话发任意消息或复制收件口令即可自动带入";
   }
   return "";
@@ -235,10 +234,10 @@ function canRunNow(item: ContextMail): boolean {
   if ((item.status !== "queued" && !isMailNeedsReview(item)) || !item.targetConversationId) {
     return false;
   }
-  if (item.targetSource === "antigravity" && item.targetClientChannel !== "cli") {
-    return false;
-  }
-  return Boolean(cliStatus.value?.[item.targetSource]);
+  return (
+    sources.canPluginWakeChannel(item.targetSource, item.targetClientChannel) &&
+    Boolean(cliStatus.value?.[item.targetSource])
+  );
 }
 
 function openPreview(item: ContextMail, refs = item.references ?? [], text = item.content) {
@@ -396,7 +395,7 @@ async function cancelItem(item: ContextMail) {
               style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
             >
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; flex-wrap: wrap">
-                <AppIcon :name="iconForPlugin(session.source)" :size="15" />
+                <PluginIcon :plugin-id="session.source" :size="15" />
                 <strong style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                   {{ standbyTargetTitle(session) }}
                 </strong>

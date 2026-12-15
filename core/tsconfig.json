@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.server.json",
+  "compilerOptions": { "tsBuildInfoFile": "../dist/.server.tsbuildinfo" },
+  "include": ["./**/*.ts", "../cli/**/*.ts", "../server/**/*.ts", "../shared/**/*.ts", "../plugins/**/*.ts", "../tests/**/*.ts"]
+}

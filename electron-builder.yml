@@ -6,6 +6,7 @@ directories:
 files:
   - dist/client/**/*
   - dist/server/**/*
+  - dist/plugins/**/*
   - desktop/**/*
   - package.json
   - "!node_modules/**/*"
@@ -13,6 +14,7 @@ asar: true
 asarUnpack:
   - dist/client/**/*
   - dist/server/**/*
+  - dist/plugins/**/*
   - desktop/server-worker.mjs
 win:
   target:

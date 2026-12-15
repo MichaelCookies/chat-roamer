@@ -399,7 +399,7 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
 });
 
 test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-check 与 stdin 并摘要 stderr", async (t) => {
-  const codexCmd = buildCliLaunchArgs("codex", "01a26daa-c495-7c61-9ac2-d790ad8c089c", "第一行\n第二行");
+  const codexCmd = await buildCliLaunchArgs("codex", "01a26daa-c495-7c61-9ac2-d790ad8c089c", "第一行\n第二行");
   assert.deepEqual(codexCmd.args, [
     "exec",
     "resume",
@@ -409,11 +409,11 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
   ]);
   assert.equal(codexCmd.stdinText, "第一行\n第二行");
 
-  const claudeCmd = buildCliLaunchArgs("claude", "sess-1", "hi");
+  const claudeCmd = await buildCliLaunchArgs("claude", "sess-1", "hi");
   assert.deepEqual(claudeCmd.args, ["--resume", "sess-1", "-p", "hi"]);
   assert.equal(claudeCmd.stdinText, undefined);
 
-  const agyCmd = buildCliLaunchArgs("antigravity", "conv-1", "hi");
+  const agyCmd = await buildCliLaunchArgs("antigravity", "conv-1", "hi");
   assert.deepEqual(agyCmd.args, ["--conversation", "conv-1", "-p", "hi"]);
   assert.equal(agyCmd.stdinText, undefined);
 
@@ -1084,6 +1084,8 @@ test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子�
   let releaseCli = () => {};
   let rejectCli = (_err: Error) => {};
   let cliCallCount = 0;
+  let signalStart!: () => void;
+  const started = new Promise<void>(resolve => { signalStart = resolve; });
 
   const { server } = createArchiveHttpServerWithContext({
     registry,
@@ -1096,6 +1098,7 @@ test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子�
     userHome: dir,
     cliRunner: async () => {
       cliCallCount++;
+      signalStart();
       await new Promise<void>((resolve, reject) => {
         releaseCli = resolve;
         rejectCli = reject;
@@ -1183,10 +1186,11 @@ test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子�
   };
   assert.equal(runJson.handedToStandby, false);
   assert.equal(runJson.item.status, "running");
+  await started;
   assert.equal(cliCallCount, 1);
 
   releaseCli();
-  await new Promise((r) => setTimeout(r, 40));
+  await mailbox.drainExecutions();
   const settledItem = (await mailbox.list()).find((m) => m.id === runJson.item.id);
   assert.equal(settledItem?.status, "delivered");
   assert.equal(settledItem?.deliveredBy, "cli");
@@ -1240,6 +1244,7 @@ test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子�
     },
     "web",
   );
+  const resumed = new Promise<void>(resolve => { signalStart = resolve; });
   const resumeRes = await fetch(`${baseUrl}/api/mailbox/resume`, {
     method: "POST",
     headers: jsonHeaders,
@@ -1249,8 +1254,9 @@ test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子�
     }),
   });
   assert.equal(resumeRes.status, 202);
+  await resumed;
   rejectCli(new Error("simulated background cli error"));
-  await new Promise((r) => setTimeout(r, 40));
+  await mailbox.drainExecutions();
   const afterResumeFail = (await mailbox.list()).find((m) => m.id === queuedForResume.id);
   assert.equal(afterResumeFail?.status, "queued");
   assert.match(afterResumeFail?.lastError || "", /simulated background cli error/);

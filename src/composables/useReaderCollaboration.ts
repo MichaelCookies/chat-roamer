@@ -1,0 +1,402 @@
+import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from "vue";
+import type { ActiveTaskProbe, ContextMail, ConversationDetail, Harness, MailReference, SendModePreference } from "../../shared/types";
+import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
+import { enqueueAndRunMailbox, fetchActiveTasks, fetchLiveUpdate, resolveMailboxReview, updateMailbox } from "../lib/api";
+import { buildPullPromptText } from "../lib/format";
+import { writeClipboard } from "../lib/markdown";
+import { useSourcesStore } from "../stores/sources";
+
+function normalizeLocalPath(raw?: string): string {
+  return raw ? raw.trim().replace(/\\/g, "/").replace(/\/$/, "").toLowerCase() : "";
+}
+
+export interface ReaderCollabOptions {
+  detail: Ref<ConversationDetail | null>;
+  composerOpen: Ref<boolean>;
+  sourceId: ComputedRef<string>;
+  conversationId: ComputedRef<string>;
+  isLocalAssistant: ComputedRef<boolean>;
+  hiddenLaterCount: ComputedRef<number>;
+  isScrolledNearTail: (threshold?: number) => boolean;
+  onLivePatch: (follow: boolean, atTail: boolean, aborted: () => boolean) => Promise<void>;
+}
+
+export function useReaderCollaboration(opts: ReaderCollabOptions) {
+  const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch } = opts;
+  const sources = useSourcesStore();
+
+  const liveStandbyWaiting = ref(false);
+  const splitMenuOpen = ref(false);
+  const openTailMenuId = ref<string | null>(null);
+  const composerInput = ref("");
+  const composerRefs = ref<MailReference[]>([]);
+  const composerBusy = ref(false);
+  const composerError = ref("");
+  const composerNotice = ref("");
+  const selectedSendMode = ref<SendModePreference>("now");
+  const userPickedSendMode = ref(false);
+  const runningTailIds = ref<Set<string>>(new Set());
+
+  const restartConfirm = ref<{
+    open: boolean;
+    actionLabel: string;
+    probe: ActiveTaskProbe | null;
+    run: (() => Promise<void>) | null;
+  }>({ open: false, actionLabel: "", probe: null, run: null });
+
+  let composerNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let composerPollTimer: ReturnType<typeof setInterval> | null = null;
+
+  const activePlugin = computed(() => sources.getPlugin(sourceId.value));
+  const isConversationRunning = computed(
+    () => detail.value?.activityState === "writing" || detail.value?.activityState === "waiting_tool",
+  );
+
+  const tailPendingItems = computed<ContextMail[]>(() => {
+    if (!isLocalAssistant.value || !detail.value) return [];
+    const items = sources.state.mailboxView?.items ?? [];
+    const targetId = detail.value.id.toLowerCase();
+    const detailCwd = normalizeLocalPath(detail.value.cwd);
+    return items.filter((item) => {
+      if (!isPendingMail(item) || item.targetSource !== sourceId.value) return false;
+      if (item.targetConversationId) return item.targetConversationId === targetId;
+      return Boolean(detailCwd && item.targetCwd && normalizeLocalPath(item.targetCwd) === detailCwd);
+    });
+  });
+
+  const visibleTailPendingItems = computed(() => tailPendingItems.value.slice(0, 2));
+  const hiddenTailPendingCount = computed(() => Math.max(0, tailPendingItems.value.length - 2));
+
+  const queuedStandbyItem = computed(
+    () => tailPendingItems.value.find((i) => i.status === "queued" && !isMailNeedsReview(i) && i.collabKind === "standby") ?? null,
+  );
+
+  const isCurrentStandby = computed(() => {
+    if (!isLocalAssistant.value || !detail.value) return false;
+    return liveStandbyWaiting.value || Boolean(sources.isConversationStandby(sourceId.value, detail.value.id, detail.value.cwd));
+  });
+
+  const statusLabel = computed(() => {
+    if (detail.value?.activityState === "writing") return "生成中";
+    if (detail.value?.activityState === "waiting_tool") return "调用工具中";
+    if (isCurrentStandby.value) return "待命接收中";
+    if (queuedStandbyItem.value) return "待启动自动待命";
+    return "空闲";
+  });
+
+  const clientConnected = computed(() => {
+    if (!isLocalAssistant.value) return true;
+    return Boolean(sources.state.clientConnections?.clients?.[sourceId.value as Harness]?.connected);
+  });
+
+  const canCliRunNow = computed(() => {
+    if (!isLocalAssistant.value) return false;
+    const h = sourceId.value as Harness;
+    return sources.canPluginWakeChannel(h, detail.value?.clientChannel) && Boolean(sources.state.mailboxView?.cli?.[h]);
+  });
+
+  const sendOptions = computed(() => [
+    {
+      mode: "now" as const,
+      label: "立即发送并运行",
+      note: canCliRunNow.value
+        ? "直接唤醒本地助手继续运行"
+        : sources.getCannotWakeHint(sourceId.value, detail.value?.clientChannel) || "未检测到本地运行入口，请安装或重启客户端后重试",
+      disabled: !canCliRunNow.value,
+    },
+    { mode: "auto" as const, label: "本轮结束后自动发送", note: "等待当前回复完成后注入", disabled: false },
+    { mode: "next" as const, label: "下次提问时附上", note: "预存并在下次发话时带上", disabled: false },
+  ]);
+
+  const activeSendOption = computed(() => {
+    const all = sendOptions.value;
+    return all.find((o) => o.mode === selectedSendMode.value && !o.disabled) ?? all.find((o) => !o.disabled) ?? all[0];
+  });
+
+  function clearComposerFeedback() {
+    composerError.value = "";
+    composerNotice.value = "";
+    if (composerNoticeTimer) {
+      clearTimeout(composerNoticeTimer);
+      composerNoticeTimer = null;
+    }
+  }
+
+  function stopComposerPoll() {
+    if (composerPollTimer) {
+      clearInterval(composerPollTimer);
+      composerPollTimer = null;
+    }
+  }
+
+  function syncDefaultSendMode() {
+    if (userPickedSendMode.value) return;
+    if (isConversationRunning.value || isCurrentStandby.value) selectedSendMode.value = "auto";
+    else if (canCliRunNow.value) selectedSendMode.value = "now";
+    else selectedSendMode.value = "next";
+  }
+
+  async function stopCurrentStandby() {
+    if (!detail.value || !isLocalAssistant.value) return;
+    composerBusy.value = true;
+    clearComposerFeedback();
+    try {
+      await sources.stopStandby({
+        targetSource: sourceId.value as Harness,
+        targetConversationId: detail.value.id,
+        targetCwd: detail.value.cwd,
+        chainId: queuedStandbyItem.value?.chainId,
+      });
+      liveStandbyWaiting.value = false;
+      composerNotice.value = "已结束自动待命。";
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      composerBusy.value = false;
+    }
+  }
+
+  function removeComposerRef(refItem: MailReference) {
+    composerRefs.value = composerRefs.value.filter(
+      (r) => !(r.source === refItem.source && r.conversationId === refItem.conversationId),
+    );
+  }
+
+  async function connectCurrentClient() {
+    if (!isLocalAssistant.value) return;
+    const h = sourceId.value as Harness;
+    composerBusy.value = true;
+    composerError.value = "";
+    composerNotice.value = "";
+    const execute = async () => {
+      composerBusy.value = true;
+      try {
+        await sources.connectClient(h, "install");
+        composerNotice.value = "已完成全局自动连接，请在对应客户端中重载配置。";
+      } catch (err) {
+        composerError.value = err instanceof Error ? err.message : String(err);
+      } finally {
+        composerBusy.value = false;
+      }
+    };
+    try {
+      const probe = await fetchActiveTasks();
+      if (probe.busy) {
+        composerBusy.value = false;
+        restartConfirm.value = { open: true, actionLabel: `连接 ${activePlugin.value?.name || h}`, probe, run: execute };
+        return;
+      }
+      await execute();
+    } catch (err) {
+      composerBusy.value = false;
+      composerError.value = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function confirmRestartAction() {
+    const fn = restartConfirm.value.run;
+    restartConfirm.value.open = false;
+    restartConfirm.value.run = null;
+    if (fn) await fn();
+  }
+
+  async function submitComposer(mode = activeSendOption.value.mode) {
+    if (!detail.value || !isLocalAssistant.value || composerBusy.value) return;
+    const rawText = composerInput.value.trim();
+    if (!rawText && composerRefs.value.length === 0) return;
+    const content = rawText || "请结合附带的参考对话完成后续任务。";
+
+    composerBusy.value = true;
+    composerError.value = "";
+    composerNotice.value = "";
+    splitMenuOpen.value = false;
+    try {
+      const h = sourceId.value as Harness;
+      const references = composerRefs.value.length > 0 ? composerRefs.value : undefined;
+      const maxHops = sources.state.mcpStatus?.config.defaultMaxHops ?? 3;
+      if (mode === "now") {
+        const res = await enqueueAndRunMailbox({
+          targetSource: h, targetConversationId: detail.value.id, targetTitle: detail.value.title,
+          originLabel: "手动追加", content, references, maxHops, confirmed: true,
+        });
+        composerNotice.value = res.handedToStandby
+          ? "当前会话正处于自动待命，已直接转交原会话接收处理。"
+          : "已转入后台运行，正文将自动同步。";
+      } else {
+        await updateMailbox("enqueue", {
+          targetSource: h, targetConversationId: detail.value.id, targetTitle: detail.value.title,
+          originLabel: "手动追加", deliveryMode: mode === "auto" ? "wake_on_stop" : "next_prompt",
+          content, references, maxHops,
+        });
+        composerNotice.value = mode === "auto" ? "已加入末尾队列，将在本轮结束后自动发送。" : "已预存，将在下次提问时自动附上。";
+      }
+      composerInput.value = "";
+      composerRefs.value = [];
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      composerBusy.value = false;
+      await sources.loadMailbox();
+    }
+  }
+
+  function isTailItemRunning(item: ContextMail): boolean {
+    return item.status === "running" || runningTailIds.value.has(item.id);
+  }
+
+  function tailHintFor(item: ContextMail): string {
+    if (isTailItemRunning(item)) return "已唤醒本地助手在后台续跑，正文将自动同步";
+    if (isMailNeedsReview(item)) {
+      return item.interruptedReason || "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已处理";
+    }
+    if (item.status === "queued" && item.lastError) return `上次运行失败：${item.lastError}`;
+    if (isConversationRunning.value) return "当前正在生成中，本轮结束后将自动接力处理";
+    if (canCliRunNow.value) return "点击右上角「立即运行」直接唤醒继续处理，或复制收件口令到原窗口拉取";
+    return sources.getCannotWakeHint(item.targetSource, item.targetClientChannel) ||
+      "未检测到本地运行入口，切回原会话发任意消息或复制收件口令即可自动带入";
+  }
+
+  async function copyTailItem(item: ContextMail) {
+    openTailMenuId.value = null;
+    clearComposerFeedback();
+    try {
+      await writeClipboard(item.content);
+      composerNotice.value = "已复制指令文本。";
+    } catch {
+      composerError.value = "无法访问剪贴板，请打开完整内容手动复制。";
+    }
+  }
+
+  async function copyTailPullPrompt(item: ContextMail) {
+    openTailMenuId.value = null;
+    clearComposerFeedback();
+    try {
+      await writeClipboard(buildPullPromptText(item));
+      composerNotice.value = "已复制收件口令，粘贴到原窗口即可拉取执行。";
+    } catch {
+      composerError.value = "无法访问剪贴板，请打开完整内容手动复制。";
+    }
+  }
+
+  async function runTailItem(item: ContextMail, retryReview = false) {
+    openTailMenuId.value = null;
+    composerBusy.value = true;
+    runningTailIds.value = new Set([...runningTailIds.value, item.id]);
+    clearComposerFeedback();
+    try {
+      await updateMailbox("resume", { id: item.id, confirmed: true, ...(retryReview ? { retryReview: true } : {}) });
+      composerNotice.value = "已转入后台运行，正文将自动同步。";
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/已在后台运行中|已发送完成/.test(msg)) composerNotice.value = msg;
+      else composerError.value = msg;
+    } finally {
+      const next = new Set(runningTailIds.value);
+      next.delete(item.id);
+      runningTailIds.value = next;
+      composerBusy.value = false;
+      await sources.loadMailbox();
+    }
+  }
+
+  async function resolveTailReview(item: ContextMail, action: "done" | "cancel") {
+    openTailMenuId.value = null;
+    composerBusy.value = true;
+    clearComposerFeedback();
+    try {
+      await resolveMailboxReview({ id: item.id, action });
+      composerNotice.value = action === "done" ? "已标记为已处理并归入历史记录。" : "已放弃该中断任务。";
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      composerBusy.value = false;
+      await sources.loadMailbox();
+    }
+  }
+
+  async function cancelTailItem(item: ContextMail) {
+    openTailMenuId.value = null;
+    composerBusy.value = true;
+    composerError.value = "";
+    composerNotice.value = "";
+    try {
+      await updateMailbox("cancel", { id: item.id });
+      composerNotice.value = "已取消该待发送任务。";
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      composerBusy.value = false;
+      await sources.loadMailbox();
+    }
+  }
+
+  watch(() => detail.value?.id, () => {
+    userPickedSendMode.value = false;
+    liveStandbyWaiting.value = false;
+    clearComposerFeedback();
+    syncDefaultSendMode();
+  });
+
+  watch(composerNotice, (val) => {
+    if (composerNoticeTimer) {
+      clearTimeout(composerNoticeTimer);
+      composerNoticeTimer = null;
+    }
+    if (val) composerNoticeTimer = setTimeout(() => { composerNotice.value = ""; composerNoticeTimer = null; }, 5000);
+  });
+
+  watch(composerOpen, (isOpen) => {
+    stopComposerPoll();
+    clearComposerFeedback();
+    if (isOpen) {
+      void sources.loadMailbox();
+      composerPollTimer = setInterval(() => { if (!document.hidden) void sources.loadMailbox(); }, 3000);
+    }
+  });
+
+  watch([isConversationRunning, isCurrentStandby, canCliRunNow], () => { syncDefaultSendMode(); }, { immediate: true });
+
+  watch([isLocalAssistant, sourceId, conversationId], ([enabled, source, id], _, cleanup) => {
+    if (!enabled || !source || !id) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    cleanup(() => { controller.abort(); clearTimeout(timer); });
+    async function poll() {
+      const previous = detail.value;
+      let nextDelay = 2500;
+      try {
+        if (!previous) { nextDelay = 600; return; }
+        if (document.hidden) return;
+        if ((tailPendingItems.value.length > 0 || isCurrentStandby.value) && !composerOpen.value) void sources.loadMailbox();
+        const change = await fetchLiveUpdate(source, id, previous.liveCursor ?? "", controller.signal);
+        if (controller.signal.aborted || detail.value !== previous) return;
+        liveStandbyWaiting.value = Boolean(change.standbyWaiting);
+        if (!change.patch && previous.activityState === change.activityState && previous.lastActivityAt === change.lastActivityAt) return;
+        const atTail = hiddenLaterCount.value === 0;
+        const follow = atTail && isScrolledNearTail(96);
+        detail.value = sources.applyLiveUpdate(previous, change);
+        if (!change.patch) return;
+        await onLivePatch(follow, atTail, () => controller.signal.aborted);
+      } catch {
+        nextDelay = 5000;
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, nextDelay);
+      }
+    }
+    void poll();
+  }, { immediate: true });
+
+  onBeforeUnmount(() => {
+    if (composerNoticeTimer) clearTimeout(composerNoticeTimer);
+    stopComposerPoll();
+  });
+
+  return {
+    composerOpen, liveStandbyWaiting, splitMenuOpen, openTailMenuId, composerInput, composerRefs,
+    composerBusy, composerError, composerNotice, selectedSendMode, userPickedSendMode, restartConfirm,
+    isConversationRunning, queuedStandbyItem, isCurrentStandby, statusLabel, clientConnected, canCliRunNow,
+    tailPendingItems, visibleTailPendingItems, hiddenTailPendingCount, sendOptions, activeSendOption,
+    stopCurrentStandby, removeComposerRef, connectCurrentClient, confirmRestartAction, submitComposer,
+    isTailItemRunning, tailHintFor, copyTailItem, copyTailPullPrompt, runTailItem, resolveTailReview, cancelTailItem,
+  };
+}

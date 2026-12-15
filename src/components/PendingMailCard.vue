@@ -2,8 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { isMailNeedsReview } from "../../shared/mail-status";
 import type { ContextMail, MailReference } from "../../shared/types";
-import { iconForPlugin } from "../icons";
 import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -107,7 +107,7 @@ function handleDangerClick() {
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap">
       <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; font-size: 13px">
         <template v-if="scope === 'global'">
-          <AppIcon :name="iconForPlugin(item.targetSource)" :size="16" />
+          <PluginIcon :plugin-id="item.targetSource" :size="16" />
           <strong style="max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
             {{ item.targetTitle || item.targetConversationId || item.targetCwd }}
           </strong>
@@ -346,7 +346,7 @@ function handleDangerClick() {
           style="border: 0; cursor: pointer; padding: 5px 12px; gap: 6px"
           @click="emit('preview-ref', refItem)"
         >
-          <AppIcon :name="iconForPlugin(refItem.source)" :size="14" />
+          <PluginIcon :plugin-id="refItem.source" :size="14" />
           <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
         </button>
       </div>

@@ -1,29 +1,37 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from "vue";
-import type { ActiveTaskProbe } from "../../shared/types";
-import { iconForPlugin } from "../icons";
+import { computed, reactive, ref, watch } from "vue";
+import type { ActiveTaskProbe, PluginPackageSummary, PluginPermission } from "../../shared/types";
 import { fetchActiveTasks } from "../lib/api";
 import { useSourcesStore } from "../stores/sources";
 import type { DesktopDataStorageInfo } from "../types/desktop";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import PluginInstallStoragePanel from "./plugins/PluginInstallStoragePanel.vue";
+import PluginPackageCard from "./plugins/PluginPackageCard.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
-const props = defineProps<{
-  open: boolean;
-}>();
-
-const emit = defineEmits<{
-  close: [];
-}>();
+const props = defineProps<{ open: boolean }>();
+const emit = defineEmits<{ close: [] }>();
+type DialogTab = "sources" | "exporters" | "install";
 
 const sources = useSourcesStore();
+const activeTab = ref<DialogTab>("sources");
 const dirDrafts = reactive<Record<string, string>>({});
 const busyIds = reactive<Record<string, boolean>>({});
 const errorById = reactive<Record<string, string>>({});
 const savedHintId = ref("");
+const reloadedHintId = ref("");
+const confirmRemoveId = ref("");
+
+const localInstallDir = ref("");
+const localInstallMode = ref<"copy" | "link">("copy");
+const githubRepoInput = ref("");
+const installBusy = ref(false);
+const globalError = ref("");
+const globalNotice = ref("");
 
 const hasDesktopStorage = Boolean(window.archiveDesktop?.getDataStorage);
+const canPickDirectory = Boolean(window.archiveDesktop?.isDesktop);
 const storageInfo = ref<DesktopDataStorageInfo | null>(null);
 const storageBusy = ref(false);
 const storageError = ref("");
@@ -32,105 +40,161 @@ const confirmState = ref<{
   actionLabel: string;
   probe: ActiveTaskProbe | null;
   run: (() => Promise<void>) | null;
-}>({
-  open: false,
-  actionLabel: "",
-  probe: null,
-  run: null,
-});
+}>({ open: false, actionLabel: "", probe: null, run: null });
+
+const sourcePackages = computed(() => sources.state.packages.filter((p) => p.kind === "source"));
+const exporterPackages = computed(() => sources.state.packages.filter((p) => p.kind === "exporter"));
+const currentList = computed(() => (activeTab.value === "exporters" ? exporterPackages.value : sourcePackages.value));
 
 async function refreshStorageInfo() {
   if (!window.archiveDesktop?.getDataStorage) return;
-  try {
-    storageInfo.value = await window.archiveDesktop.getDataStorage();
-  } catch {
-    storageInfo.value = null;
+  try { storageInfo.value = await window.archiveDesktop.getDataStorage(); }
+  catch { storageInfo.value = null; }
+}
+
+function syncDrafts(pkgs: PluginPackageSummary[], overwrite = false) {
+  for (const pkg of pkgs) {
+    if (pkg.kind !== "source") continue;
+    if (overwrite || !(pkg.id in dirDrafts)) dirDrafts[pkg.id] = pkg.rootDir ?? "";
   }
 }
 
-watch(
-  () => [props.open, sources.state.plugins] as const,
-  ([isOpen]) => {
-    for (const plugin of sources.state.plugins) {
-      if (!(plugin.id in dirDrafts) || isOpen) {
-        dirDrafts[plugin.id] = plugin.rootDir;
-      }
-    }
-    if (isOpen) {
-      storageError.value = "";
-      void refreshStorageInfo();
-    }
-  },
-  { immediate: true, deep: true },
-);
+watch(() => props.open, (isOpen) => {
+  if (!isOpen) return;
+  storageError.value = "";
+  globalError.value = "";
+  globalNotice.value = "";
+  confirmRemoveId.value = "";
+  syncDrafts(sources.state.packages, true);
+  void sources.loadPackages().then(() => syncDrafts(sources.state.packages, true));
+  void refreshStorageInfo();
+}, { immediate: true });
 
-function formatCapabilityBadges(pluginId: string): string[] {
-  const p = sources.getPlugin(pluginId);
-  if (!p) return [];
-  const list: string[] = [];
-  if (p.capabilities.supportsToolCalls) list.push("工具步骤折叠");
-  if (p.capabilities.supportsDeepLink) list.push("深链直达");
-  if (p.capabilities.supportsCliScope) list.push("含 CLI 会话");
-  if (p.capabilities.supportsArchivedScope) list.push("归档分类");
-  if (p.capabilities.supportsGrounding) list.push("联网溯源");
-  if (p.capabilities.supportsClientFileImport) list.push("临时文件载入");
-  return list;
-}
+watch(() => sources.state.packages, (pkgs) => syncDrafts(pkgs, false), { deep: true });
 
-async function toggleEnabled(pluginId: string, nextEnabled: boolean) {
-  busyIds[pluginId] = true;
-  errorById[pluginId] = "";
+async function toggleEnabled(pkg: PluginPackageSummary) {
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
   try {
-    await sources.configurePlugin(pluginId, { enabled: nextEnabled });
+    const updated = await sources.updatePluginPackage(pkg.id, { enabled: !pkg.enabled });
+    if (updated.kind === "source") dirDrafts[pkg.id] = updated.rootDir ?? dirDrafts[pkg.id] ?? "";
   } catch (err) {
-    errorById[pluginId] =
-      err instanceof Error ? err.message : "切换插件状态失败";
-  } finally {
-    busyIds[pluginId] = false;
-  }
+    errorById[pkg.id] = err instanceof Error ? err.message : "切换插件状态失败";
+  } finally { busyIds[pkg.id] = false; }
 }
 
-const canPickDirectory = Boolean(window.archiveDesktop?.isDesktop);
+async function togglePermission(pkg: PluginPackageSummary, perm: PluginPermission) {
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  try {
+    await sources.updatePluginPackage(pkg.id, { grantedPermissions: { [perm]: !pkg.grantedPermissions.includes(perm) } });
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "更新权限配置失败";
+  } finally { busyIds[pkg.id] = false; }
+}
 
 async function chooseDirInDesktop(pluginId: string) {
-  const picker = window.archiveDesktop?.pickDirectory;
-  if (!picker) return;
-  const picked = await picker(dirDrafts[pluginId]);
-  if (picked) {
-    dirDrafts[pluginId] = picked;
-  }
+  const picked = await window.archiveDesktop?.pickDirectory?.(dirDrafts[pluginId]);
+  if (picked) dirDrafts[pluginId] = picked;
+}
+
+async function chooseLocalPluginDir() {
+  const picked = await window.archiveDesktop?.pickDirectory?.(localInstallDir.value);
+  if (picked) localInstallDir.value = picked;
 }
 
 async function saveRootDir(pluginId: string) {
   const nextDir = (dirDrafts[pluginId] || "").trim();
-  if (!nextDir) {
-    errorById[pluginId] = "请输入有效的本地文件夹路径";
-    return;
-  }
+  if (!nextDir) { errorById[pluginId] = "请输入有效的本地文件夹路径"; return; }
   busyIds[pluginId] = true;
   errorById[pluginId] = "";
   savedHintId.value = "";
   try {
-    await sources.configurePlugin(pluginId, { rootDir: nextDir });
+    const updated = await sources.updatePluginPackage(pluginId, { rootDir: nextDir });
+    dirDrafts[pluginId] = updated.rootDir ?? nextDir;
     savedHintId.value = pluginId;
-    setTimeout(() => {
-      if (savedHintId.value === pluginId) savedHintId.value = "";
-    }, 2200);
+    setTimeout(() => { if (savedHintId.value === pluginId) savedHintId.value = ""; }, 2200);
   } catch (err) {
-    errorById[pluginId] =
-      err instanceof Error ? err.message : "更新目录路径失败";
-  } finally {
-    busyIds[pluginId] = false;
-  }
+    errorById[pluginId] = err instanceof Error ? err.message : "更新目录路径失败";
+  } finally { busyIds[pluginId] = false; }
+}
+
+async function handleReload(pluginId: string) {
+  busyIds[pluginId] = true;
+  errorById[pluginId] = "";
+  globalError.value = "";
+  reloadedHintId.value = "";
+  try {
+    const updated = await sources.reloadPackage(pluginId);
+    if (updated?.kind === "source") dirDrafts[pluginId] = updated.rootDir ?? dirDrafts[pluginId] ?? "";
+    reloadedHintId.value = pluginId;
+    setTimeout(() => { if (reloadedHintId.value === pluginId) reloadedHintId.value = ""; }, 2200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "热重载失败";
+    errorById[pluginId] = msg;
+    globalError.value = `插件 ${pluginId} 热重载失败：${msg}`;
+  } finally { busyIds[pluginId] = false; }
+}
+
+async function confirmRemove(pkg: PluginPackageSummary) {
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  globalError.value = "";
+  globalNotice.value = "";
+  try {
+    await sources.uninstallPackage(pkg.id);
+    delete dirDrafts[pkg.id];
+    confirmRemoveId.value = "";
+    globalNotice.value = pkg.installMode === "link"
+      ? `已解除开发链接「${pkg.name}」，本地开发文件夹保持完整未删除。`
+      : `已卸载插件「${pkg.name}」。`;
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "移除插件失败";
+  } finally { busyIds[pkg.id] = false; }
+}
+
+async function finishInstall(installed: PluginPackageSummary, modeWord: string) {
+  if (installed.kind === "source") dirDrafts[installed.id] = installed.rootDir ?? "";
+  activeTab.value = installed.kind === "exporter" ? "exporters" : "sources";
+  globalNotice.value =
+    `${modeWord}插件「${installed.name}」，高权限能力已默认关闭` +
+    (installed.kind === "source" ? "，请先选择授权读取的本地会话文件夹。" : "。");
+}
+
+async function handleLocalInstall() {
+  const dirPath = localInstallDir.value.trim();
+  if (!dirPath) { globalError.value = "请输入包含清单与入口文件的本地插件文件夹路径"; return; }
+  installBusy.value = true;
+  globalError.value = "";
+  globalNotice.value = "";
+  try {
+    const installed = await sources.installLocal(dirPath, localInstallMode.value);
+    localInstallDir.value = "";
+    await finishInstall(installed, installed.installMode === "link" ? "已链接开发" : "已导入");
+  } catch (err) {
+    globalError.value = err instanceof Error ? err.message : "本地导入插件失败";
+  } finally { installBusy.value = false; }
+}
+
+async function handleGithubInstall() {
+  const spec = githubRepoInput.value.trim();
+  if (!spec) { globalError.value = "请输入 GitHub 仓库短写或链接，如 owner/repo"; return; }
+  installBusy.value = true;
+  globalError.value = "";
+  globalNotice.value = "";
+  try {
+    const installed = await sources.installFromGithub(spec);
+    githubRepoInput.value = "";
+    await finishInstall(installed, "已从 GitHub 安装");
+  } catch (err) {
+    globalError.value = err instanceof Error ? err.message : "从 GitHub 安装插件失败";
+  } finally { installBusy.value = false; }
 }
 
 async function openAppDataDir() {
   storageError.value = "";
-  try {
-    await window.archiveDesktop?.openDataDirectory?.();
-  } catch (err) {
-    storageError.value = err instanceof Error ? err.message : "无法打开数据目录";
-  }
+  try { await window.archiveDesktop?.openDataDirectory?.(); }
+  catch (err) { storageError.value = err instanceof Error ? err.message : "无法打开数据目录"; }
 }
 
 async function applyDataDirectory(targetDir: string | null) {
@@ -140,18 +204,11 @@ async function applyDataDirectory(targetDir: string | null) {
   storageError.value = "";
   try {
     const res = await setter(targetDir);
-    if (!res.ok) {
-      storageError.value = res.error || "更新应用数据目录失败";
-      return;
-    }
-    if (!res.restarted) {
-      await refreshStorageInfo();
-    }
+    if (!res.ok) { storageError.value = res.error || "更新应用数据目录失败"; return; }
+    if (!res.restarted) await refreshStorageInfo();
   } catch (err) {
     storageError.value = err instanceof Error ? err.message : "更新应用数据目录失败";
-  } finally {
-    storageBusy.value = false;
-  }
+  } finally { storageBusy.value = false; }
 }
 
 async function requestChangeDataDirectory(targetDir: string | null, actionLabel: string) {
@@ -159,30 +216,16 @@ async function requestChangeDataDirectory(targetDir: string | null, actionLabel:
   try {
     const probe = await fetchActiveTasks();
     if (probe.busy) {
-      confirmState.value = {
-        open: true,
-        actionLabel,
-        probe,
-        run: () => applyDataDirectory(targetDir),
-      };
+      confirmState.value = { open: true, actionLabel, probe, run: () => applyDataDirectory(targetDir) };
       return;
     }
-  } catch {
-    // 探测失败时继续直接切换并迁移
-  }
+  } catch { /* 探测失败时继续直接切换并迁移 */ }
   await applyDataDirectory(targetDir);
 }
 
 async function pickCustomDataDir() {
-  const picker = window.archiveDesktop?.pickDirectory;
-  if (!picker) return;
-  const picked = await picker(storageInfo.value?.currentDir);
-  if (!picked) return;
-  await requestChangeDataDirectory(picked, "更改应用数据保存路径");
-}
-
-async function resetCustomDataDir() {
-  await requestChangeDataDirectory(null, "恢复默认应用数据保存路径");
+  const picked = await window.archiveDesktop?.pickDirectory?.(storageInfo.value?.currentDir);
+  if (picked) await requestChangeDataDirectory(picked, "更改应用数据保存路径");
 }
 
 async function runConfirmedStorageChange() {
@@ -193,195 +236,101 @@ async function runConfirmedStorageChange() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="数据源插件与存储管理" @close="emit('close')">
+  <AppDialog :open="open" title="插件中心与存储管理" @close="emit('close')">
     <div style="display: grid; gap: 16px">
-      <div
-        v-if="hasDesktopStorage && storageInfo"
-        class="md3e-card md3e-card--shape-lg plugin-manage-card md3e-card--elevation-low"
-      >
-        <div class="plugin-manage-head">
-          <div class="plugin-manage-title-wrap">
-            <span class="brand-badge" style="width: 32px; height: 32px">
-              <AppIcon name="folder" :size="17" />
-            </span>
-            <strong style="font-size: 15px">应用本地数据存储</strong>
-          </div>
-          <span
-            style="font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; color: var(--m3-primary)"
-          >
+      <div class="md3e-connected-group" role="tablist" aria-label="插件与存储分类">
+        <button type="button" role="tab" :aria-selected="activeTab === 'sources'" class="md3e-connected-item md3e-tabular" :class="{ 'is-active': activeTab === 'sources' }" @click="activeTab = 'sources'">
+          对话来源 ({{ sourcePackages.length }})
+        </button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'exporters'" class="md3e-connected-item md3e-tabular" :class="{ 'is-active': activeTab === 'exporters' }" @click="activeTab = 'exporters'">
+          导出格式 ({{ exporterPackages.length }})
+        </button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'install'" class="md3e-connected-item" :class="{ 'is-active': activeTab === 'install' }" @click="activeTab = 'install'">
+          安装与存储
+        </button>
+      </div>
+
+      <div v-if="globalError || globalNotice" role="status" class="md3e-alert" :class="globalError ? 'md3e-alert--error' : 'md3e-alert--info'">
+        <span class="md3e-alert-text">{{ globalError || globalNotice }}</span>
+        <button type="button" class="md3e-alert-close" aria-label="关闭提示" @click="globalError = ''; globalNotice = ''">
+          <AppIcon name="close" :size="15" />
+        </button>
+      </div>
+
+      <div v-for="pkgErr in sources.state.packageErrors" :key="pkgErr.id" class="md3e-alert md3e-alert--warning">
+        <span class="md3e-alert-text">插件 {{ pkgErr.id }} 未就绪：{{ pkgErr.error }}</span>
+        <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" :disabled="busyIds[pkgErr.id]" @click="handleReload(pkgErr.id)">
+          <AppIcon name="refresh" :size="14" />
+          <span>重新加载</span>
+        </button>
+      </div>
+
+      <Transition name="md3e-tab-panel" mode="out-in">
+        <div v-if="activeTab === 'sources' || activeTab === 'exporters'" :key="activeTab" style="display: grid; gap: 14px">
+          <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
             {{
-              storageInfo.isPortable
-                ? "便携目录"
-                : storageInfo.isCustom
-                  ? "自定义目录"
-                  : "默认英文目录"
+              activeTab === "sources"
+                ? "按需启停对话来源并分配可访问权限。第三方来源默认不读取环境变量，请显式指定允许访问的本地文件夹。"
+                : "启用后的导出插件会自动出现在对话阅读页的导出菜单中，并支持按插件声明动态勾选导出选项。"
             }}
-          </span>
-        </div>
+          </p>
 
-        <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
-          保存个人收藏星标、自定义标签、阅读批注以及数据源与协作队列配置。切换新空目录时会自动迁移现有数据并重启应用。
-        </p>
-
-        <div class="plugin-dir-row">
-          <input
-            :value="storageInfo.currentDir"
-            type="text"
-            readonly
-            aria-label="当前应用本地数据存储目录"
-            class="md3e-input"
-          />
-          <button
-            type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            style="color: var(--m3-on-surface)"
-            :disabled="storageBusy"
-            @click="openAppDataDir"
-          >
-            <AppIcon name="folder" :size="15" />
-            打开文件夹
-          </button>
-          <button
-            v-if="!storageInfo.isPortable"
-            type="button"
-            class="md3e-btn md3e-btn--tonal md3e-btn--sm"
-            :disabled="storageBusy"
-            @click="pickCustomDataDir"
-          >
-            更改保存位置
-          </button>
-          <button
-            v-if="!storageInfo.isPortable && storageInfo.isCustom"
-            type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            :disabled="storageBusy"
-            @click="resetCustomDataDir"
-          >
-            恢复默认路径
-          </button>
-        </div>
-
-        <div v-if="storageError" class="md3e-alert md3e-alert--error">
-          {{ storageError }}
-        </div>
-      </div>
-
-      <p style="font-size: 14px; color: var(--m3-on-surface-variant)">
-        按需启用或停用对话读取插件。停用的数据源不会在后端扫描磁盘或加载缓存，同时从导航选择、全局搜索及 MCP 可授权范围中移除。
-      </p>
-
-      <div
-        v-for="plugin in sources.state.plugins"
-        :key="plugin.id"
-        class="md3e-card md3e-card--shape-lg plugin-manage-card"
-        :class="plugin.enabled ? 'md3e-card--elevation-low' : 'md3e-card--elevation-base'"
-      >
-        <div class="plugin-manage-head">
-          <div class="plugin-manage-title-wrap">
-            <span class="brand-badge" style="width: 32px; height: 32px">
-              <AppIcon :name="iconForPlugin(plugin.icon)" :size="18" />
-            </span>
-            <strong style="font-size: 15px">{{ plugin.name }}</strong>
+          <div v-if="currentList.length === 0" class="md3e-card md3e-card--shape-lg md3e-card--elevation-low plugin-manage-card">
+            <p style="font-size: 13.5px; color: var(--m3-on-surface-variant)">暂无此类别插件，可前往「安装与存储」导入本地插件或从 GitHub 拉取。</p>
           </div>
 
-          <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0">
-            <span
-              style="font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap"
-              :style="{
-                color: !plugin.enabled
-                  ? 'var(--m3-on-surface-variant)'
-                  : plugin.dirExists
-                    ? 'var(--m3-primary)'
-                    : 'var(--m3-error)',
-              }"
-            >
-              {{ !plugin.enabled ? "已停用" : plugin.dirExists ? "目录就绪" : "目录不存在" }}
-            </span>
-
-            <label class="md3e-switch">
-              <input
-                type="checkbox"
-                class="md3e-switch-input"
-                :checked="plugin.enabled"
-                :disabled="busyIds[plugin.id]"
-                :aria-label="`启用 ${plugin.name} 插件`"
-                @change="toggleEnabled(plugin.id, !plugin.enabled)"
-              />
-            </label>
-          </div>
-        </div>
-
-        <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
-          {{ plugin.description }}
-        </p>
-
-        <div class="conversation-card-meta">
-          <span
-            v-for="cap in formatCapabilityBadges(plugin.id)"
-            :key="cap"
-            class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
-          >
-            {{ cap }}
-          </span>
-        </div>
-
-        <div class="plugin-dir-row">
-          <input
-            v-model="dirDrafts[plugin.id]"
-            type="text"
-            class="md3e-input"
-            :placeholder="`默认：${plugin.defaultDirHint}`"
-            :disabled="busyIds[plugin.id]"
-            @keydown.enter="saveRootDir(plugin.id)"
+          <PluginPackageCard
+            v-for="pkg in currentList"
+            :key="pkg.id"
+            :pkg="pkg"
+            :dir-draft="dirDrafts[pkg.id] ?? ''"
+            :busy="Boolean(busyIds[pkg.id])"
+            :error-text="errorById[pkg.id] ?? ''"
+            :saved-hint="savedHintId === pkg.id"
+            :reloaded-hint="reloadedHintId === pkg.id"
+            :confirming-remove="confirmRemoveId === pkg.id"
+            :can-pick-directory="canPickDirectory"
+            @update:dir-draft="dirDrafts[pkg.id] = $event"
+            @toggle-enabled="toggleEnabled(pkg)"
+            @toggle-permission="togglePermission(pkg, $event)"
+            @choose-dir="chooseDirInDesktop(pkg.id)"
+            @save-root-dir="saveRootDir(pkg.id)"
+            @reload="handleReload(pkg.id)"
+            @request-remove="confirmRemoveId = pkg.id"
+            @confirm-remove="confirmRemove(pkg)"
+            @cancel-remove="confirmRemoveId = ''"
           />
-          <button
-            v-if="canPickDirectory"
-            type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            style="color: var(--m3-on-surface)"
-            :disabled="busyIds[plugin.id]"
-            @click="chooseDirInDesktop(plugin.id)"
-          >
-            <AppIcon name="folder" :size="15" />
-            选择文件夹
-          </button>
-          <button
-            type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            :disabled="busyIds[plugin.id]"
-            @click="saveRootDir(plugin.id)"
-          >
-            <AppIcon
-              v-if="savedHintId === plugin.id"
-              name="check"
-              :size="15"
-            />
-            {{ savedHintId === plugin.id ? "已保存" : "应用目录" }}
-          </button>
         </div>
 
-        <div v-if="errorById[plugin.id]" class="md3e-alert md3e-alert--error">
-          {{ errorById[plugin.id] }}
-        </div>
-      </div>
+        <PluginInstallStoragePanel
+          v-else
+          key="install"
+          :local-install-dir="localInstallDir"
+          :local-install-mode="localInstallMode"
+          :github-repo-input="githubRepoInput"
+          :install-busy="installBusy"
+          :can-pick-directory="canPickDirectory"
+          :has-desktop-storage="hasDesktopStorage"
+          :storage-info="storageInfo"
+          :storage-busy="storageBusy"
+          :storage-error="storageError"
+          @update:local-install-dir="localInstallDir = $event"
+          @update:local-install-mode="localInstallMode = $event"
+          @update:github-repo-input="githubRepoInput = $event"
+          @choose-local-dir="chooseLocalPluginDir"
+          @install-local="handleLocalInstall"
+          @install-github="handleGithubInstall"
+          @open-app-data-dir="openAppDataDir"
+          @pick-custom-data-dir="pickCustomDataDir"
+          @reset-custom-data-dir="requestChangeDataDirectory(null, '恢复默认应用数据保存路径')"
+        />
+      </Transition>
     </div>
 
     <template #actions>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--filled"
-        @click="emit('close')"
-      >
-        完成
-      </button>
+      <button type="button" class="md3e-btn md3e-btn--filled" @click="emit('close')">完成</button>
     </template>
 
-    <RestartConfirmDialog
-      :open="confirmState.open"
-      :action-label="confirmState.actionLabel"
-      :probe="confirmState.probe"
-      @cancel="confirmState.open = false; confirmState.run = null"
-      @confirm="runConfirmedStorageChange"
-    />
+    <RestartConfirmDialog :open="confirmState.open" :action-label="confirmState.actionLabel" :probe="confirmState.probe" @cancel="confirmState.open = false; confirmState.run = null" @confirm="runConfirmedStorageChange" />
   </AppDialog>
 </template>

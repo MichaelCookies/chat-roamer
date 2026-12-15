@@ -1,15 +1,22 @@
-import type { ActiveTaskProbe, ClientConnectionsResponse, Harness } from "../../shared/types";
 import type {
+  ActiveTaskProbe,
   ArchiveListResponse,
-  LiveUpdate,
-  MailboxView,
+  ClientConnectionsResponse,
   ContextMail,
-  HookPreview,
   ConversationDetail,
   ConversationMeta,
+  ExporterPluginSummary,
+  Harness,
+  HookPreview,
+  LiveUpdate,
+  MailboxView,
   McpCapabilitiesResponse,
   McpConfigPatch,
   McpStatusResponse,
+  PluginPatch,
+  PluginRemoveResponse,
+  PluginsListResponse,
+  PluginUpdateResponse,
   SearchHit,
   SourceId,
   SourcePluginSummary,
@@ -209,5 +216,79 @@ export const fetchClientConnections = () =>
   requestJson<ClientConnectionsResponse>("/api/clients/status");
 export const updateClientConnection = (harness: Harness, action: "install" | "uninstall") =>
   post<{ clients: ClientConnectionsResponse["clients"]; backups: string[] }>("/api/clients/connect", { harness, action });
-export const fetchActiveTasks = () =>
-  requestJson<ActiveTaskProbe>("/api/system/active-tasks");
+export function fetchActiveTasks() {
+  return requestJson<ActiveTaskProbe>("/api/system/active-tasks");
+}
+
+export function fetchPlugins(): Promise<PluginsListResponse> {
+  return requestJson<PluginsListResponse>("/api/plugins");
+}
+
+export function patchPluginPackage(
+  id: string,
+  patch: PluginPatch,
+): Promise<PluginUpdateResponse> {
+  return requestJson<PluginUpdateResponse>(
+    `/api/plugins/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
+export function installLocalPlugin(
+  dirPath: string,
+  mode: "copy" | "link" = "copy",
+): Promise<PluginUpdateResponse> {
+  return post<PluginUpdateResponse>("/api/plugins/install/local", {
+    dirPath,
+    mode,
+  });
+}
+
+export function installGithubPlugin(
+  repoOrUrl: string,
+): Promise<PluginUpdateResponse> {
+  return post<PluginUpdateResponse>("/api/plugins/install/github", {
+    repoOrUrl,
+  });
+}
+
+export function reloadPluginPackage(
+  id: string,
+): Promise<PluginUpdateResponse> {
+  return requestJson<PluginUpdateResponse>(
+    `/api/plugins/${encodeURIComponent(id)}/reload`,
+    { method: "POST" },
+  );
+}
+
+export function removePluginPackage(
+  id: string,
+): Promise<PluginRemoveResponse> {
+  return requestJson<PluginRemoveResponse>(
+    `/api/plugins/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function fetchExporters(): Promise<{ exporters: ExporterPluginSummary[] }> {
+  return requestJson<{ exporters: ExporterPluginSummary[] }>("/api/exporters");
+}
+
+export function runExporterPlugin(
+  exporterId: string,
+  body: {
+    source?: SourceId;
+    conversationId?: string;
+    detail?: ConversationDetail;
+    options?: Record<string, boolean>;
+  },
+): Promise<{ content: string; suggestedFilename: string; mimeType: string }> {
+  return post<{ content: string; suggestedFilename: string; mimeType: string }>(
+    `/api/exporters/${encodeURIComponent(exporterId)}/run`,
+    body,
+  );
+}

@@ -10,7 +10,8 @@ import { SourcePluginRegistry } from "../server/providers/registry";
 import { exportConversationToMarkdown } from "../shared/markdown-export";
 import { messageBodyText } from "../shared/text-utils";
 import { LocalMetaStore } from "../server/meta-store";
-import { CodexArchiveInstance, CodexSourcePlugin } from "../server/providers/codex";
+import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
+const CodexSourcePlugin = BUILTIN_SOURCE_PLUGINS.find(p => p.id === "codex")!;
 import {
   extractAntigravityUserText,
   parseAntigravityFtsFallback,
@@ -407,7 +408,7 @@ test("parseCodexRolloutEvents keeps response_item data:image without proxy URL",
   assert.equal(detail.messages[0].attachments?.[0].url, undefined);
 });
 
-test("CodexArchiveInstance.resolveAttachmentPath allows direct os.tmpdir() codex-clipboard-* PNGs and rejects other temp paths", () => {
+test("CodexArchiveInstance.resolveAttachmentPath allows direct os.tmpdir() codex-clipboard-* PNGs and rejects other temp paths", async (t) => {
   const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codex-attach-test-"));
   const metaPath = path.join(sandboxRoot, "meta.json");
   const validClipboardFile = path.join(
@@ -425,19 +426,19 @@ test("CodexArchiveInstance.resolveAttachmentPath allows direct os.tmpdir() codex
     fs.writeFileSync(forbiddenOtherFile, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     fs.writeFileSync(forbiddenSubdirFile, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-    const instance = new CodexArchiveInstance(
-      sandboxRoot,
-      new LocalMetaStore(metaPath),
-    );
+    const registry = new SourcePluginRegistry([CodexSourcePlugin], { env: { CODEX_HOME: sandboxRoot },
+      dataDir: sandboxRoot, metaStore: new LocalMetaStore(metaPath) });
+    t.after(() => registry.pluginHost.dispose());
+    const instance = registry.getEnabledInstance("codex")!;
 
     assert.equal(
-      instance.resolveAttachmentPath(validClipboardFile),
+      await instance.resolveAttachmentPath!(validClipboardFile),
       path.resolve(validClipboardFile),
     );
-    assert.equal(instance.resolveAttachmentPath(forbiddenOtherFile), null);
-    assert.equal(instance.resolveAttachmentPath(forbiddenSubdirFile), null);
+    assert.equal(await instance.resolveAttachmentPath!(forbiddenOtherFile), null);
+    assert.equal(await instance.resolveAttachmentPath!(forbiddenSubdirFile), null);
     assert.equal(
-      instance.resolveAttachmentPath(
+      await instance.resolveAttachmentPath!(
         path.join(os.tmpdir(), "sub", "..", "not-a-codex-clipboard-file.png"),
       ),
       null,

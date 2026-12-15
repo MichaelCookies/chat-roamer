@@ -5,4 +5,6 @@
 @import "./components.css";
 @import "./prose.css";
 @import "./layout.css";
+@import "./overview.css";
+@import "./dialogs.css";
 @import "./chat.css";

@@ -11,9 +11,11 @@ import {
   renderMarkdownHtml,
   writeClipboard,
 } from "../lib/markdown";
+import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 const props = defineProps<{
   message: ChatMessage;
@@ -23,6 +25,7 @@ const props = defineProps<{
 }>();
 
 const theme = useTheme();
+const sources = useSourcesStore();
 const proseRef = ref<HTMLElement | null>(null);
 const thoughtExpanded = ref(false);
 const thoughtMounted = ref(false);
@@ -433,7 +436,18 @@ function toggleToolBlock(blockKey: string) {
           class="annotation-group"
         >
           <div class="annotation-group-head">
-            <AppIcon :name="group.sourceUri ? 'antigravity' : 'chat'" :size="15" class="annotation-group-icon" />
+            <PluginIcon
+              v-if="sources.matchPluginIdByUri(group.sourceUri)"
+              :plugin-id="sources.matchPluginIdByUri(group.sourceUri)"
+              :size="15"
+              class="annotation-group-icon"
+            />
+            <AppIcon
+              v-else
+              :name="group.sourceUri ? 'link' : 'chat'"
+              :size="15"
+              class="annotation-group-icon"
+            />
             <span>{{ group.sourceLabel }}</span>
           </div>
           <div class="annotation-cards">

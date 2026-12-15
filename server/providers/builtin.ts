@@ -1,15 +1,7 @@
-import { AiStudioSourcePlugin } from "./aistudio";
-import { AntigravitySourcePlugin } from "./antigravity";
-import { ClaudeSourcePlugin } from "./claude";
-import { CodexSourcePlugin } from "./codex";
-import type { ArchiveSourcePlugin } from "./types";
+import { builtinHost } from "../../core/plugin-host";
+import { packageSource } from "./package-source";
 
-/**
- * 内置数据源插件注册列表；后续接入其他插件仅需在此追加。
- */
-export const BUILTIN_SOURCE_PLUGINS: ArchiveSourcePlugin[] = [
-  AiStudioSourcePlugin,
-  CodexSourcePlugin,
-  ClaudeSourcePlugin,
-  AntigravitySourcePlugin,
-];
+export const BUILTIN_SOURCE_PLUGINS = builtinHost.listPlugins()
+  .filter(plugin => plugin.kind === "source")
+  .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+  .map(packageSource);

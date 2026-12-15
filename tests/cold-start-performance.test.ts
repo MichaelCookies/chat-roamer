@@ -6,11 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { zstdCompressSync } from "node:zlib";
 import { LocalMetaStore } from "../server/meta-store";
-import { AntigravityArchiveInstance } from "../server/providers/antigravity";
-import { ClaudeArchiveInstance } from "../server/providers/claude";
-import { CodexArchiveInstance } from "../server/providers/codex";
-import { observeDataVersion } from "../server/providers/codex/sqlite-reader";
-import { readSegmentHeader } from "../server/providers/codex/segment-header";
+import { AntigravityArchiveInstance } from "./reader-fixtures";
+import { ClaudeArchiveInstance } from "./reader-fixtures";
+import { CodexArchiveInstance } from "./reader-fixtures";
+import { ReaderIO } from "../plugins/lib/reader";
+import { readSegmentHeader } from "./reader-fixtures";
 import { fileStamp, sqliteStamp } from "../server/providers/file-stamp";
 import { summaryActivity } from "../server/providers/activity";
 
@@ -86,7 +86,7 @@ for (const source of Object.keys(sources) as Source[]) {
     const scan = holdFirstScan(instance, source);
     const pending = instance.listConversations();
     await scan.started;
-    const reads = t.mock.method(fs.promises, "readFile");
+    const reads = t.mock.method(ReaderIO.prototype, "text");
     const statements = t.mock.method(DatabaseSync.prototype, "prepare");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -99,7 +99,7 @@ for (const source of Object.keys(sources) as Source[]) {
       ]);
       t.diagnostic(`单篇直达 ${Math.round(performance.now() - started)} ms`);
       assert.equal(detail?.messages[0].text, "target");
-      assert.equal(reads.mock.calls.some((call) => String(call.arguments[0]) === unrelated), false);
+      assert.equal(reads.mock.calls.some((call) => unrelated.replaceAll("\\", "/").endsWith(String(call.arguments[0]))), false);
       assert.equal(statements.mock.calls.some((call) => /GROUP BY/i.test(String(call.arguments[0]))), false);
       assert.equal(scan.stats.calls, 1);
     } finally {
@@ -184,7 +184,7 @@ test("Codex 读取压缩首行后停止，不解压后续帧；普通多段选�
   fixture(root, "codex", a, "first");
   write(path.join(root, "sessions", `${a}_${b}.jsonl`), lines({ type: "session_meta", payload: { id: b } }, user("last")));
   const instance = new CodexArchiveInstance(root, new LocalMetaStore(root));
-  const reads = t.mock.method(fs.promises, "readFile");
+  const reads = t.mock.method(ReaderIO.prototype, "text");
   const item = (await instance.listConversations()).items[0];
   await instance.probeActivity(item);
   assert.equal(reads.mock.calls.some((call) => String(call.arguments[0]).endsWith(".jsonl")), false);
@@ -217,7 +217,7 @@ test("Antigravity 详情 LRU 淘汰后摘要仍命中，只有 DB 标题与渠�
     const { detailCache } = instance as unknown as { detailCache: { size: number; delete(key: string): void } };
     assert.ok(detailCache.size < ids.length);
     detailCache.delete(a);
-    const reads = t.mock.method(fs.promises, "readFile");
+    const reads = t.mock.method(ReaderIO.prototype, "text");
     assert.equal((await instance.listConversations({ refresh: true })).items.length, ids.length);
     assert.equal(reads.mock.calls.length, 0);
     assert.equal((await instance.getConversation(a))?.title, "Initial");
@@ -245,19 +245,20 @@ test("Codex 10 秒后仍复用未变动索引，WAL 独立提交后重算聚合"
     const internals = instance as unknown as { index: { snapshot: { builtAt: number } } };
     const stamp = fileStamp(file);
     const wal = sqliteStamp(file);
-    const observer = observeDataVersion(file)!;
+    const observer = await instance.io.watch(instance.io.root + "/" + path.basename(file));
+    assert.ok(observer);
     try {
       internals.index.snapshot.builtAt -= 11_000;
       const sql = t.mock.method(DatabaseSync.prototype, "prepare");
       await instance.listConversations();
       assert.equal(sql.mock.calls.some((call) => /GROUP BY/i.test(String(call.arguments[0]))), false);
       db.exec(`INSERT INTO thread_items VALUES ('${a}', 'userMessage')`);
-      assert.equal(observer.changed(), true);
+      assert.equal(await observer(), true);
       assert.equal(fileStamp(file), stamp);
       assert.notEqual(sqliteStamp(file), wal);
       const next = await instance.listConversations();
       assert.equal(next.items[0].stats.userMessageCount, first.items[0].stats.userMessageCount + 1);
-    } finally { observer.close(); }
+    } finally { await observer(); }
   } finally { db.close(); }
 });
 

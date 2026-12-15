@@ -8,24 +8,34 @@ import type {
   ConversationDetail,
   ConversationMeta,
   ConversationSummary,
+  ExporterPluginSummary,
   Harness,
   LiveUpdate,
   MailboxView,
   McpConfigPatch,
   McpStatusResponse,
+  PluginPackageSummary,
+  PluginPatch,
   SourceId,
   SourcePluginSummary,
   StandbySessionInfo,
 } from "../../shared/types";
+import { clearPluginIcon, refreshPluginIcon } from "../components/PluginIcon.vue";
 import {
   fetchClientConnections,
   fetchMailbox,
   fetchMcpStatus,
+  fetchPlugins,
   fetchSourceConversations,
   fetchSourceDetail,
   fetchSourcesStatus,
+  installGithubPlugin,
+  installLocalPlugin,
   patchMcpConfig,
+  patchPluginPackage,
   patchSourceMeta,
+  reloadPluginPackage,
+  removePluginPackage,
   stopMailboxStandby,
   updateClientConnection,
   updateSourcePlugin,
@@ -46,6 +56,9 @@ export interface SourceBucket {
 
 interface SourcesStoreState {
   plugins: SourcePluginSummary[];
+  packages: PluginPackageSummary[];
+  packageErrors: Array<{ id: string; error: string }>;
+  loadingPackages: boolean;
   mcpStatus: McpStatusResponse | null;
   mailboxView: MailboxView | null;
   clientConnections: ClientConnectionsResponse | null;
@@ -79,6 +92,9 @@ function createEmptyBucket(): SourceBucket {
 
 const state = reactive<SourcesStoreState>({
   plugins: [],
+  packages: [],
+  packageErrors: [],
+  loadingPackages: false,
   mcpStatus: null,
   mailboxView: null,
   clientConnections: null,
@@ -240,6 +256,26 @@ export function useSourcesStore() {
   const enabledPlugins = computed(() =>
     state.plugins.filter((p) => p.enabled),
   );
+  const exporters = computed<ExporterPluginSummary[]>(() =>
+    state.packages
+      .filter(
+        (
+          p,
+        ): p is PluginPackageSummary & {
+          kind: "exporter";
+          exporterSpec: NonNullable<PluginPackageSummary["exporterSpec"]>;
+        } => p.enabled && p.kind === "exporter" && Boolean(p.exporterSpec),
+      )
+      .map((p) => ({ ...p, ...p.exporterSpec })),
+  );
+  const collaborativePlugins = computed(() =>
+    state.plugins.filter((p) => Boolean(p.capabilities.supportsCollaboration)),
+  );
+  const connectablePlugins = computed(() =>
+    state.plugins.filter(
+      (p) => Boolean(p.capabilities.supportsCollaboration && p.capabilities.hookProtocol),
+    ),
+  );
   const pendingQueueCount = computed(
     () =>
       state.mailboxView?.items.filter((m) => isPendingMail(m)).length ?? 0,
@@ -255,8 +291,37 @@ export function useSourcesStore() {
     return state.plugins.find((p) => p.id === sourceId);
   }
 
+  function getPluginLabel(sourceId: SourceId): string {
+    return getPlugin(sourceId)?.name || sourceId;
+  }
+
+  function canPluginWakeChannel(sourceId: SourceId, channel?: string): boolean {
+    const channels = getPlugin(sourceId)?.capabilities.wakeableChannels;
+    return Boolean(channels?.includes(channel ?? "desktop"));
+  }
+
+  function getCannotWakeHint(sourceId: SourceId, channel?: string): string | undefined {
+    if (canPluginWakeChannel(sourceId, channel)) return undefined;
+    return getPlugin(sourceId)?.capabilities.cannotWakeHint;
+  }
+
+  function matchPluginIdByUri(uri?: string): string | undefined {
+    const trimmed = uri?.trim();
+    if (!trimmed) return undefined;
+    const lower = trimmed.toLowerCase();
+    return state.plugins.find((p) =>
+      p.capabilities.deepLinkPrefixes?.some((prefix) =>
+        lower.startsWith(prefix.toLowerCase()),
+      ),
+    )?.id;
+  }
+
   function getBucket(sourceId: SourceId): SourceBucket {
     return ensureBucket(sourceId);
+  }
+
+  function isLocalOverlay(sourceId: SourceId, id: string): boolean {
+    return Boolean(state.buckets[sourceId]?.localOverlayIds[id]);
   }
 
   function firstConversationId(sourceId: SourceId): string {
@@ -298,9 +363,23 @@ export function useSourcesStore() {
     })();
     inFlightStatusPromise = run;
     await run;
+    void loadPackages();
     void loadMcpStatus(force);
     void loadMailbox();
     void loadClientConnections();
+  }
+
+  async function loadPackages(): Promise<void> {
+    state.loadingPackages = true;
+    try {
+      const res = await fetchPlugins();
+      state.packages = res.plugins;
+      state.packageErrors = res.errors;
+    } catch {
+      // keep previous package snapshot if transient fetch fails
+    } finally {
+      state.loadingPackages = false;
+    }
   }
 
   async function loadMailbox(): Promise<void> {
@@ -572,8 +651,107 @@ export function useSourcesStore() {
       bucket.listError = "";
       await loadList(sourceId, true);
     }
+    void loadPackages();
     void loadMcpStatus(true);
     return updated;
+  }
+
+  function applyPackageSync(
+    plugins: PluginPackageSummary[],
+    sourcesList: SourcePluginSummary[],
+  ): void {
+    state.packages = plugins;
+    state.plugins = sourcesList;
+  }
+
+  async function refreshSourceAfterPackageChange(
+    plugin: PluginPackageSummary | undefined,
+    shouldReloadList: boolean,
+  ): Promise<void> {
+    if (!plugin || plugin.kind !== "source") return;
+    const canRead =
+      plugin.enabled && plugin.grantedPermissions.includes("read_sessions");
+    if (!canRead) {
+      delete state.buckets[plugin.id];
+      clearSourceDetailCache(plugin.id, false);
+      return;
+    }
+    if (shouldReloadList && plugin.rootDir && plugin.dirExists) {
+      const bucket = ensureBucket(plugin.id);
+      clearSourceDetailCache(plugin.id, true);
+      bucket.items = [];
+      bucket.listError = "";
+      await loadList(plugin.id, true);
+    }
+  }
+
+  async function updatePluginPackage(
+    id: string,
+    patch: PluginPatch,
+  ): Promise<PluginPackageSummary> {
+    const prev = state.packages.find((p) => p.id === id);
+    const res = await patchPluginPackage(id, patch);
+    applyPackageSync(res.plugins, res.sources);
+    const readPermChanged =
+      Boolean(prev?.grantedPermissions.includes("read_sessions")) !==
+      res.plugin.grantedPermissions.includes("read_sessions");
+    const shouldReload =
+      patch.rootDir !== undefined ||
+      patch.enabled === true ||
+      readPermChanged;
+    await refreshSourceAfterPackageChange(res.plugin, shouldReload);
+    void loadMcpStatus(true);
+    void loadClientConnections();
+    return res.plugin;
+  }
+
+  async function installLocal(
+    dirPath: string,
+    mode: "copy" | "link" = "copy",
+  ): Promise<PluginPackageSummary> {
+    const res = await installLocalPlugin(dirPath, mode);
+    applyPackageSync(res.plugins, res.sources);
+    refreshPluginIcon(res.plugin.id);
+    await loadPackages();
+    void loadMcpStatus(true);
+    void loadClientConnections();
+    return res.plugin;
+  }
+
+  async function installFromGithub(
+    repoOrUrl: string,
+  ): Promise<PluginPackageSummary> {
+    const res = await installGithubPlugin(repoOrUrl);
+    applyPackageSync(res.plugins, res.sources);
+    refreshPluginIcon(res.plugin.id);
+    await loadPackages();
+    void loadMcpStatus(true);
+    void loadClientConnections();
+    return res.plugin;
+  }
+
+  async function reloadPackage(
+    id: string,
+  ): Promise<PluginPackageSummary | undefined> {
+    const res = await reloadPluginPackage(id);
+    applyPackageSync(res.plugins, res.sources);
+    refreshPluginIcon(id);
+    await loadPackages();
+    await refreshSourceAfterPackageChange(res.plugin, true);
+    void loadMcpStatus(true);
+    void loadClientConnections();
+    return res.plugin;
+  }
+
+  async function uninstallPackage(id: string): Promise<void> {
+    const res = await removePluginPackage(id);
+    clearPluginIcon(id);
+    delete state.buckets[id];
+    clearSourceDetailCache(id, false);
+    applyPackageSync(res.plugins, res.sources);
+    await loadPackages();
+    void loadMcpStatus(true);
+    void loadClientConnections();
   }
 
   async function importLocalFiles(
@@ -612,13 +790,22 @@ export function useSourcesStore() {
   return {
     state,
     enabledPlugins,
+    exporters,
+    collaborativePlugins,
+    connectablePlugins,
     pendingQueueCount,
     standbyCount,
     activeCollabCount,
     getPlugin,
+    getPluginLabel,
+    canPluginWakeChannel,
+    getCannotWakeHint,
+    matchPluginIdByUri,
     getBucket,
+    isLocalOverlay,
     firstConversationId,
     loadStatus,
+    loadPackages,
     loadMcpStatus,
     loadMailbox,
     isConversationStandby,
@@ -632,6 +819,11 @@ export function useSourcesStore() {
     toggleStar,
     updateMeta,
     configurePlugin,
+    updatePluginPackage,
+    installLocal,
+    installFromGithub,
+    reloadPackage,
+    uninstallPackage,
     importLocalFiles,
   };
 }

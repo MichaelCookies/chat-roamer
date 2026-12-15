@@ -1,4 +1,5 @@
 import path from "node:path";
+import { writeAtomicJson } from "../core/plugin-state";
 import type { SourceId } from "../shared/types";
 import { AtomicJsonStore } from "./atomic-json-store";
 import { resolveAppDataDir } from "./env";
@@ -43,6 +44,7 @@ function parseSourceConfigFile(
  * 持久化各数据源插件的启用开关与目录覆盖（`<dataDir>/sources.json`），支持并发串行写入与 `mtimeMs` 热刷新。
  */
 export class SourceConfigStore {
+  readonly dataDir: string;
   private readonly store: AtomicJsonStore<SourceConfigFile>;
 
   constructor(dataDirOrFilePath = resolveAppDataDir()) {
@@ -50,6 +52,7 @@ export class SourceConfigStore {
     const filePath = resolved.toLowerCase().endsWith(".json")
       ? resolved
       : path.join(resolved, "sources.json");
+    this.dataDir = path.dirname(filePath);
     this.store = new AtomicJsonStore<SourceConfigFile>({
       filePath,
       createDefault: createDefaultSourceConfigFile,
@@ -71,6 +74,17 @@ export class SourceConfigStore {
   } {
     const { data, reloaded } = this.store.readSync();
     return { entries: data.sources, reloaded };
+  }
+
+  // 与宿主同步发布同一批插件设置，删除时一并清除目录授权。
+  replaceEntry(id: string, entry?: SourcePluginConfigEntry) {
+    this.store.invalidate();
+    const sources = { ...this.store.readSync().data.sources };
+    if (entry) sources[id] = entry;
+    else if (Object.hasOwn(sources, id)) delete sources[id];
+    else return;
+    writeAtomicJson(this.store.path, { version: 1, sources });
+    this.store.invalidate();
   }
 
   async updateEntry(

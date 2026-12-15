@@ -2,10 +2,9 @@
 import { computed, ref, watch } from "vue";
 import type { ConversationDetail, ConversationSummary, MailReference, SourceId } from "../../shared/types";
 import { messageBodyText } from "../../shared/text-utils";
-import { iconForPlugin } from "../icons";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -234,7 +233,7 @@ function submitSelection() {
             @click="selectConversation(item)"
           >
             <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
-              <AppIcon :name="iconForPlugin(item.source)" :size="15" />
+              <PluginIcon :plugin-id="item.source" :size="15" />
               <strong style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                 {{ item.title }}
               </strong>

@@ -6,7 +6,11 @@
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
+  "bin": { "roamer": "dist/cli/roamer.mjs" },
   "scripts": {
+    "roamer": "node --no-warnings dist/cli/roamer.mjs",
+    "predev": "node scripts/tasks.mjs build:plugins",
+    "build:plugins": "node scripts/tasks.mjs build:plugins",
     "dev": "node scripts/dev.mjs",
     "check:client": "node scripts/tasks.mjs check:client",
     "check:server": "node scripts/tasks.mjs check:server",

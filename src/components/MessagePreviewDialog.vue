@@ -2,10 +2,9 @@
 import { computed, ref, watch } from "vue";
 import type { MailReference } from "../../shared/types";
 import { messageBodyText } from "../../shared/text-utils";
-import { iconForPlugin } from "../icons";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -134,7 +133,7 @@ watch(
             >
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
                 <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600">
-                  <AppIcon :name="iconForPlugin(refItem.source)" :size="15" />
+                  <PluginIcon :plugin-id="refItem.source" :size="15" />
                   <span>{{ refItem.title }}</span>
                 </div>
                 <span style="font-size: 12px; color: var(--m3-primary); font-weight: 600">第 {{ turnNum }} 轮</span>

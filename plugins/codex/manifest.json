@@ -1,0 +1,79 @@
+{
+  "id": "codex",
+  "name": "Codex",
+  "title": "Codex",
+  "description": "本地 Codex 会话记录与工具调用回溯。",
+  "icon": "icon.svg",
+  "defaultEnabled": true,
+  "defaultDirHint": "~/.codex",
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "kind": "source",
+  "main": "main.js",
+  "permissions": [
+    "read_sessions",
+    "live_status",
+    "spawn_cli",
+    "edit_client_config"
+  ],
+  "sourceCapabilities": {
+    "supportsDeepLink": true,
+    "deepLinkPlaceholder": "例如：codex://threads/01a1912a-8cfa-7640-b8bd-93eca615f782",
+    "deepLinkPrefixes": [
+      "codex://threads/",
+      "codex://thread/"
+    ],
+    "acceptsUuidDeepLink": true,
+    "externalOpenLabel": "在 Codex 中打开",
+    "supportsArchivedScope": true,
+    "supportsInternalScope": true,
+    "supportsWorkspaceCwd": true,
+    "supportsToolCalls": true,
+    "supportsCollaboration": true,
+    "hookProtocol": "claude_hooks",
+    "hookSetupHint": "写入后请在 Codex 设置中审核命令，仅受信任的项目目录会加载局部配置。",
+    "mcpSnippets": [
+      {
+        "key": "toml",
+        "label": "config.toml 配置",
+        "template": "[mcp_servers.chat-roamer]\nurl = \"${url}\""
+      },
+      {
+        "key": "cli",
+        "label": "CLI 命令",
+        "template": "codex mcp add chat-roamer --url ${url}"
+      }
+    ],
+    "wakeableChannels": [
+      "desktop",
+      "cli"
+    ],
+    "promptTrimMode": "strip_prompt_wrappers",
+    "attachmentDirs": [
+      "attachments",
+      "visualizations"
+    ],
+    "clipboardPrefix": "codex-clipboard-"
+  },
+  "rootEnv": [
+    "CODEX_HOME"
+  ],
+  "cli": {
+    "commandKey": "codex",
+    "appxPrefix": "OpenAI.Codex_",
+    "localBin": "Programs/codex",
+    "errors": [
+      {
+        "contains": "already has an active writer",
+        "message": "当前会话正在 Codex 窗口中打开，无法同时从后台接管。可直接切回 Codex 窗口发任意消息自动带入，或先关闭 Codex 窗口后再点「立即运行」（消息已保留）"
+      }
+    ]
+  },
+  "configFiles": {
+    "global": ".codex/hooks.json",
+    "workspace": ".codex/hooks.json",
+    "mcp": ".codex/config.toml",
+    "featureFile": ".codex/config.toml"
+  },
+  "order": 1
+}

@@ -216,12 +216,12 @@ test("同源人工入口独立于 MCP，默认拒绝外部写入，授权与审�
 });
 
 for (const source of ["codex", "claude", "antigravity"] as const) {
-  test(`${source} 全局 Hook 合并、预览过期、备份和无损卸载`, (t) => {
+  test(`${source} 全局 Hook 合并、预览过期、备份和无损卸载`, async (t) => {
     const home = temporary(t);
     const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: false };
     fs.writeFileSync(launch.entry, "");
     const input = { harness: source, scope: "global" };
-    const preview = configureHooks(input, launch, "install", false, home);
+    const preview = await configureHooks(input, launch, "install", false, home);
     const file = preview.files[0].path;
     assert.equal(fs.existsSync(file), false);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -230,30 +230,30 @@ for (const source of ["codex", "claude", "antigravity"] as const) {
     fs.writeFileSync(file, JSON.stringify(previous));
     const toml = "# original\r\n[features]\r\nother = true\r\ncodex_hooks = false # user setting\r\n[mcp_servers.x]\r\ncommand='tool'\r\n";
     if (source === "codex") fs.writeFileSync(preview.files[1].path, toml);
-    assert.throws(() => configureHooks({ ...input, revision: preview.revision }, launch, "install", true, home), /预览/);
-    const change = (action: "install" | "uninstall") => {
-      const plan = configureHooks(input, launch, action, false, home);
-      return configureHooks({ ...input, revision: plan.revision }, launch, action, true, home);
+    await assert.rejects(() => configureHooks({ ...input, revision: preview.revision }, launch, "install", true, home), /预览/);
+    const change = async (action: "install" | "uninstall") => {
+      const plan = await configureHooks(input, launch, action, false, home);
+      return await configureHooks({ ...input, revision: plan.revision }, launch, action, true, home);
     };
-    const installed = change("install");
+    const installed = await change("install");
     assert.match(installed.files[0].diff, /hook-bridge\.(?:mjs|cmd)/);
     assert.equal(fs.readFileSync(installed.files[0].backup!, "utf8"), JSON.stringify(previous));
     if (source === "codex") assert.match(fs.readFileSync(installed.files[1].path, "utf8"), /codex_hooks = true/);
-    assert.ok(change("install").files.every((f) => !f.diff && !f.backup));
-    const removed = change("uninstall");
+    assert.ok((await change("install")).files.every((f) => !f.diff && !f.backup));
+    const removed = await change("uninstall");
     assert.ok(removed.files[0].backup?.endsWith(".bak"));
     assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), previous);
     if (source === "codex") assert.equal(fs.readFileSync(installed.files[1].path, "utf8"), toml);
-    assert.ok(change("uninstall").files.every((f) => !f.diff));
+    assert.ok((await change("uninstall")).files.every((f) => !f.diff));
   });
 }
 
-test("工作区白名单、目录链接与异常 JSON 拒绝写入", (t) => {
+test("工作区白名单、目录链接与异常 JSON 拒绝写入", async (t) => {
   const home = temporary(t);
   const workspace = temporary(t);
   const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: true };
   const input = { harness: "codex", scope: "workspace", workspace };
-  const plan = configureHooks(input, launch, "install", false, home);
+  const plan = await configureHooks(input, launch, "install", false, home);
   assert.equal(plan.files.length, 1);
   assert.equal(plan.files[0].path, path.join(workspace, ".codex/hooks.json"));
   if (process.platform === "win32") {
@@ -262,31 +262,31 @@ test("工作区白名单、目录链接与异常 JSON 拒绝写入", (t) => {
     assert.match(plan.files[0].snippet, /ELECTRON_RUN_AS_NODE/);
   }
   assert.doesNotMatch(plan.files[0].snippet, /powershell\.exe/i);
-  assert.throws(() => configureHooks({ ...input, workspace: "../" }, launch, "install", false, home));
+  await assert.rejects(() => configureHooks({ ...input, workspace: "../" }, launch, "install", false, home));
   fs.symlinkSync(home, path.join(workspace, ".codex"), "junction");
-  assert.throws(() => configureHooks(input, launch, "install", false, home), /拒绝/);
+  await assert.rejects(() => configureHooks(input, launch, "install", false, home), /拒绝/);
   fs.mkdirSync(path.join(workspace, ".agents"));
   fs.writeFileSync(path.join(workspace, ".agents/hooks.json"), "{not json}");
-  assert.throws(() => configureHooks({ ...input, harness: "antigravity" }, launch, "install", false, home));
+  await assert.rejects(() => configureHooks({ ...input, harness: "antigravity" }, launch, "install", false, home));
 });
 
-test("Codex 首次安装和已有 true、空表、末尾无换行时卸载均保留原值", (t) => {
+test("Codex 首次安装和已有 true、空表、末尾无换行时卸载均保留原值", async (t) => {
   const home = temporary(t);
   const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: false };
   fs.writeFileSync(launch.entry, "");
   const options = { harness: "codex", scope: "global" };
-  const commit = (action: "install" | "uninstall") => {
-    const { revision } = configureHooks(options, launch, action, false, home);
-    return configureHooks({ ...options, revision }, launch, action, true, home);
+  const commit = async (action: "install" | "uninstall") => {
+    const { revision } = await configureHooks(options, launch, action, false, home);
+    return await configureHooks({ ...options, revision }, launch, action, true, home);
   };
-  const file = commit("install").files[1].path;
+  const file = (await commit("install")).files[1].path;
   assert.match(fs.readFileSync(file, "utf8"), /codex_hooks = true/);
-  commit("uninstall");
+  await commit("uninstall");
   assert.equal(fs.readFileSync(file, "utf8"), "");
   for (const initial of ["[features]\nhooks = false # canonical\n", "[features]\nhooks = true\n", "[features]\ncodex_hooks = true\n", "[features]", "[mcp_servers.demo]\ncommand = 'example'", "# note\n"]) {
     fs.writeFileSync(file, initial);
-    commit("install");
-    commit("uninstall");
+    await commit("install");
+    await commit("uninstall");
     assert.equal(fs.readFileSync(file, "utf8"), initial);
   }
 });
@@ -351,8 +351,8 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
       "utf8",
     );
 
-    const preview = configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "install", false, dir);
-    const installed = configureHooks(
+    const preview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "install", false, dir);
+    const installed = await configureHooks(
       { harness: "codex", scope: "workspace", workspace: srvDir, revision: preview.revision },
       launch,
       "install",
@@ -415,8 +415,8 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
       });
     }
 
-    const uninstallPreview = configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "uninstall", false, dir);
-    configureHooks(
+    const uninstallPreview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "uninstall", false, dir);
+    await configureHooks(
       { harness: "codex", scope: "workspace", workspace: srvDir, revision: uninstallPreview.revision },
       launch,
       "uninstall",
@@ -461,7 +461,7 @@ test("结构化 references、来源标签与目标标题持久化和 mailText �
   assert.match(text, /摘要：确认改为混合引用传递/);
 });
 
-test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", (t) => {
+test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", async (t) => {
   const home = temporary(t);
   const launch = {
     dataDir: home,
@@ -490,14 +490,14 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", (
     "utf8",
   );
 
-  const initialStatus = inspectClientConnections(home);
+  const initialStatus = await inspectClientConnections(home);
   assert.equal(initialStatus.codex.connected, false);
   assert.equal(initialStatus.claude.connected, false);
   assert.equal(initialStatus.antigravity.connected, false);
 
   const endpoint1 = "http://127.0.0.1:18180/mcp";
   for (const client of ["codex", "claude", "antigravity"] as const) {
-    const res = connectClientGlobal(client, launch, endpoint1, "install", home);
+    const res = await connectClientGlobal(client, launch, endpoint1, "install", home);
     assert.equal(res.clients[client].hookConnected, true);
     assert.equal(res.clients[client].mcpConnected, true);
     assert.equal(res.clients[client].connected, true);
@@ -513,7 +513,7 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", (
 
   // 端口变更后同步更新已连接客户端的 MCP 地址
   const endpoint2 = "http://127.0.0.1:19191/mcp";
-  const synced = syncConnectedMcpEndpoint(endpoint2, home);
+  const synced = await syncConnectedMcpEndpoint(endpoint2, home);
   assert.deepEqual(synced.sort(), ["antigravity", "claude", "codex"]);
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /19191\/mcp/);
   assert.equal(
@@ -527,7 +527,7 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", (
 
   // 卸载全部客户端后状态回落为未连接，且保留无关键值
   for (const client of ["codex", "claude", "antigravity"] as const) {
-    const res = connectClientGlobal(client, launch, endpoint2, "uninstall", home);
+    const res = await connectClientGlobal(client, launch, endpoint2, "uninstall", home);
     assert.equal(res.clients[client].connected, false);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /chat-roamer/);
@@ -669,7 +669,7 @@ function checkHardLinkPair(a: string, b: string) {
   };
 }
 
-test("全局连接保留 CC-Switch 零字节硬链接，端口同步和卸载均不换 inode", (t) => {
+test("全局连接保留 CC-Switch 零字节硬链接，端口同步和卸载均不换 inode", async (t) => {
   const { home, config, mcp, connect } = connectionHome(t);
   const managed = path.join(home, ".cc-switch", "profiles", "active", "mcp_config.json");
   fs.mkdirSync(path.dirname(managed), { recursive: true });
@@ -678,21 +678,21 @@ test("全局连接保留 CC-Switch 零字节硬链接，端口同步和卸载均
   fs.linkSync(managed, mcp);
   const verify = checkHardLinkPair(managed, mcp);
   const entry = () => JSON.parse(fs.readFileSync(managed, "utf8")).mcpServers["chat-roamer"];
-  const installed = connect("install");
+  const installed = await connect("install");
   assert.equal(installed.clients.antigravity.connected, true);
   assert.equal(installed.backups.length, 1);
   assert.equal(fs.statSync(installed.backups[0]).size, 0);
   verify();
   assert.deepEqual(entry(), { url: firstEndpoint });
-  assert.deepEqual(syncConnectedMcpEndpoint(nextEndpoint, home), ["antigravity"]);
+  assert.deepEqual(await syncConnectedMcpEndpoint(nextEndpoint, home), ["antigravity"]);
   verify();
   assert.deepEqual(entry(), { url: nextEndpoint });
-  assert.equal(connect("uninstall").clients.antigravity.connected, false);
+  assert.equal((await connect("uninstall")).clients.antigravity.connected, false);
   verify();
   assert.equal(entry(), undefined);
 });
 
-test("全局连接保留目录联接，在真实目录备份并合并空白 JSON", (t) => {
+test("全局连接保留目录联接，在真实目录备份并合并空白 JSON", async (t) => {
   const { home, config, hooks, mcp, connect } = connectionHome(t);
   const real = path.join(home, "dotfiles", "gemini");
   fs.mkdirSync(real, { recursive: true });
@@ -700,21 +700,21 @@ test("全局连接保留目录联接，在真实目录备份并合并空白 JSON
   fs.symlinkSync(real, config, "junction");
   fs.writeFileSync(hooks, "\uFEFF \r\n\t");
   fs.writeFileSync(mcp, " \n\t ");
-  const installed = connect("install");
+  const installed = await connect("install");
   assert.equal(installed.clients.antigravity.connected, true);
   assert.equal(installed.backups.length, 2);
   for (const backup of installed.backups) assert.equal(path.dirname(backup), real);
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), "\uFEFF \r\n\t");
   assert.equal(fs.readFileSync(hooks, "utf8")[0], "\uFEFF");
-  syncConnectedMcpEndpoint(nextEndpoint, home);
+  await syncConnectedMcpEndpoint(nextEndpoint, home);
   assert.equal(JSON.parse(fs.readFileSync(mcp, "utf8")).mcpServers["chat-roamer"].url, nextEndpoint);
-  connect("uninstall");
+  await connect("uninstall");
   assert.ok(fs.lstatSync(config).isSymbolicLink());
   assert.equal(fs.realpathSync.native(config), real);
   assert.ok(fs.readdirSync(real).every((name) => !name.endsWith(".tmp")));
 });
 
-test("全局连接拒绝越界和悬空的目录联接，不读取或改写外部配置", (t) => {
+test("全局连接拒绝越界和悬空的目录联接，不读取或改写外部配置", async (t) => {
   const { home, config, connect } = connectionHome(t);
   const outside = temporary(t);
   const externalFile = path.join(outside, "mcp_config.json");
@@ -722,17 +722,17 @@ test("全局连接拒绝越界和悬空的目录联接，不读取或改写外�
   fs.writeFileSync(externalFile, original);
   fs.mkdirSync(path.dirname(config));
   fs.symlinkSync(outside, config, "junction");
-  assert.throws(() => connect("install"), /\.gemini\/config\/hooks\.json.*主目录外/);
-  assert.equal(inspectClientConnections(home).antigravity.mcpConnected, false);
-  assert.deepEqual(syncConnectedMcpEndpoint(nextEndpoint, home), []);
+  await assert.rejects(() => connect("install"), /\.gemini\/config\/hooks\.json.*主目录外/);
+  assert.equal((await inspectClientConnections(home)).antigravity.mcpConnected, false);
+  assert.deepEqual(await syncConnectedMcpEndpoint(nextEndpoint, home), []);
   assert.deepEqual(fs.readdirSync(outside), ["mcp_config.json"]);
   assert.equal(fs.readFileSync(externalFile, "utf8"), original);
   fs.unlinkSync(config);
   fs.symlinkSync(path.join(home, "missing"), config, "junction");
-  assert.throws(() => connect("install"), /\.gemini\/config\/hooks\.json.*悬空/);
+  await assert.rejects(() => connect("install"), /\.gemini\/config\/hooks\.json.*悬空/);
 });
 
-test("全局文件符号链接指向普通文件或硬链接时保链，拒绝悬空和越界目标", (t) => {
+test("全局文件符号链接指向普通文件或硬链接时保链，拒绝悬空和越界目标", async (t) => {
   const { home, config, hooks, mcp, connect } = connectionHome(t);
   const outside = temporary(t);
   fs.mkdirSync(config, { recursive: true });
@@ -753,50 +753,50 @@ test("全局文件符号链接指向普通文件或硬链接时保链，拒绝�
   const alias = path.join(real, "second-name");
   fs.linkSync(realMcp, alias);
   const verify = checkHardLinkPair(alias, realMcp);
-  const installed = connect("install");
+  const installed = await connect("install");
   assert.ok(installed.clients.antigravity.connected);
   assert.ok(installed.backups.every((file) => path.dirname(file) === real));
   assert.match(fs.readFileSync(realHook, "utf8"), /hook-bridge\.(?:mjs|cmd)/);
   verify();
-  syncConnectedMcpEndpoint(nextEndpoint, home);
+  await syncConnectedMcpEndpoint(nextEndpoint, home);
   assert.equal(JSON.parse(fs.readFileSync(alias, "utf8")).mcpServers["chat-roamer"].url, nextEndpoint);
   verify();
-  connect("uninstall");
+  await connect("uninstall");
   verify();
   assert.equal(fs.readlinkSync(hooks), realHook);
   assert.equal(fs.readlinkSync(mcp), realMcp);
   assert.deepEqual(JSON.parse(fs.readFileSync(realHook, "utf8")), {});
   fs.unlinkSync(mcp);
   fs.symlinkSync(path.join(real, "missing"), mcp, "file");
-  assert.throws(() => connect("install"), /mcp_config\.json.*悬空/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*悬空/);
   fs.unlinkSync(mcp);
   const external = path.join(outside, "external.json");
   fs.writeFileSync(external, "{}");
   fs.symlinkSync(external, mcp, "file");
-  assert.throws(() => connect("install"), /mcp_config\.json.*主目录外/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*主目录外/);
   assert.equal(fs.readFileSync(external, "utf8"), "{}");
 });
 
-test("全局连接在 MCP 预检失败时不创建或更改 Hook、备份及临时文件", (t) => {
+test("全局连接在 MCP 预检失败时不创建或更改 Hook、备份及临时文件", async (t) => {
   const { config, mcp, hooks, connect } = connectionHome(t);
   fs.mkdirSync(config, { recursive: true });
   fs.writeFileSync(mcp, "{incomplete");
-  assert.throws(() => connect("install"), /mcp_config\.json.*JSON/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*JSON/);
   assert.deepEqual(fs.readdirSync(config), ["mcp_config.json"]);
   const original = '{"keep": true}';
   fs.writeFileSync(hooks, original);
   fs.writeFileSync(mcp, Buffer.from([0xff, 0xfe]));
-  assert.throws(() => connect("install"), /mcp_config\.json.*UTF-8/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*UTF-8/);
   fs.truncateSync(mcp, 4 * 1024 * 1024 + 1);
-  assert.throws(() => connect("install"), /mcp_config\.json.*4 MB/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*4 MB/);
   fs.unlinkSync(mcp);
   fs.mkdirSync(mcp);
-  assert.throws(() => connect("install"), /mcp_config\.json.*普通文件/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*普通文件/);
   assert.equal(fs.readFileSync(hooks, "utf8"), original);
   assert.deepEqual(fs.readdirSync(config).sort(), ["hooks.json", "mcp_config.json"]);
 });
 
-test("全局连接第二个文件提交失败时原地回滚第一个硬链接", (t) => {
+test("全局连接第二个文件提交失败时原地回滚第一个硬链接", async (t) => {
   const { home, config, hooks, mcp, connect } = connectionHome(t);
   fs.mkdirSync(config, { recursive: true });
   const original = '{"keep": "保留原来的 Hook"}';
@@ -815,7 +815,7 @@ test("全局连接第二个文件提交失败时原地回滚第一个硬链接",
     }
     rename(from, to);
   });
-  assert.throws(() => connect("install"), /模拟替换失败/);
+  await assert.rejects(() => connect("install"), /模拟替换失败/);
   assert.ok(attempted);
   verify();
   assert.equal(fs.readFileSync(hooks, "utf8"), original);
@@ -823,7 +823,7 @@ test("全局连接第二个文件提交失败时原地回滚第一个硬链接",
   assert.ok(fs.readdirSync(config).every((name) => !name.endsWith(".tmp")));
 });
 
-test("全局连接原地写入失败时恢复当前文件并撤销刚创建的 Hook", (t) => {
+test("全局连接原地写入失败时恢复当前文件并撤销刚创建的 Hook", async (t) => {
   const { home, config, hooks, mcp, connect } = connectionHome(t);
   fs.mkdirSync(config, { recursive: true });
   fs.writeFileSync(mcp, "");
@@ -836,14 +836,14 @@ test("全局连接原地写入失败时恢复当前文件并撤销刚创建的 H
     if (++calls === 1) throw new Error("模拟刷盘失败");
     sync(fd);
   });
-  assert.throws(() => connect("install"), /模拟刷盘失败/);
+  await assert.rejects(() => connect("install"), /模拟刷盘失败/);
   assert.equal(calls, 2);
   assert.equal(fs.existsSync(hooks), false);
   assert.equal(fs.statSync(mcp).size, 0);
   verify();
 });
 
-test("工作区拒绝硬链接，全局预览后替换同内容目标必须重新确认", (t) => {
+test("工作区拒绝硬链接，全局预览后替换同内容目标必须重新确认", async (t) => {
   const { home, launch, config, hooks } = connectionHome(t);
   const workspace = temporary(t);
   fs.mkdirSync(config, { recursive: true });
@@ -851,18 +851,18 @@ test("工作区拒绝硬链接，全局预览后替换同内容目标必须重�
   fs.mkdirSync(path.join(workspace, ".agents"));
   fs.linkSync(hooks, path.join(workspace, ".agents", "hooks.json"));
   const input = { harness: "antigravity", scope: "workspace", workspace };
-  assert.throws(() => configureHooks(input, launch, "install", false, home), /拒绝工作区硬链接/);
+  await assert.rejects(() => configureHooks(input, launch, "install", false, home), /拒绝工作区硬链接/);
   const global = { harness: "antigravity", scope: "global" };
-  const { revision } = configureHooks(global, launch, "install", false, home);
+  const { revision } = await configureHooks(global, launch, "install", false, home);
   fs.unlinkSync(hooks);
   fs.writeFileSync(hooks, "{}");
   fs.linkSync(hooks, path.join(home, "replacement"));
-  assert.throws(() => configureHooks({ ...global, revision }, launch, "install", true, home), /重新预览/);
+  await assert.rejects(() => configureHooks({ ...global, revision }, launch, "install", true, home), /重新预览/);
   assert.equal(fs.readFileSync(hooks, "utf8"), "{}");
 });
 
 
-test("Codex 全局连接对共用的硬链接 TOML 只备份一次，卸载保留原有开关", (t) => {
+test("Codex 全局连接对共用的硬链接 TOML 只备份一次，卸载保留原有开关", async (t) => {
   const { home, launch } = connectionHome(t);
   const toml = path.join(home, ".codex", "config.toml");
   const alias = path.join(home, "managed.toml");
@@ -871,20 +871,20 @@ test("Codex 全局连接对共用的硬链接 TOML 只备份一次，卸载保�
   fs.writeFileSync(alias, original);
   fs.linkSync(alias, toml);
   const verify = checkHardLinkPair(toml, alias);
-  const installed = connectClientGlobal("codex", launch, firstEndpoint, "install", home);
+  const installed = await connectClientGlobal("codex", launch, firstEndpoint, "install", home);
   assert.equal(installed.backups.length, 1);
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), original);
   assert.ok(installed.clients.codex.connected);
   verify();
-  syncConnectedMcpEndpoint(nextEndpoint, home);
+  await syncConnectedMcpEndpoint(nextEndpoint, home);
   assert.match(fs.readFileSync(alias, "utf8"), /19191\/mcp/);
   verify();
-  connectClientGlobal("codex", launch, nextEndpoint, "uninstall", home);
+  await connectClientGlobal("codex", launch, nextEndpoint, "uninstall", home);
   assert.equal(fs.readFileSync(alias, "utf8"), original);
   verify();
 });
 
-test("提交前检测到硬链接内容变化，保留外部修改并回滚普通 Hook 文件", (t) => {
+test("提交前检测到硬链接内容变化，保留外部修改并回滚普通 Hook 文件", async (t) => {
   const { home, config, hooks, mcp, connect } = connectionHome(t);
   fs.mkdirSync(config, { recursive: true });
   const original = '{"keep":true}';
@@ -903,13 +903,13 @@ test("提交前检测到硬链接内容变化，保留外部修改并回滚普�
       fs.writeFileSync(alias, external);
     }
   });
-  assert.throws(() => connect("install"), /mcp_config\.json.*已变化/);
+  await assert.rejects(() => connect("install"), /mcp_config\.json.*已变化/);
   assert.equal(fs.readFileSync(hooks, "utf8"), original);
   assert.equal(fs.readFileSync(mcp, "utf8"), external);
   verify();
 });
 
-test("Windows Electron 下 lstatSync.dev 为 0n 与 fstatSync.dev 不一致时仍正常连接并保链", (t) => {
+test("Windows Electron 下 lstatSync.dev 为 0n 与 fstatSync.dev 不一致时仍正常连接并保链", async (t) => {
   if (process.platform !== "win32") {
     t.skip("仅在 Windows 平台验证 dev: 0n 兼容逻辑");
     return;
@@ -932,11 +932,11 @@ test("Windows Electron 下 lstatSync.dev 为 0n 与 fstatSync.dev 不一致时�
     });
   }) as typeof fs.lstatSync);
 
-  const installed = connect("install");
+  const installed = await connect("install");
   assert.equal(installed.clients.antigravity.connected, true);
   verify();
   assert.ok(JSON.parse(fs.readFileSync(managed, "utf8")).mcpServers["chat-roamer"]);
-  const uninstalled = connect("uninstall");
+  const uninstalled = await connect("uninstall");
   assert.equal(uninstalled.clients.antigravity.connected, false);
   verify();
   assert.equal(JSON.parse(fs.readFileSync(managed, "utf8")).mcpServers["chat-roamer"], undefined);

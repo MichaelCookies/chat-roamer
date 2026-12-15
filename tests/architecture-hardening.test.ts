@@ -12,7 +12,7 @@ import type { SourcePluginSummary } from "../shared/types";
 import { createArchiveHttpServer, startArchiveServerAsync } from "../server/index";
 import { McpConfigStore } from "../server/mcp-config";
 import { LocalMetaStore } from "../server/meta-store";
-import { CodexArchiveInstance } from "../server/providers/codex";
+import { CodexArchiveInstance } from "./reader-fixtures";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import type { ArchiveSourcePlugin } from "../server/providers/types";
 import { discoverRunningMcpUrl } from "../server/runtime-discovery";

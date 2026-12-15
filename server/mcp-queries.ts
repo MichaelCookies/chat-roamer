@@ -1,9 +1,10 @@
+import { builtinHost } from "../core/plugin-host";
 import { summaryActivity } from "./providers/activity";
 import { afterCursor, messageCursor } from "./live";
 import {
   messageBodyText,
   stripVerbatimPrefix,
-  truncateText as truncateCodexText,
+  truncateText,
 } from "../shared/text-utils";
 import type {
   ConversationDetail,
@@ -30,7 +31,7 @@ export interface McpExecutionScope {
 }
 
 const targetProperties = {
-  targetSource: { type: "string", enum: ["antigravity", "codex", "claude"] },
+  targetSource: { type: "string", enum: builtinHost.collaborators().map(p => p.id) },
   targetConversationId: { type: "string", description: "Raw ID or matching client deep link." },
   targetCwd: { type: "string", description: "Absolute workspace path." },
 };
@@ -84,7 +85,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "archive_read_conversation",
     description:
-      "Read conversation context by `idOrUri` across authorized sources (supports raw IDs or deep-link URIs such as `codex://threads/<id>`). For local coding assistants, also returns live `activityState` and `collaborationStatus`.",
+      "Read conversation context by `idOrUri` across authorized sources (supports raw IDs or deep-link URIs). For local coding assistants, also returns live `activityState` and `collaborationStatus`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -253,9 +254,10 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
 export function buildEffectiveMcpTools(
   enabledTools: McpToolName[],
   effectiveSourceIds: SourceId[],
+  collaborators = targetProperties.targetSource.enum,
 ): McpToolDefinition[] {
   const toolSet = new Set(enabledTools);
-  const targets = targetProperties.targetSource.enum.filter((id) => effectiveSourceIds.includes(id));
+  const targets = collaborators.filter((id) => effectiveSourceIds.includes(id));
   return UNIFIED_MCP_TOOLS.filter((tool) => toolSet.has(tool.name) &&
     (targets.length > 0 || (tool.name !== "archive_enqueue_context" && tool.name !== "archive_pull_context" && tool.name !== "archive_wait_for_context"))).map(
     (tool) => {
@@ -459,9 +461,7 @@ export async function readConversationForMcp(
     const useLive =
       args.live === true ||
       (args.live !== false &&
-        (inst.sourceId === "codex" ||
-          inst.sourceId === "claude" ||
-          inst.sourceId === "antigravity"));
+        scope.registry.pluginHost.hasPermission(inst.sourceId, "live_status"));
     detail = await inst.getConversation(args.idOrUri, { live: useLive });
     if (detail) break;
   }
@@ -514,15 +514,16 @@ export async function readConversationForMcp(
   const selected = detail.messages.slice(start).filter((m) => selectedTurns.has(m.turnNumber) &&
     (args.sinceMessageId || args.sinceTurn === undefined || m.turnNumber > args.sinceTurn));
   const last = selected.at(-1);
+  const trimPrompt = scope.registry.capabilities(detail.source).promptTrimMode === "strip_prompt_wrappers";
   const messages = selected.map((m) => ({
       id: m.id,
       turnNumber: m.turnNumber,
       role: m.role,
       createTime: m.createTime,
       model: m.model,
-      text: truncateCodexText(detail.source === "codex" ? messageBodyText(m) : m.text, maxChars),
+      text: truncateText(trimPrompt ? messageBodyText(m) : m.text, maxChars),
       ...(includeThoughts && m.thought
-        ? { thought: truncateCodexText(m.thought.text, maxChars) }
+        ? { thought: truncateText(m.thought.text, maxChars) }
         : {}),
       ...(m.toolCalls && m.toolCalls.length > 0
         ? includeToolCalls
@@ -533,9 +534,9 @@ export async function readConversationForMcp(
                 status: tc.status,
                 exitCode: tc.exitCode,
                 files: tc.files?.map((f) => `${f.kind}:${f.path}`),
-                input: tc.input ? truncateCodexText(tc.input, 800) : undefined,
+                input: tc.input ? truncateText(tc.input, 800) : undefined,
                 output: tc.output
-                  ? truncateCodexText(tc.output, 1200)
+                  ? truncateText(tc.output, 1200)
                   : undefined,
               })),
             }
@@ -730,9 +731,9 @@ export async function getProjectProgressForMcp(
       recentPairs.push({
         turnNumber: u.turnNumber,
         createTime: u.createTime,
-        userGoal: truncateCodexText(detail.source === "codex" ? messageBodyText(u) : u.text, 600),
+        userGoal: truncateText(scope.registry.capabilities(detail.source).promptTrimMode === "strip_prompt_wrappers" ? messageBodyText(u) : u.text, 600),
         assistantConclusion: ai
-          ? truncateCodexText(ai.text, 1200)
+          ? truncateText(ai.text, 1200)
           : "(未产生文本结论)",
         toolsUsed: ai?.toolCalls?.length ?? 0,
       });

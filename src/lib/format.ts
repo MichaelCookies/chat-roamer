@@ -48,12 +48,6 @@ export function buildPullPromptText(target: MailTarget): string {
   return `请调用 chat-roamer MCP 的 archive_pull_context（targetSource="${target.targetSource}", targetCwd="${target.targetCwd ?? ""}"）查收当前工作区的待处理消息并按要求处理。`;
 }
 
-function harnessDisplayName(source: Harness): string {
-  if (source === "codex") return "Codex";
-  if (source === "claude") return "Claude Code";
-  return "Antigravity";
-}
-
 export function buildStandbyLaunchPromptText(target: MailTarget): string {
   const idPart = target.targetConversationId
     ? `, targetConversationId="${target.targetConversationId}"`
@@ -65,21 +59,24 @@ export function buildStandbyLaunchPromptText(target: MailTarget): string {
 
 export function buildStandbyProtocolMailContent(opts: {
   selfSource: Harness;
+  selfSourceLabel?: string;
   selfId: string;
   selfTitle: string;
   maxHops: number;
   idleMinutes: number;
   chainId: string;
-  partner?: { source: Harness; id: string; title: string };
+  partner?: { source: Harness; sourceLabel?: string; id: string; title: string };
 }): string {
   const pollMaxCount = Math.max(1, Math.ceil((opts.idleMinutes * 60) / 50));
+  const selfLabel = opts.selfSourceLabel || opts.selfSource;
   const lines = [
     "【会话漫游机 / 自动协作待命协议】已通过会话漫游机注入本配置，无需重复调用 archive_pull_context，请立即从第 1 步开始执行。",
-    `当前待命会话：${harnessDisplayName(opts.selfSource)}《${opts.selfTitle}》（targetSource="${opts.selfSource}", targetConversationId="${opts.selfId}"）`,
+    `当前待命会话：${selfLabel}《${opts.selfTitle}》（targetSource="${opts.selfSource}", targetConversationId="${opts.selfId}"）`,
   ];
   if (opts.partner) {
+    const partnerLabel = opts.partner.sourceLabel || opts.partner.source;
     lines.push(
-      `已绑定结对伙伴（主控方）：${harnessDisplayName(opts.partner.source)}《${opts.partner.title}》（targetSource="${opts.partner.source}", targetConversationId="${opts.partner.id}"）`,
+      `已绑定结对伙伴（主控方）：${partnerLabel}《${opts.partner.title}》（targetSource="${opts.partner.source}", targetConversationId="${opts.partner.id}"）`,
     );
   }
   lines.push(
@@ -103,9 +100,11 @@ export function buildStandbyProtocolMailContent(opts: {
 
 export function buildMasterPairingMailContent(opts: {
   masterSource: Harness;
+  masterSourceLabel?: string;
   masterId: string;
   masterTitle: string;
   standbySource: Harness;
+  standbySourceLabel?: string;
   standbyId: string;
   standbyTitle: string;
   chainId: string;
@@ -114,13 +113,15 @@ export function buildMasterPairingMailContent(opts: {
   autoWakeTarget?: boolean;
 }): string {
   const pollMaxCount = Math.max(1, Math.ceil((opts.idleMinutes * 60) / 50));
+  const masterLabel = opts.masterSourceLabel || opts.masterSource;
+  const standbyLabel = opts.standbySourceLabel || opts.standbySource;
   const dispatchStep = opts.autoWakeTarget
     ? `1. 派活：需要伙伴执行或协查时，调用 archive_enqueue_context（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}", deliveryMode="run_now", chainId="${opts.chainId}", maxHops=${opts.maxHops}）。若伙伴空闲将由主程序在后台自动拉起，若已待命会直接认领，若正在生成则在本轮结束后自动接力。`
     : `1. 派活：需要伙伴执行或协查时，调用 archive_enqueue_context（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}", deliveryMode="wake_on_stop", chainId="${opts.chainId}", maxHops=${opts.maxHops}）。返回字段 standbyWaiting、autoWoke 与 targetActivityStatus 会反映伙伴是否已待命或已拉起；必要时也可调用 archive_read_conversation 查看 collaborationStatus。`;
   return [
     "【会话漫游机 / 双端结对协作配置】当前会话担任主控派活方，请结合用户接下来的真实任务使用下列伙伴信息：",
-    `当前主控会话：${harnessDisplayName(opts.masterSource)}《${opts.masterTitle}》（targetSource="${opts.masterSource}", targetConversationId="${opts.masterId}"）`,
-    `待命伙伴会话：${harnessDisplayName(opts.standbySource)}《${opts.standbyTitle}》（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}"）`,
+    `当前主控会话：${masterLabel}《${opts.masterTitle}》（targetSource="${opts.masterSource}", targetConversationId="${opts.masterId}"）`,
+    `待命伙伴会话：${standbyLabel}《${opts.standbyTitle}》（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}"）`,
     `共用参数：chainId="${opts.chainId}"，maxHops=${opts.maxHops}。`,
     "",
     "协作约定：",

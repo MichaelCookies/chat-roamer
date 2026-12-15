@@ -7,13 +7,13 @@ import type {
   SendModePreference,
   SourceId,
 } from "../../shared/types";
-import { iconForPlugin } from "../icons";
 import { fetchActiveTasks } from "../lib/api";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
 import HookManager from "./HookManager.vue";
+import PluginIcon from "./PluginIcon.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 const props = defineProps<{
@@ -144,27 +144,12 @@ const stdioConfigJson = computed(() => {
   );
 });
 
-function buildClientConfigText(
-  format: "codex-toml" | "codex-cli" | "claude-json" | "claude-cli" | "antigravity-json",
-): string {
-  const url = endpointUrl.value;
-  if (format === "codex-toml") {
-    return `[mcp_servers.chat-roamer]\nurl = "${url}"`;
-  }
-  if (format === "codex-cli") {
-    return `codex mcp add chat-roamer --url ${url}`;
-  }
-  if (format === "claude-json") {
-    return JSON.stringify(
-      { mcpServers: { "chat-roamer": { type: "http", url } } },
-      null,
-      2,
-    );
-  }
-  if (format === "claude-cli") {
-    return `claude mcp add --transport http chat-roamer ${url}`;
-  }
-  return JSON.stringify({ mcpServers: { "chat-roamer": { url } } }, null, 2);
+const snippetPlugins = computed(() =>
+  sources.state.plugins.filter((p) => (p.capabilities.mcpSnippets?.length ?? 0) > 0),
+);
+
+function renderSnippet(template: string): string {
+  return template.replaceAll("${url}", endpointUrl.value);
 }
 
 function copyValue(key: string, text: string, label?: string) {
@@ -323,11 +308,9 @@ async function confirmRestartAction() {
   if (fn) await fn();
 }
 
-const assistantList: Array<{ id: Harness; name: string }> = [
-  { id: "codex", name: "Codex" },
-  { id: "antigravity", name: "Antigravity" },
-  { id: "claude", name: "Claude Code" },
-];
+const assistantList = computed<Array<{ id: Harness; name: string }>>(() =>
+  sources.connectablePlugins.value.map((p) => ({ id: p.id, name: p.name })),
+);
 
 const sendModeOptions: Array<{ id: SendModePreference; label: string }> = [
   { id: "auto", label: "本轮结束后自动发送" },
@@ -429,56 +412,21 @@ function formatShortTime(iso: string): string {
                 style="right: 0; top: calc(100% + 6px); min-width: 248px"
                 role="menu"
               >
-                <div class="md3e-menu-group">Codex</div>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitem"
-                  @click="copyValue('codex-toml', buildClientConfigText('codex-toml'), 'Codex TOML 配置')"
-                >
-                  <AppIcon name="openai" :size="15" />
-                  <span>config.toml 配置</span>
-                </button>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitem"
-                  @click="copyValue('codex-cli', buildClientConfigText('codex-cli'), 'Codex CLI 命令')"
-                >
-                  <AppIcon name="openai" :size="15" />
-                  <span>CLI 命令</span>
-                </button>
-                <div class="md3e-menu-divider" />
-                <div class="md3e-menu-group">Claude Code</div>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitem"
-                  @click="copyValue('claude-json', buildClientConfigText('claude-json'), 'Claude Code JSON 配置')"
-                >
-                  <AppIcon name="claude" :size="15" />
-                  <span>JSON 配置</span>
-                </button>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitem"
-                  @click="copyValue('claude-cli', buildClientConfigText('claude-cli'), 'Claude Code CLI 命令')"
-                >
-                  <AppIcon name="claude" :size="15" />
-                  <span>CLI 命令</span>
-                </button>
-                <div class="md3e-menu-divider" />
-                <div class="md3e-menu-group">Antigravity</div>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitem"
-                  @click="copyValue('agy-json', buildClientConfigText('antigravity-json'), 'Antigravity 配置')"
-                >
-                  <AppIcon name="antigravity" :size="15" />
-                  <span>mcp_config.json 配置</span>
-                </button>
+                <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
+                  <div v-if="pIdx > 0" class="md3e-menu-divider" />
+                  <div class="md3e-menu-group">{{ plugin.name }}</div>
+                  <button
+                    v-for="snip in plugin.capabilities.mcpSnippets"
+                    :key="`${plugin.id}:${snip.key}`"
+                    type="button"
+                    class="md3e-menu-item"
+                    role="menuitem"
+                    @click="copyValue(`${plugin.id}:${snip.key}`, renderSnippet(snip.template), `${plugin.name} ${snip.label}`)"
+                  >
+                    <PluginIcon :plugin-id="plugin.id" :size="15" />
+                    <span>{{ snip.label }}</span>
+                  </button>
+                </template>
               </div>
             </Transition>
           </div>
@@ -503,14 +451,14 @@ function formatShortTime(iso: string): string {
             style="padding: 12px 14px; border-radius: var(--m3-shape-md); display: flex; align-items: center; gap: 10px"
             @click="toggleExposedSource(src.id)"
           >
-            <AppIcon :name="iconForPlugin(src.icon)" :size="17" />
+            <PluginIcon :plugin-id="src.id" :size="17" />
             <div style="min-width: 0; flex: 1">
               <strong style="font-size: 13.5px; display: block">{{ src.name }}</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
                 {{
                   !src.enabled
                     ? "插件已停用"
-                    : src.id === "aistudio"
+                    : !src.capabilities.supportsCollaboration
                       ? "本地静态文件 仅查阅"
                       : "本地对话记录"
                 }}
@@ -583,7 +531,7 @@ function formatShortTime(iso: string): string {
         <div class="assistant-connect-list">
           <div v-for="item in assistantList" :key="item.id" class="assistant-connect-row">
             <div class="assistant-connect-name">
-              <AppIcon :name="iconForPlugin(item.id)" :size="16" />
+              <PluginIcon :plugin-id="item.id" :size="16" />
               <span>{{ item.name }}</span>
             </div>
             <div class="assistant-connect-actions">

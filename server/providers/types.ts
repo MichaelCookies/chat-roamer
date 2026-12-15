@@ -1,8 +1,9 @@
 import type {
   ArchiveListResponse,
-  CodexThreadKind,
+  ThreadKind,
   ConversationDetail,
   ConversationMeta,
+  ConversationSummary,
   SearchHit,
   SourceCapabilities,
   SourceId,
@@ -20,7 +21,7 @@ export interface DeepLinkResolution {
   exists: boolean;
   archived?: boolean;
   title?: string;
-  threadKind?: CodexThreadKind;
+  threadKind?: ThreadKind;
 }
 
 export interface ArchiveSourceInstance {
@@ -41,7 +42,8 @@ export interface ArchiveSourceInstance {
     options?: SourceSearchOptions,
   ): Promise<SearchHit[]>;
   resolveDeepLink?(rawInput: string): Promise<DeepLinkResolution>;
-  resolveAttachmentPath?(rawPath: string): string | null;
+  resolveAttachmentPath?(rawPath: string): Promise<string | null>;
+  probeActivity?(item: ConversationSummary): Promise<Pick<ConversationSummary, "activityState" | "lastActivityAt"> | null>;
 }
 
 export interface ArchiveSourcePlugin {
@@ -54,7 +56,9 @@ export interface ArchiveSourcePlugin {
   defaultDirHint: string;
   capabilities: SourceCapabilities;
   resolveDefaultDir(env: NodeJS.ProcessEnv): string;
+  sandboxed?: boolean;
   createInstance(ctx: {
+    pluginHost: import("../../core/plugin-host").PluginHost;
     rootDir: string;
     metaStore: LocalMetaStore;
   }): ArchiveSourceInstance;
