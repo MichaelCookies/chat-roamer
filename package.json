@@ -7,6 +7,8 @@
   "type": "module",
   "main": "desktop/main.mjs",
   "scripts": {
+    "predev": "node scripts/tasks.mjs build:plugins",
+    "build:plugins": "node scripts/tasks.mjs build:plugins",
     "dev": "node scripts/dev.mjs",
     "check:client": "node scripts/tasks.mjs check:client",
     "check:server": "node scripts/tasks.mjs check:server",

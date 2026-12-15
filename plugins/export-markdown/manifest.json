@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "export-markdown",
+  "name": "Markdown 导出",
+  "title": "导出为标准 Markdown 文档",
+  "version": "1.0.0",
+  "description": "将标准对话详情转换为保留标题结构、思考过程与联网引用的 Markdown 文本。",
+  "author": "Michael Cookies",
+  "kind": "exporter",
+  "main": "main.js",
+  "icon": "icon.svg",
+  "permissions": [],
+  "defaultEnabled": true,
+  "exporterSpec": {
+    "formatId": "markdown",
+    "label": "导出 Markdown (.md)",
+    "fileExtension": ".md",
+    "mimeType": "text/markdown; charset=utf-8",
+    "options": [
+      { "key": "includeThoughts", "label": "包含思考过程", "type": "boolean", "defaultValue": true },
+      { "key": "includeGrounding", "label": "包含联网溯源", "type": "boolean", "defaultValue": true },
+      { "key": "includeMetadata", "label": "包含模型与时间元信息", "type": "boolean", "defaultValue": true }
+    ]
+  }
+}

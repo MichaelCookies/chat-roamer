@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "aistudio",
+  "name": "AI Studio",
+  "title": "AI Studio",
+  "version": "1.0.0",
+  "description": "本地 Google AI Studio 导出对话归档与长文阅读。",
+  "author": "Michael Cookies",
+  "kind": "source",
+  "main": "main.js",
+  "icon": "icon.svg",
+  "permissions": ["read_sessions"],
+  "defaultEnabled": true,
+  "defaultDirHint": "./data/aistudio",
+  "sourceCapabilities": {
+    "supportsClientFileImport": true,
+    "supportsArchivedScope": false,
+    "supportsToolCalls": false,
+    "supportsGrounding": true,
+    "wakeableChannels": []
+  }
+}

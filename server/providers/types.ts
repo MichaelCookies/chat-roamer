@@ -54,7 +54,9 @@ export interface ArchiveSourcePlugin {
   defaultDirHint: string;
   capabilities: SourceCapabilities;
   resolveDefaultDir(env: NodeJS.ProcessEnv): string;
+  sandboxed?: boolean;
   createInstance(ctx: {
+    pluginHost: import("../../core/plugin-host").PluginHost;
     rootDir: string;
     metaStore: LocalMetaStore;
   }): ArchiveSourceInstance;

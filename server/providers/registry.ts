@@ -1,3 +1,4 @@
+import { PluginHost } from "../../core/plugin-host";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -18,6 +19,7 @@ interface CachedInstanceEntry {
  * 数据源插件注册表：负责合并持久化的按需开关、懒加载已启用实例并在停用时立即回收。
  */
 export class SourcePluginRegistry {
+  readonly pluginHost: PluginHost;
   private readonly plugins = new Map<SourceId, ArchiveSourcePlugin>();
   private readonly instances = new Map<SourceId, CachedInstanceEntry>();
   private readonly configStore: SourceConfigStore;
@@ -27,13 +29,16 @@ export class SourcePluginRegistry {
   constructor(
     initialPlugins: ArchiveSourcePlugin[],
     options: {
+      dataDir?: string;
+      pluginHost?: PluginHost;
       configStore?: SourceConfigStore;
       metaStore?: LocalMetaStore;
       env?: NodeJS.ProcessEnv;
     } = {},
   ) {
-    this.configStore = options.configStore ?? new SourceConfigStore();
-    this.metaStore = options.metaStore ?? new LocalMetaStore();
+    this.configStore = options.configStore ?? new SourceConfigStore(options.dataDir);
+    this.pluginHost = options.pluginHost ?? new PluginHost({ dataDir: this.configStore.dataDir });
+    this.metaStore = options.metaStore ?? new LocalMetaStore(this.configStore.dataDir);
     this.env = options.env ?? process.env;
     for (const plugin of initialPlugins) {
       this.registerPlugin(plugin);
@@ -41,6 +46,16 @@ export class SourcePluginRegistry {
   }
 
   registerPlugin(plugin: ArchiveSourcePlugin): void {
+    if (plugin.sandboxed) {
+      const manifest = this.pluginHost.listPlugins().find(p => p.id === plugin.id && p.origin === "builtin" && p.kind === "source");
+      if (!manifest) return;
+      const { name, title, description, defaultEnabled, defaultDirHint, sourceCapabilities } = manifest;
+      plugin = { ...plugin, name, title, description, defaultEnabled: defaultEnabled ?? true,
+        defaultDirHint: defaultDirHint ?? "", capabilities: sourceCapabilities ?? {} };
+      const { entry } = this.configStore.getEntry(plugin.id);
+      this.syncSandbox(plugin.id, entry?.enabled ?? plugin.defaultEnabled,
+        entry?.rootDir?.trim() || plugin.resolveDefaultDir(this.env));
+    }
     this.plugins.set(plugin.id, plugin);
     this.instances.delete(plugin.id);
   }
@@ -61,6 +76,7 @@ export class SourcePluginRegistry {
         const rootDir = path.resolve(
           cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env),
         );
+        if (plugin.sandboxed) this.syncSandbox(id, enabled, rootDir);
         const cached = this.instances.get(id);
         if (!enabled || (cached && cached.rootDir !== rootDir)) {
           this.instances.delete(id);
@@ -68,6 +84,16 @@ export class SourcePluginRegistry {
       }
     }
     return entries;
+  }
+
+  private syncSandbox(id: SourceId, enabled: boolean, rootDir: string) {
+    this.pluginHost.setEnabled(id, enabled);
+    this.pluginHost.setRootDir(id, rootDir);
+  }
+
+  listPackages() {
+    this.syncAllConfigs();
+    return { plugins: this.pluginHost.listPlugins(), errors: this.pluginHost.listErrors() };
   }
 
   private resolveEffectiveConfig(plugin: ArchiveSourcePlugin): {
@@ -78,10 +104,8 @@ export class SourcePluginRegistry {
     const cfg = entries[plugin.id];
     const enabled = cfg?.enabled ?? plugin.defaultEnabled;
     const rawDir = cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env);
-    return {
-      enabled,
-      rootDir: path.resolve(rawDir),
-    };
+    const rootDir = path.resolve(rawDir);
+    return { enabled: enabled && (!plugin.sandboxed || this.pluginHost.isEnabled(plugin.id)), rootDir };
   }
 
   listPlugins(): SourcePluginSummary[] {
@@ -129,6 +153,7 @@ export class SourcePluginRegistry {
     }
 
     const instance = plugin.createInstance({
+      pluginHost: this.pluginHost,
       rootDir,
       metaStore: this.metaStore,
     });
@@ -182,6 +207,7 @@ export class SourcePluginRegistry {
       rootDir: nextRootDir,
     });
 
+    if (plugin.sandboxed) this.syncSandbox(sourceId, nextEnabled, nextRootDir);
     if (!nextEnabled) {
       this.instances.delete(sourceId);
     } else {

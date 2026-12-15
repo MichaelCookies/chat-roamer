@@ -9,7 +9,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ActiveTaskProbe, Harness, SearchHit } from "../shared/types";
+import type { ActiveTaskProbe, ConversationDetail, Harness, SearchHit } from "../shared/types";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir } from "./env";
 import { readPreferredPort, type McpConfigStore } from "./mcp-config";
 import { McpGateway } from "./mcp-gateway";
@@ -193,8 +193,9 @@ export function createArchiveHttpServerWithContext(
     );
   const userHome = options.userHome ?? os.homedir();
   const clientDistDir = options.clientDistDir ?? resolveClientDistDir();
+  const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS);
+    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
   const cliRunner = options.cliRunner;
   const mcpGateway =
     options.mcpGateway ??
@@ -606,6 +607,62 @@ export function createArchiveHttpServerWithContext(
         return;
       }
 
+      const pluginHost = registry.pluginHost;
+      if (method === "GET" && pathname === "/api/plugins") {
+        sendJson(res, 200, registry.listPackages());
+        return;
+      }
+      const icon = pathname.match(/^\/api\/plugins\/([^/]+)\/icon\.svg$/);
+      if (method === "GET" && icon) {
+        const svg = pluginHost.getIcon(icon[1]);
+        if (!svg) { sendJson(res, 404, { error: "未找到插件" }); return; }
+        res.writeHead(200, {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        });
+        res.end(svg);
+        return;
+      }
+      if (method === "GET" && pathname === "/api/exporters") {
+        sendJson(res, 200, { exporters: pluginHost.listExporters() });
+        return;
+      }
+      const run = pathname.match(/^\/api\/exporters\/([^/]+)\/run$/);
+      if (method === "POST" && run) {
+        if (guard.allowedOrigin && guard.allowedOrigin !== new URL(baseUrl).origin) {
+          sendJson(res, 403, { error: "仅允许同源导出" });
+          return;
+        }
+        if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+          sendJson(res, 415, { error: "需要 JSON 请求" });
+          return;
+        }
+        if (!pluginHost.listExporters().some(p => p.id === run[1])) {
+          sendJson(res, 404, { error: "导出插件不存在或已停用" });
+          return;
+        }
+        try {
+          const body = await readJsonBody(req);
+          const options = body.options ?? {};
+          if (typeof options !== "object" || Array.isArray(options)) throw new Error("导出选项格式无效");
+          // 支持本地临时导入的详情，也可只传来源与 ID，避免长会话在网络上往返。
+          let detail = body.detail as ConversationDetail | undefined;
+          if (!detail) {
+            const id = body.conversationId ?? body.id;
+            if (typeof body.source !== "string" || typeof id !== "string" || !id.trim()) throw new Error("请指定要导出的对话");
+            detail = await registry.getEnabledInstance(body.source)?.getConversation(id) ?? undefined;
+            if (!detail) { sendJson(res, 404, { error: "当前对话不可用" }); return; }
+          }
+          if (typeof detail.title !== "string" || !Array.isArray(detail.messages) || !detail.stats) throw new Error("对话详情格式无效");
+          sendJson(res, 200, await pluginHost.exportConversation(run[1], detail, options as Record<string, unknown>));
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/sources") {
         sendJson(res, 200, registry.getStatusResponse());
         return;
@@ -786,6 +843,7 @@ export function createArchiveHttpServerWithContext(
     expiryTimer.unref();
     server.once("close", () => {
       clearInterval(expiryTimer);
+      if (ownsRegistry) registry.pluginHost.dispose();
       mcpGateway.closeAllStreams();
       void mcpGateway.cli.shutdown();
     });
@@ -822,8 +880,9 @@ export async function startArchiveServerAsync(
           ? process.env.WEB_DEV_PORT || readPreferredPort()
           : process.env.API_PORT || 18181),
     );
+  const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS);
+    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
 
   const tryListen = (port: number) =>
     new Promise<{
@@ -906,6 +965,7 @@ export async function startArchiveServerAsync(
     bound.server.closeAllConnections?.();
     await Promise.all([stopped, bound.mcpGateway.cli.shutdown()]);
     await bound.mcpGateway.mailbox.drainExecutions();
+    if (ownsRegistry) registry.pluginHost.dispose();
   })();
 
   return { server: bound.server, bindAddress, port: bound.port, url, shutdown };
@@ -925,9 +985,13 @@ export function startArchiveServer(
           ? process.env.WEB_DEV_PORT || readPreferredPort()
           : process.env.API_PORT || 18181),
     );
+  const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS);
+    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
   const server = createArchiveHttpServer({ ...options, registry, bindAddress, port });
+  if (ownsRegistry) {
+    server.once("close", () => registry.pluginHost.dispose());
+  }
 
   server.listen(port, bindAddress, () => {
     const enabled = registry

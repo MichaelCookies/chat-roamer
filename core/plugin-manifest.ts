@@ -1,0 +1,206 @@
+export type PluginKind = "source" | "exporter";
+
+export type PluginPermission =
+  | "read_sessions"
+  | "live_status"
+  | "spawn_cli"
+  | "edit_client_config";
+
+export interface SourceCapabilitiesManifest {
+  supportsClientFileImport?: boolean;
+  supportsDeepLink?: boolean;
+  deepLinkPlaceholder?: string;
+  deepLinkPrefixes?: string[];
+  acceptsUuidDeepLink?: boolean;
+  externalOpenLabel?: string;
+  supportsArchivedScope?: boolean;
+  supportsInternalScope?: boolean;
+  supportsCliScope?: boolean;
+  cliScopeLabel?: string;
+  supportsWorkspaceCwd?: boolean;
+  supportsToolCalls?: boolean;
+  supportsGrounding?: boolean;
+  /** 支持后台直接唤醒续跑的通道列表，例如 ["cli"] 或 ["desktop", "cli"]；空数组表示仅支持原窗口带入 */
+  wakeableChannels?: string[];
+  /** 当目标会话所属通道不支持后台直接唤醒时的前端提示文案 */
+  cannotWakeHint?: string;
+  /** 在跨会话协作文本中展示的正文清洗模式："default" | "strip_prompt_wrappers" */
+  promptTrimMode?: "default" | "strip_prompt_wrappers";
+}
+
+export interface ExporterOptionSpec {
+  key: string;
+  label: string;
+  type: "boolean";
+  defaultValue: boolean;
+}
+
+export interface ExporterSpecManifest {
+  formatId: string;
+  label: string;
+  description?: string;
+  fileExtension: string;
+  mimeType: string;
+  options?: ExporterOptionSpec[];
+}
+
+export interface PluginManifest {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  title: string;
+  version: string;
+  description: string;
+  author?: string;
+  homepage?: string;
+  kind: PluginKind;
+  main: "main.js";
+  icon: "icon.svg";
+  permissions: PluginPermission[];
+  defaultEnabled?: boolean;
+  defaultDirHint?: string;
+  sourceCapabilities?: SourceCapabilitiesManifest;
+  exporterSpec?: ExporterSpecManifest;
+}
+
+const permissions: PluginPermission[] = ["read_sessions", "live_status", "spawn_cli", "edit_client_config"];
+type Fields = Record<string, unknown>;
+function check(ok: unknown, key: string): asserts ok {
+  if (!ok) throw new Error(`插件清单字段无效：${key}`);
+}
+function record(value: unknown, keys: string[], prefix: string): Fields {
+  check(value && typeof value === "object" && !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value)), prefix);
+  for (const key of Object.keys(value)) check(keys.includes(key), `${prefix}.${key}`);
+  return value as Fields;
+}
+function text(value: unknown, key: string): asserts value is string {
+  check(typeof value === "string" && value.trim() && !/[\u0000-\u001f\u007f]/.test(value), key);
+}
+function identifier(value: unknown, key: string) {
+  text(value, key);
+  check(/^[a-z][a-z0-9_-]{0,63}$/.test(value) && value !== "constructor", key);
+}
+function strings(value: unknown, key: string): asserts value is string[] {
+  check(Array.isArray(value) && value.length === new Set(value).size, key);
+  for (const item of value) text(item, key);
+}
+
+function validateCapabilities(value: unknown) {
+  const booleans = ["supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
+    "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd",
+    "supportsToolCalls", "supportsGrounding"];
+  const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint"];
+  const lists = ["deepLinkPrefixes", "wakeableChannels"];
+  const caps = record(value, [...booleans, ...labels, ...lists, "promptTrimMode"], "sourceCapabilities");
+  for (const key of booleans) if (key in caps) check(typeof caps[key] === "boolean", key);
+  for (const key of labels) if (key in caps) text(caps[key], key);
+  for (const key of lists) if (key in caps) strings(caps[key], key);
+  if ("promptTrimMode" in caps) check(caps.promptTrimMode === "default" || caps.promptTrimMode === "strip_prompt_wrappers", "promptTrimMode");
+}
+
+function validateExporter(value: unknown) {
+  const spec = record(value, ["formatId", "label", "description", "fileExtension", "mimeType", "options"], "exporterSpec");
+  identifier(spec.formatId, "formatId");
+  text(spec.label, "label");
+  if ("description" in spec) text(spec.description, "exporterSpec.description");
+  text(spec.fileExtension, "fileExtension");
+  check(/^\.[a-z0-9]{1,16}$/i.test(spec.fileExtension), "fileExtension");
+  text(spec.mimeType, "mimeType");
+  check(/^[\w.+-]+\/[\w.+-]+(?:; *charset=[\w-]+)?$/i.test(spec.mimeType), "mimeType");
+  if (!("options" in spec)) return;
+  check(Array.isArray(spec.options), "options");
+  const keys = new Set<string>();
+  for (const option of spec.options) {
+    const item = record(option, ["key", "label", "type", "defaultValue"], "option");
+    text(item.key, "option.key");
+    check(/^[a-z][\w-]*$/i.test(item.key) && !keys.has(item.key) && !Object.hasOwn(Object.prototype, item.key), "option.key");
+    keys.add(item.key);
+    text(item.label, "option.label");
+    check(item.type === "boolean" && typeof item.defaultValue === "boolean", "option.defaultValue");
+  }
+}
+
+/** 仅校验静态 JSON。所有路径、授权和启用状态仍由宿主决定。 */
+export function validatePluginManifest(value: unknown): PluginManifest {
+  const m = record(value, ["schemaVersion", "id", "name", "title", "version", "description", "author", "homepage",
+    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "sourceCapabilities", "exporterSpec"], "manifest");
+  check(m.schemaVersion === 1, "schemaVersion");
+  identifier(m.id, "id");
+  for (const key of ["name", "title", "description"]) text(m[key], key);
+  text(m.version, "version");
+  check(/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(m.version), "version");
+  if ("author" in m) text(m.author, "author");
+  if ("homepage" in m) {
+    text(m.homepage, "homepage");
+    check(/^https?:\/\//i.test(m.homepage) && URL.canParse(m.homepage), "homepage");
+  }
+  check(m.main === "main.js", "main");
+  check(m.icon === "icon.svg", "icon");
+  check(m.kind === "source" || m.kind === "exporter", "kind");
+  strings(m.permissions, "permissions");
+  for (const p of m.permissions) check(permissions.includes(p as PluginPermission), `permissions.${p}`);
+  if ("defaultEnabled" in m) check(typeof m.defaultEnabled === "boolean", "defaultEnabled");
+  if (m.kind === "source") {
+    check(!("exporterSpec" in m), "exporterSpec");
+    if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
+    if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
+  } else {
+    check(!("sourceCapabilities" in m) && !("defaultDirHint" in m), "sourceCapabilities");
+    validateExporter(m.exporterSpec);
+  }
+  return value as PluginManifest;
+}
+
+export const DEFAULT_PLUGIN_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="#657588"/></svg>';
+
+// 只接受静态几何图形，按白名单重新序列化。拒绝整个不安全图标，避免正则剥标签后仍留下活跃内容。
+export function sanitizePluginSvg(input: string): string | null {
+  if (Buffer.byteLength(input) > 128 * 1024) return null;
+  const tags = new Set(["svg", "g", "path", "rect", "circle", "ellipse", "line", "polygon", "polyline"]);
+  const geometry = new Set("x y x1 x2 y1 y2 rx ry r cx cy width height d points transform stroke-width stroke-linejoin stroke-linecap fill-rule clip-rule opacity fill-opacity stroke-opacity viewBox".split(" "));
+  const stack: string[] = [];
+  let svg = "";
+  const tag = /\s*<(\/?)([a-z]+)(?=[\s/>])([^<>]*)>/y;
+  const attr = /\s+([a-zA-Z-]+)\s*=\s*(["'])([^<>"'&]*)\2/gy;
+  const source = input.trim();
+  while (tag.lastIndex < source.length) {
+    const match = tag.exec(source);
+    if (!match) return null;
+    const [, closing, name, tail] = match;
+    const empty = tail.endsWith("/");
+    const raw = (empty ? tail.slice(0, -1) : tail).trimEnd();
+    if (!tags.has(name)) return null;
+    if (closing) {
+      if (empty || raw || stack.pop() !== name) return null;
+      svg += `</${name}>`;
+      continue;
+    }
+    if ((name === "svg") !== !svg || (svg && !stack.length)) return null;
+    svg += `<${name}`;
+    const values = new Map<string, string>();
+    attr.lastIndex = 0;
+    while (attr.lastIndex < raw.length) {
+      const field = attr.exec(raw);
+      if (!field) return null;
+      const [, key, , val] = field;
+      if (values.has(key)) return null;
+      if (key === "xmlns") {
+        if (name !== "svg" || val !== "http://www.w3.org/2000/svg") return null;
+      } else if (key === "fill" || key === "stroke") {
+        if (!/^(?:#[\da-f]{3,8}|[a-z]+)$/i.test(val)) return null;
+      } else if (!geometry.has(key) || !/^[a-z\d.%,\s()+-]+$/i.test(val) || /url\s*\(/i.test(val)) return null;
+      values.set(key, val);
+      svg += ` ${key}="${val}"`;
+    }
+    if (name === "svg") {
+      const box = values.get("viewBox")?.trim().split(/[\s,]+/).map(Number);
+      if (box && (box.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[2] !== box[3])) return null;
+      if (values.get("width") !== values.get("height")) return null;
+      if (!values.has("xmlns")) svg += ' xmlns="http://www.w3.org/2000/svg"';
+    }
+    if (!empty) stack.push(name);
+    svg += empty ? "/>" : ">";
+  }
+  return svg && !stack.length ? svg : null;
+}
