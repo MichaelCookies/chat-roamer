@@ -11,3 +11,5 @@ release/
 *.exe
 *.tsbuildinfo
 *.bak
+product.local.json
+configs/*.local.json

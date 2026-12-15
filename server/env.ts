@@ -5,6 +5,14 @@ import path from "node:path";
  * 从工作区或数据目录 `.env.local` 加载未预先注入的环境变量（不覆盖显式传入的进程环境）。
  */
 export function loadLocalEnv(cwd = process.cwd()): void {
+  const productRaw = process.env.ROAMER_PRODUCT_JSON?.trim();
+  if (productRaw) {
+    try {
+      (globalThis as Record<string, unknown>).__ROAMER_PRODUCT_RUNTIME__ = JSON.parse(productRaw);
+    } catch {
+      // 忽略无效的构建注入 JSON
+    }
+  }
   const candidates: string[] = [];
   const dataDirOverride = process.env.ARCHIVE_DATA_DIR?.trim();
   if (dataDirOverride) {

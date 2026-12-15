@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { PRODUCT } from "../../shared/product";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 import AppIcon from "./AppIcon.vue";
@@ -112,8 +113,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="brand brand-about-btn"
-            title="关于会话漫游机"
-            aria-label="关于会话漫游机"
+            :title="`关于${PRODUCT.productName}`"
+            :aria-label="`关于${PRODUCT.productName}`"
             @click="onOpenAbout"
           >
             <img
@@ -124,7 +125,7 @@ onBeforeUnmount(() => {
               class="brand-logo-mark"
               aria-hidden="true"
             />
-            <span class="brand-title-text">会话漫游机</span>
+            <span class="brand-title-text">{{ PRODUCT.productName }}</span>
           </button>
         </template>
         <RouterLink

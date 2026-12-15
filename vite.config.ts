@@ -1,12 +1,30 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { parseProductCliArgs, resolveProductConfig } from "./scripts/product-config.mjs";
+
+const { product } = resolveProductConfig({ ...parseProductCliArgs() });
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] || c));
+}
 
 const webPort = Number(process.env.WEB_DEV_PORT) || 18180;
 const apiPort = Number(process.env.API_PORT) || 18181;
 const apiTarget = `http://127.0.0.1:${apiPort}`;
 
 export default defineConfig({
-  plugins: [vue()],
+  define: {
+    __ROAMER_PRODUCT__: JSON.stringify(product),
+  },
+  plugins: [
+    vue(),
+    {
+      name: "roamer-product-html",
+      transformIndexHtml(html) {
+        return html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(product.productName)}</title>`);
+      },
+    },
+  ],
   optimizeDeps: {
     include: [
       "vue",

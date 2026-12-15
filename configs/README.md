@@ -1,0 +1,32 @@
+# 打包配置 Profile 说明（defconfig 模式）
+
+根目录的 [product.json](../product.json) 定义公开仓库默认的应用元信息；若开发者需要在本地打定制版本（例如改名、独立或共享 `%APPDATA%` 数据目录），可以在当前目录下新增 `configs/<代号>.local.json`（已被 `.gitignore` 忽略，不会误提交到开源仓库）。
+
+## 字段说明
+
+| 字段 | 说明 |
+| --- | --- |
+| `appId` | Electron `appId` 与 Windows `AppUserModelId`（决定注册表卸载项与桌面单实例/通知分组，不同 `appId` 可并存安装） |
+| `packageName` | 安装包及产物标识用的小写包名（`a-z0-9._-`） |
+| `productName` | 应用显示名称，同时注入网页 `<title>`、顶栏、关于弹窗、桌面窗口标题、NSIS 快捷方式与提示语 |
+| `englishName` | 英文副标题名称（显示在「关于」弹窗副标题行） |
+| `artifactPrefix` | 安装包输出文件前缀，例如 `<artifactPrefix>-Setup-<version>.exe` |
+| `dataFolderName` | Windows `%APPDATA%\\<dataFolderName>` 用户数据目录名；共享同目录即可共用收藏与配置，不同目录则完全隔离 |
+| `description` | 应用简介与安装包描述 |
+| `author` | 作者名（用于打包元数据与「关于」弹窗版权署名） |
+| `copyrightYear` | 版权年份字符串（如 `"2026"`） |
+| `version` | 可选；未填写时自动继承根目录 `package.json` 的 `version` |
+
+`configs/*.local.json` 支持只写需要覆盖的部分字段，其余字段自动回退到根目录 `product.json`。
+
+## 切换方式
+
+- **交互式菜单选型（类似 `menuconfig`）**：
+  - 检测到 `configs/` 下存在多个配置且未显式传入 `--profile` 时，运行 `npm run desktop:build` 会在终端提示选择 Profile 与数据目录策略（共享主版目录 / 独立隔离目录 / 自定义目录名）。
+  - 随时显式唤出选单：`npm run desktop:select`（或在任意构建命令后加 `-- --select`）。
+- **命令行非交互指定（适合脚本或 CI）**：
+  - 按代号选择：`node scripts/tasks.mjs desktop:build --profile dev` 或 `ROAMER_PROFILE=dev npm run desktop:build`
+  - 强制共享主版数据目录：`node scripts/tasks.mjs desktop:build --profile liaonima --share-data`
+  - 强制使用独立隔离目录：`node scripts/tasks.mjs desktop:build --profile liaonima --isolate-data`
+  - 直接指定数据目录名：`node scripts/tasks.mjs desktop:build --profile dev --data-folder CustomRoamer`
+  - 禁止交互直接按默认（或环境变量）构建：`node scripts/tasks.mjs desktop:build --no-prompt`

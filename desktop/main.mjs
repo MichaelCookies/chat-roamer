@@ -4,7 +4,49 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 
-const BASE_USER_DATA_DIR = path.join(app.getPath("appData"), "ChatRoamer");
+function loadDesktopProductConfig() {
+  const defaults = {
+    appId: "com.michaelcookies.chatroamer",
+    productName: "会话漫游机",
+    dataFolderName: "ChatRoamer",
+  };
+  const appPath = app.getAppPath();
+  const unpackedRoot = app.isPackaged ? appPath.replace(/app\.asar$/i, "app.asar.unpacked") : appPath;
+  const candidates = [
+    process.env.ROAMER_RESOLVED_PRODUCT_PATH,
+    path.join(unpackedRoot, "dist", "server", "product.resolved.json"),
+    path.join(appPath, "dist", "server", "product.resolved.json"),
+    path.join(appPath, "product.json"),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = JSON.parse(fs.readFileSync(candidate, "utf-8"));
+      if (raw && typeof raw === "object") {
+        return {
+          appId: typeof raw.appId === "string" && raw.appId.trim() ? raw.appId.trim() : defaults.appId,
+          productName:
+            typeof raw.productName === "string" && raw.productName.trim() ? raw.productName.trim() : defaults.productName,
+          dataFolderName:
+            typeof raw.dataFolderName === "string" && raw.dataFolderName.trim()
+              ? raw.dataFolderName.trim()
+              : defaults.dataFolderName,
+        };
+      }
+    } catch {
+      // ignore invalid config candidate
+    }
+  }
+  return defaults;
+}
+
+const PRODUCT = loadDesktopProductConfig();
+app.setName(PRODUCT.productName);
+if (process.platform === "win32" && PRODUCT.appId) {
+  app.setAppUserModelId(PRODUCT.appId);
+}
+
+const BASE_USER_DATA_DIR = path.join(app.getPath("appData"), PRODUCT.dataFolderName);
 app.setPath("userData", BASE_USER_DATA_DIR);
 const DEFAULT_APP_DATA_DIR = path.join(BASE_USER_DATA_DIR, "data");
 const STORAGE_CONFIG_FILE = path.join(BASE_USER_DATA_DIR, "storage-config.json");
@@ -197,13 +239,13 @@ function startServerWorker(paths, preferredPort) {
       if (!settled || workerShuttingDown || serverWorker !== worker) return;
       serverWorker = null;
       const msg = err instanceof Error ? err.message : String(err);
-      dialog.showErrorBox("会话漫游机后台服务异常", msg);
+      dialog.showErrorBox(`${PRODUCT.productName}后台服务异常`, msg);
     });
     worker.on("exit", (code) => {
       if (!settled || workerShuttingDown || serverWorker !== worker) return;
       serverWorker = null;
       if (code !== 0) {
-        dialog.showErrorBox("会话漫游机后台服务意外退出", `后台线程已退出 (code=${code})，请重启应用。`);
+        dialog.showErrorBox(`${PRODUCT.productName}后台服务意外退出`, `后台线程已退出 (code=${code})，请重启应用。`);
       }
     });
   });
@@ -279,7 +321,7 @@ async function createMainWindow() {
     height: 860,
     minWidth: 820,
     minHeight: 560,
-    title: "会话漫游机",
+    title: PRODUCT.productName,
     backgroundColor: "#f3f6f1",
     ...(isWin
       ? {
@@ -460,7 +502,7 @@ app.whenReady().then(async () => {
     await createMainWindow();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    dialog.showErrorBox("会话漫游机启动失败", msg);
+    dialog.showErrorBox(`${PRODUCT.productName}启动失败`, msg);
     await stopServerWorker();
     app.quit();
   }

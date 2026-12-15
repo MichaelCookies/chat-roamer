@@ -1,4 +1,5 @@
 import { isMailNeedsReview } from "../shared/mail-status";
+import { getProductConfig } from "../shared/product";
 import type { ContextMail, Harness, McpConfig, McpEffectiveSourceSummary } from "../shared/types";
 import { type ContextMailbox, harness, mailTarget, mailText, normalizeCwd } from "./mailbox";
 import type { McpConfigStore } from "./mcp-config";
@@ -180,7 +181,7 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
         ...(waitResult.stopped
           ? {
               stopped: true,
-              notice: "用户已在会话漫游机结束自动待命，请停止等待循环。",
+              notice: `用户已在${getProductConfig().productName}结束自动待命，请停止等待循环。`,
             }
           : {}),
       };

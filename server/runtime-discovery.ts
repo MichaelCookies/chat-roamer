@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { getProductConfig } from "../shared/product";
 import { resolveAppDataDir } from "./env";
 
 export interface ArchiveRuntimeInfo {
@@ -69,10 +70,14 @@ export function removeRuntimeInfo(
 }
 
 /**
- * 解析 Windows 桌面端候选数据目录：优先读取 ChatRoamer/storage-config.json 中的自定义目录，随后回落到英文默认 data 目录。
+ * 解析 Windows 桌面端候选数据目录：优先读取 `<folderName>/storage-config.json` 中的自定义目录，随后回落到英文默认 data 目录。
  */
-export function resolveWindowsDesktopDataDirs(appDataEnv: string): string[] {
-  const baseDir = path.join(path.resolve(appDataEnv), "ChatRoamer");
+export function resolveWindowsDesktopDataDirs(
+  appDataEnv: string,
+  folderName = getProductConfig().dataFolderName,
+): string[] {
+  const safeFolder = path.basename(folderName.trim()) || "ChatRoamer";
+  const baseDir = path.join(path.resolve(appDataEnv), safeFolder);
   const out: string[] = [];
   const cfgPath = path.join(baseDir, "storage-config.json");
   try {
@@ -93,13 +98,19 @@ export function resolveWindowsDesktopDataDirs(appDataEnv: string): string[] {
  * 按候选数据目录查找仍存活的主程序实例，返回其真实的 MCP HTTP 端点。
  */
 export function discoverRunningMcpUrl(dataDirs?: string[]): string | null {
+  const activeFolder = getProductConfig().dataFolderName;
   const candidates =
     dataDirs && dataDirs.length > 0
       ? dataDirs
       : [
           resolveAppDataDir(),
           ...(process.platform === "win32" && process.env.APPDATA
-            ? resolveWindowsDesktopDataDirs(process.env.APPDATA)
+            ? [
+                ...resolveWindowsDesktopDataDirs(process.env.APPDATA, activeFolder),
+                ...(activeFolder !== "ChatRoamer"
+                  ? resolveWindowsDesktopDataDirs(process.env.APPDATA, "ChatRoamer")
+                  : []),
+              ]
             : []),
         ];
 

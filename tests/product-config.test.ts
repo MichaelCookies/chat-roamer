@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  buildElectronBuilderConfig,
+  listAvailableProfiles,
+  parseProductCliArgs,
+  resolveProductConfig,
+} from "../scripts/product-config.mjs";
+import { resolveWindowsDesktopDataDirs } from "../server/runtime-discovery";
+import { DEFAULT_PRODUCT_CONFIG, formatProductCopyright } from "../shared/product";
+
+const ROOT = process.cwd();
+
+function createTempProjectFixture(t: test.TestContext): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-product-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({ name: "chat-roamer", version: "1.2.3" }, null, 2),
+    "utf-8",
+  );
+  fs.writeFileSync(
+    path.join(dir, "product.json"),
+    JSON.stringify({
+      appId: "com.michaelcookies.chatroamer",
+      packageName: "chat-roamer",
+      productName: "会话漫游机",
+      englishName: "ChatRoamer",
+      artifactPrefix: "ChatRoamer",
+      dataFolderName: "ChatRoamer",
+      description: "测试描述",
+      author: "Michael Cookies",
+      copyrightYear: "2026",
+    }, null, 2),
+    "utf-8",
+  );
+  fs.mkdirSync(path.join(dir, "configs"), { recursive: true });
+  return dir;
+}
+
+test("根目录 product.json 与 DEFAULT_PRODUCT_CONFIG 及 electron-builder.yml 基线保持一致", () => {
+  const rootProduct = JSON.parse(fs.readFileSync(path.join(ROOT, "product.json"), "utf-8")) as Record<string, unknown>;
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf-8")) as { version: string };
+  assert.equal(rootProduct.appId, DEFAULT_PRODUCT_CONFIG.appId);
+  assert.equal(rootProduct.packageName, DEFAULT_PRODUCT_CONFIG.packageName);
+  assert.equal(rootProduct.productName, DEFAULT_PRODUCT_CONFIG.productName);
+  assert.equal(rootProduct.dataFolderName, DEFAULT_PRODUCT_CONFIG.dataFolderName);
+  assert.equal(rootPkg.version, DEFAULT_PRODUCT_CONFIG.version);
+  assert.equal(formatProductCopyright(DEFAULT_PRODUCT_CONFIG), "©Michael Cookies, 2026");
+
+  const yml = fs.readFileSync(path.join(ROOT, "electron-builder.yml"), "utf-8");
+  assert.ok(yml.includes(`appId: ${DEFAULT_PRODUCT_CONFIG.appId}`));
+  assert.ok(yml.includes(`productName: ${DEFAULT_PRODUCT_CONFIG.productName}`));
+  assert.ok(yml.includes(`shortcutName: ${DEFAULT_PRODUCT_CONFIG.productName}`));
+});
+
+test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享/隔离数据策略及异常校验", (t) => {
+  const tmpRoot = createTempProjectFixture(t);
+  fs.writeFileSync(
+    path.join(tmpRoot, "configs", "alpha.json"),
+    JSON.stringify({ productName: "Alpha Public", artifactPrefix: "AlphaPub" }),
+    "utf-8",
+  );
+  fs.writeFileSync(
+    path.join(tmpRoot, "configs", "alpha.local.json"),
+    JSON.stringify({
+      appId: "com.example.alpha",
+      packageName: "alpha-roamer",
+      productName: "Alpha Local",
+      artifactPrefix: "AlphaLocal",
+      dataFolderName: "ChatRoamer",
+    }),
+    "utf-8",
+  );
+  fs.writeFileSync(
+    path.join(tmpRoot, "configs", "sandbox.local.json"),
+    JSON.stringify({
+      appId: "com.example.sandbox",
+      packageName: "sandbox-roamer",
+      productName: "Sandbox Edition",
+      artifactPrefix: "Roamer-Sandbox",
+      dataFolderName: "Roamer-Sandbox",
+    }),
+    "utf-8",
+  );
+
+  const list = listAvailableProfiles(tmpRoot);
+  assert.deepEqual(
+    list.map((p) => p.id),
+    ["default", "alpha", "sandbox"],
+  );
+  const alphaEntry = list.find((p) => p.id === "alpha");
+  assert.equal(alphaEntry?.isLocal, true);
+  assert.equal(alphaEntry?.productName, "Alpha Local");
+
+  const shared = resolveProductConfig({ rootDir: tmpRoot, profile: "sandbox", shareData: true, env: {} });
+  assert.equal(shared.product.version, "1.2.3");
+  assert.equal(shared.product.dataFolderName, "ChatRoamer");
+
+  const isolated = resolveProductConfig({ rootDir: tmpRoot, profile: "alpha", isolateData: true, env: {} });
+  assert.equal(isolated.product.dataFolderName, "AlphaLocal");
+
+  const isolatedDefault = resolveProductConfig({ rootDir: tmpRoot, profile: "default", isolateData: true, env: {} });
+  assert.equal(isolatedDefault.product.dataFolderName, "ChatRoamer-Isolated");
+  assert.equal(isolatedDefault.product.appId, "com.michaelcookies.chatroamer.isolated");
+
+  const customFolder = resolveProductConfig({
+    rootDir: tmpRoot,
+    profile: "alpha",
+    dataFolder: "CustomFolder01",
+    env: {},
+  });
+  assert.equal(customFolder.product.dataFolderName, "CustomFolder01");
+
+  const builderCfg = buildElectronBuilderConfig(customFolder.product) as {
+    appId: string;
+    productName: string;
+    nsis: { shortcutName: string; artifactName: string };
+    extraMetadata: { name: string; version: string; author: string };
+  };
+  assert.equal(builderCfg.appId, "com.example.alpha");
+  assert.equal(builderCfg.productName, "Alpha Local");
+  assert.equal(builderCfg.nsis.shortcutName, "Alpha Local");
+  assert.equal(builderCfg.nsis.artifactName, "AlphaLocal-Setup-${version}.${ext}");
+  assert.equal(builderCfg.extraMetadata.name, "alpha-roamer");
+  assert.equal(builderCfg.extraMetadata.version, "1.2.3");
+
+  assert.throws(
+    () => resolveProductConfig({ rootDir: tmpRoot, profile: "alpha", dataFolder: "../evil", env: {} }),
+    /dataFolderName/,
+  );
+  assert.throws(
+    () => resolveProductConfig({ rootDir: tmpRoot, profile: "alpha", dataFolder: "a/b", env: {} }),
+    /dataFolderName/,
+  );
+  assert.throws(
+    () => resolveProductConfig({ rootDir: tmpRoot, profile: "missing-profile", env: {} }),
+    /未找到打包配置 Profile/,
+  );
+});
+
+test("parseProductCliArgs 解析参数并在 isolated tmpdir 下支持自定义 dataFolderName 发现候选路径", (t) => {
+  const parsed = parseProductCliArgs(
+    ["--profile", "dev", "--data-folder=ChatRoamer-Lab", "--no-prompt"],
+    {},
+  );
+  assert.equal(parsed.profile, "dev");
+  assert.equal(parsed.dataFolder, "ChatRoamer-Lab");
+  assert.equal(parsed.noPrompt, true);
+
+  const tmpAppData = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-appdata-"));
+  t.after(() => fs.rmSync(tmpAppData, { recursive: true, force: true }));
+  const customDevDir = path.join(tmpAppData, "CustomPortable");
+  const devBase = path.join(tmpAppData, "ChatRoamer-Dev");
+  fs.mkdirSync(devBase, { recursive: true });
+  fs.writeFileSync(
+    path.join(devBase, "storage-config.json"),
+    JSON.stringify({ customDataDir: customDevDir }),
+    "utf-8",
+  );
+
+  const devDirs = resolveWindowsDesktopDataDirs(tmpAppData, "ChatRoamer-Dev");
+  assert.deepEqual(devDirs, [
+    path.resolve(customDevDir),
+    path.join(path.resolve(tmpAppData), "ChatRoamer-Dev", "data"),
+    path.join(path.resolve(tmpAppData), "ChatRoamer-Dev"),
+  ]);
+
+  const defaultDirs = resolveWindowsDesktopDataDirs(tmpAppData);
+  assert.deepEqual(defaultDirs, [
+    path.join(path.resolve(tmpAppData), "ChatRoamer", "data"),
+    path.join(path.resolve(tmpAppData), "ChatRoamer"),
+  ]);
+});

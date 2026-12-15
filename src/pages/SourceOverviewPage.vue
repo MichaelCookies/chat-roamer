@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { PRODUCT } from "../../shared/product";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
@@ -100,11 +101,11 @@ async function ensureActiveSourceLoaded() {
     }
   }
   if (activeSourceId.value && activePlugin.value?.enabled) {
-    document.title = `${activePlugin.value.title} 会话漫游机`;
+    document.title = `${activePlugin.value.title} ${PRODUCT.productName}`;
     readingProgress.value = getAllReadingProgress();
     await sources.loadList(activeSourceId.value);
   } else {
-    document.title = "会话漫游机";
+    document.title = PRODUCT.productName;
   }
 }
 

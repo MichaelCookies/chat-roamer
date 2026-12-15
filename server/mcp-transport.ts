@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type http from "node:http";
+import { getProductConfig } from "../shared/product";
 import type { McpClientSessionSummary } from "../shared/types";
 import { buildLoopbackCorsHeaders, validateBrowserOrigin } from "./security";
 
@@ -136,7 +137,7 @@ async function handleDisabledGateway(
       id: rpcId,
       error: {
         code: -32003,
-        message: "MCP 服务未开启：请在会话漫游机主程序顶栏打开「MCP 控制台」，开启服务并勾选授权数据源。",
+        message: `MCP 服务未开启：请在${getProductConfig().productName}主程序顶栏打开「MCP 控制台」，开启服务并勾选授权数据源。`,
       },
     },
     corsHeaders,

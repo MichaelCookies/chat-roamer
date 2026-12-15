@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
+import { PRODUCT } from "../../shared/product";
 import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
 import AutoCollabDialog from "../components/AutoCollabDialog.vue";
@@ -176,7 +177,7 @@ async function loadConversation() {
     detail.value = loaded;
     viewport.activeTurn.value = loaded.messages[0]?.turnNumber ?? 1;
     viewport.unlockManualScroll();
-    document.title = `${loaded.title} ${activePlugin.value?.title || "会话漫游机"}`;
+    document.title = `${loaded.title} ${activePlugin.value?.title || PRODUCT.productName}`;
     await viewport.applyLoadedPosition(loaded, () => !unmounted && reqSeq === loadSeq);
   } catch (err) {
     if (unmounted || controller.signal.aborted || reqSeq !== loadSeq) return;
@@ -252,7 +253,7 @@ onBeforeUnmount(() => {
   detailAbortController?.abort();
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   window.removeEventListener("keydown", onKeyDown);
-  document.title = "会话漫游机";
+  document.title = PRODUCT.productName;
 });
 </script>
 

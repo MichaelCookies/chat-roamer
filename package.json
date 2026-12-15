@@ -22,6 +22,7 @@
     "gui": "node scripts/gui.mjs",
     "desktop": "node scripts/tasks.mjs desktop",
     "desktop:build": "node scripts/tasks.mjs desktop:build",
+    "desktop:select": "node scripts/tasks.mjs desktop:build --select",
     "mcp": "node --no-warnings dist/server/mcp.mjs",
     "mcp:codex": "node --no-warnings dist/server/mcp-codex.mjs",
     "test": "node scripts/tasks.mjs test"

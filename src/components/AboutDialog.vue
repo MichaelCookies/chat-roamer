@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import type { DesktopDataStorageInfo } from "../types/desktop";
+import { formatProductCopyright, PRODUCT } from "../../shared/product";
 import AppDialog from "./AppDialog.vue";
 
 const props = defineProps<{
@@ -33,7 +34,7 @@ async function openDataDir() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="关于会话漫游机" @close="emit('close')">
+  <AppDialog :open="open" :title="`关于${PRODUCT.productName}`" @close="emit('close')">
     <div style="display: grid; gap: 18px">
       <div style="display: flex; align-items: center; gap: 14px">
         <img
@@ -46,13 +47,13 @@ async function openDataDir() {
         />
         <div style="display: grid; gap: 3px; min-width: 0">
           <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
-            <strong style="font-size: 18px; line-height: 1.2">会话漫游机</strong>
+            <strong style="font-size: 18px; line-height: 1.2">{{ PRODUCT.productName }}</strong>
             <span class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface-variant)">
-              v1.0.0
+              v{{ PRODUCT.version }}
             </span>
           </div>
           <span style="font-size: 13px; color: var(--m3-on-surface-variant)">
-            ChatRoamer — 本地多源 AI 会话记忆库与跨助手漫游协作桌面端
+            {{ PRODUCT.englishName }} — {{ PRODUCT.description }}
           </span>
         </div>
       </div>
@@ -101,7 +102,7 @@ async function openDataDir() {
         class="md3e-tabular"
         style="margin-right: auto; font-size: 12.5px; color: var(--m3-on-surface-variant)"
       >
-        ©Michael Cookies, 2026
+        {{ formatProductCopyright() }}
       </span>
       <button
         type="button"

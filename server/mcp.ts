@@ -1,6 +1,7 @@
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { getProductConfig } from "../shared/product";
 import { loadLocalEnv } from "./env";
 import { discoverRunningMcpUrl } from "./runtime-discovery";
 
@@ -146,7 +147,7 @@ export function startMcpStdioServer(explicitUrl?: string): void {
           id: parsed.id,
           error: {
             code: -32002,
-            message: `无法连接会话漫游机主程序 (${targetUrl})：请先启动会话漫游机主程序并在顶栏打开「MCP 控制台」开启服务。（${msg}）`,
+            message: `无法连接${getProductConfig().productName}主程序 (${targetUrl})：请先启动${getProductConfig().productName}主程序并在顶栏打开「MCP 控制台」开启服务。（${msg}）`,
           },
         });
       }

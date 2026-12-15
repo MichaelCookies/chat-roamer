@@ -2,8 +2,12 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { parseProductCliArgs, resolveProductConfig } from "./product-config.mjs";
 
 const root = process.cwd();
+const cliOpts = parseProductCliArgs(process.argv.slice(2));
+const { product } = resolveProductConfig({ rootDir: root, ...cliOpts });
+const roamerProductJson = JSON.stringify(product);
 const envPath = path.join(root, ".env.local");
 if (fs.existsSync(envPath)) {
   for (const rawLine of fs.readFileSync(envPath, "utf-8").split(/\r?\n/)) {
@@ -68,6 +72,7 @@ const apiProc = spawn(tsxBin, ["watch", "server/index.ts"], {
   shell: process.platform === "win32",
   env: {
     ...process.env,
+    ROAMER_PRODUCT_JSON: roamerProductJson,
     SERVE_STATIC: "0",
     PORT: String(apiPort),
   },
@@ -103,6 +108,7 @@ const webProc = spawn(viteBin, [], {
   shell: process.platform === "win32",
   env: {
     ...process.env,
+    ROAMER_PRODUCT_JSON: roamerProductJson,
     API_PORT: String(apiPort),
     WEB_DEV_PORT: String(webPort),
   },

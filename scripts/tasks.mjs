@@ -3,6 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import { build } from "esbuild";
 import path from "node:path";
+import {
+  parseProductCliArgs,
+  promptInteractiveProductConfig,
+  writeResolvedProductArtifacts,
+} from "./product-config.mjs";
 
 const root = process.cwd();
 const binExt = process.platform === "win32" ? ".cmd" : "";
@@ -23,9 +28,9 @@ function runCommand(cmd, args, env = process.env) {
   });
 }
 
-async function runSequence(steps) {
+async function runSequence(steps, env = process.env) {
   for (const [cmd, args] of steps) {
-    const code = await runCommand(cmd, args);
+    const code = await runCommand(cmd, args, env);
     if (code !== 0) process.exit(code);
   }
 }
@@ -54,12 +59,31 @@ async function buildPlugins() {
 }
 
 const task = process.argv[2] || "";
+const cliOpts = parseProductCliArgs(process.argv.slice(3));
+const needsProduct = ["build", "build:client", "build:server", "desktop", "desktop:build"].includes(task);
+const resolvedProduct = needsProduct
+  ? await promptInteractiveProductConfig({
+      rootDir: root,
+      cliOpts,
+      isDesktopBuild: task === "desktop:build",
+    })
+  : null;
+const product = resolvedProduct?.product ?? null;
+const buildEnv = product
+  ? {
+      ...process.env,
+      ROAMER_PRODUCT_JSON: JSON.stringify(product),
+      ROAMER_RESOLVED_PRODUCT_PATH: path.join(root, "dist", "server", "product.resolved.json"),
+    }
+  : process.env;
+const roamerDefine = product ? { __ROAMER_PRODUCT__: JSON.stringify(product) } : undefined;
 
 if (["build:plugins", "build", "build:server", "test", "desktop"].includes(task)) await buildPlugins();
 if (["build", "build:server", "test"].includes(task)) {
   await build({
     entryPoints: ["cli/roamer.ts"], bundle: true, format: "esm", platform: "node", target: "node22",
     external: ["node:sqlite"], banner: { js: "#!/usr/bin/env node" }, outfile: "dist/cli/roamer.mjs",
+    ...(roamerDefine ? { define: roamerDefine } : {}),
   });
   if (process.platform !== "win32") fs.chmodSync("dist/cli/roamer.mjs", 0o755);
 }
@@ -79,30 +103,51 @@ if (task === "build:plugins") {
     [resolveBin("tsc"), ["--noEmit", "-p", "core/tsconfig.json"]],
   ]);
 } else if (task === "build:client") {
-  await runSequence([[resolveBin("vite"), ["build"]]]);
+  await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
+  if (product) writeResolvedProductArtifacts(root, product);
 } else if (task === "build:server" || task === "build") {
   const entries = ["index", "mcp", "mcp-codex", "hook-bridge"];
-  await runSequence([
-    ...(task === "build" ? [[resolveBin("vite"), ["build"]]] : []),
-    [resolveBin("esbuild"), [
-      ...entries.map((name) => `server/${name}.ts`),
-      "--bundle", "--platform=node", "--format=esm", "--target=node22",
-      "--external:node:sqlite", "--main-fields=module,main", "--outdir=dist/server", "--out-extension:.js=.mjs",
-    ]],
-  ]);
+  if (task === "build") {
+    await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
+  }
+  await build({
+    entryPoints: entries.map((name) => `server/${name}.ts`),
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    external: ["node:sqlite"],
+    mainFields: ["module", "main"],
+    outdir: "dist/server",
+    outExtension: { ".js": ".mjs" },
+    ...(roamerDefine ? { define: roamerDefine } : {}),
+  });
+  if (product) writeResolvedProductArtifacts(root, product);
 } else if (task === "desktop") {
   const clientHtml = path.join(root, "dist", "client", "index.html");
   const serverEntry = path.join(root, "dist", "server", "index.mjs");
-  if (!fs.existsSync(clientHtml) || !fs.existsSync(serverEntry) || !fs.existsSync(path.join(root, "dist/server/hook-bridge.mjs"))) {
-    await runSequence([[process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build"]]]);
+  const hasExplicitProduct = Boolean(
+    cliOpts.profile || cliOpts.configPath || cliOpts.dataFolder || cliOpts.shareData || cliOpts.isolateData || cliOpts.select,
+  );
+  if (
+    hasExplicitProduct ||
+    !fs.existsSync(clientHtml) ||
+    !fs.existsSync(serverEntry) ||
+    !fs.existsSync(path.join(root, "dist/server/hook-bridge.mjs"))
+  ) {
+    await runSequence([[process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt"]]], buildEnv);
   }
-  await runSequence([[resolveBin("electron"), ["."]]]);
+  if (product) writeResolvedProductArtifacts(root, product);
+  await runSequence([[resolveBin("electron"), ["."]]], buildEnv);
 } else if (task === "desktop:build") {
   await runSequence([
-    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build"]],
+    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt"]],
     [process.execPath, [path.join(root, "scripts", "generate-icon.mjs")]],
-    [resolveBin("electron-builder"), ["--win", "nsis"]],
-  ]);
+  ], buildEnv);
+  if (product) writeResolvedProductArtifacts(root, product);
+  await runSequence([
+    [resolveBin("electron-builder"), ["--config", ".local/electron-builder.config.json", "--win", "nsis"]],
+  ], buildEnv);
 } else if (task === "test") {
   const testDir = path.join(root, "tests");
   const testFiles = fs
