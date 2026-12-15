@@ -62,7 +62,7 @@ export function getReadingProgressForSource(
   if (!id) return null;
   const sourceMap = map ?? readAllMap();
   const scoped = sourceMap[resolveProgressKey(sourceId, id)];
-  const legacy = sourceId === "aistudio" ? sourceMap[id] : undefined;
+  const legacy = sourceMap[id];
   const entry = scoped ?? legacy;
   if (
     entry &&

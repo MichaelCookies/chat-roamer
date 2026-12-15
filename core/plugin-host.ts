@@ -7,7 +7,7 @@ import type { ToolboxOptions } from "./plugin-toolbox";
 import type { ConversationDetail } from "../shared/types";
 
 export interface PluginHostOptions extends Pick<ToolboxOptions, "cli" | "config" | "log"> {
-  dataDir: string;
+  dataDir?: string;
   builtinDir?: string;
   timeout?: number;
 }
@@ -46,7 +46,7 @@ export class PluginHost {
 
   constructor(private readonly options: PluginHostOptions) {
     this.discover(options.builtinDir ?? builtinDir, "builtin");
-    this.discover(path.join(options.dataDir, "plugins"), "external");
+    if (options.dataDir) this.discover(path.join(options.dataDir, "plugins"), "external");
   }
 
   private discover(root: string, origin: PluginEntry["origin"]) {
@@ -90,12 +90,34 @@ export class PluginHost {
     return entry;
   }
 
+  capabilities(id: string) {
+    const entry = this.entries.get(id);
+    const caps = structuredClone(entry?.manifest.sourceCapabilities ?? {});
+    if (!entry?.grants.has("spawn_cli") && caps.wakeableChannels) caps.wakeableChannels = [];
+    if (!entry?.grants.has("edit_client_config")) delete caps.hookProtocol;
+    return caps;
+  }
+
   listPlugins() {
     return Array.from(this.entries.values(), ({ manifest, enabled, grants, origin }) => ({
       ...structuredClone(manifest), origin, enabled, grantedPermissions: [...grants],
-      capabilities: structuredClone(manifest.sourceCapabilities ?? manifest.exporterSpec ?? {}),
+      capabilities: manifest.kind === "source" ? this.capabilities(manifest.id) : structuredClone(manifest.exporterSpec!),
       iconUrl: `/api/plugins/${manifest.id}/icon.svg`,
     }));
+  }
+
+  hasPermission(id: string, permission: PluginPermission) {
+    return this.isEnabled(id) && !!this.entries.get(id)?.grants.has(permission);
+  }
+
+  manifest(id: string) {
+    const manifest = this.entries.get(id)?.manifest;
+    return manifest && structuredClone(manifest);
+  }
+
+  collaborators(permission?: PluginPermission) {
+    return this.listPlugins().filter(p => p.enabled && p.kind === "source" && p.sourceCapabilities?.supportsCollaboration &&
+      (!permission || p.grantedPermissions.includes(permission))).sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
   }
 
   listErrors() { return Array.from(this.errors, ([id, error]) => ({ id, error })); }
@@ -152,7 +174,13 @@ export class PluginHost {
     entry.runner ??= new PluginRunner(entry.code, {
       manifest: entry.manifest, rootDir: entry.rootDir, grantedPermissions: [...entry.grants], log, cli, config,
     }, timeout);
-    return entry.runner.invoke<T>(hook, ...args);
+    if (hook === "readDetail" && !entry.grants.has("live_status")) args[1] = { live: false };
+    const result = await entry.runner.invoke<T>(hook, ...args);
+    if (hook === "readDetail" && result && !entry.grants.has("live_status")) {
+      delete (result as unknown as ConversationDetail).activityState;
+      delete (result as unknown as ConversationDetail).lastActivityAt;
+    }
+    return result;
   }
 
   async exportConversation(id: string, detail: ConversationDetail, options: Record<string, unknown> = {}) {
@@ -175,3 +203,6 @@ export class PluginHost {
     for (const entry of this.entries.values()) this.reset(entry);
   }
 }
+
+// 仅用于无服务实例的独立调用和内置清单发现，不扫描用户数据目录。
+export const builtinHost = new PluginHost({});

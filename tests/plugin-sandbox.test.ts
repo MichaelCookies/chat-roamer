@@ -6,16 +6,22 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
+import { buildCliLaunchArgs } from "../core/cli-supervisor";
+import { configureHooks } from "../server/hook-config";
 import { PluginHost, type PluginHostOptions } from "../core/plugin-host";
 import { DEFAULT_PLUGIN_ICON, sanitizePluginSvg, validatePluginManifest, type PluginManifest } from "../core/plugin-manifest";
 import { createPluginToolbox } from "../core/plugin-toolbox";
 import { createArchiveHttpServerWithContext } from "../server/index";
-import { ContextMailbox } from "../server/mailbox";
+import { ContextMailbox, mailTarget } from "../server/mailbox";
+import { buildEffectiveMcpTools } from "../server/mcp-queries";
+import { packageSource } from "../server/providers/package-source";
 import { McpConfigStore } from "../server/mcp-config";
-import { AiStudioSourcePlugin } from "../server/providers/aistudio";
+import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { encodeConversationId, parseAiStudioJson } from "../shared/providers/aistudio-parser";
 import type { ArchiveListResponse, ConversationDetail, ConversationSummary, SearchHit } from "../shared/types";
+
+const AiStudioSourcePlugin = BUILTIN_SOURCE_PLUGINS.find(p => p.id === "aistudio")!;
 
 function fixture(t: TestContext) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-sandbox-"));
@@ -195,7 +201,7 @@ test("没有读取权限的导出插件无法访问会话文件、SQLite 或宿�
   const exporter = validatePluginManifest(JSON.parse(fs.readFileSync(path.join(builtinDir, "export-markdown/manifest.json"), "utf8")));
   external("restricted", `exports.exportConversation = ctx =>
     [ctx.fs, ctx.sqlite, ctx.searchIndex, ctx.cli, ctx.config].map(value => typeof value);`, { ...exporter,
-      id: "restricted", sourceCapabilities: undefined, defaultDirHint: undefined });
+      id: "restricted", order: undefined, rootEnv: undefined, metadataKey: undefined, sourceCapabilities: undefined, defaultDirHint: undefined });
   const host = start();
   host.setRootDir("restricted", root);
   assert.deepEqual(await host.invoke("restricted", "exportConversation"), Array(5).fill("undefined"));
@@ -237,9 +243,9 @@ test("清单校验失败不会让新脚本继承旧实例权限，修复后可�
   assert.deepEqual(host.listErrors(), []);
 });
 
-test("两个单包在 VM 解析、增量检索、导出，切换目录与重载清空旧缓存", async t => {
+test("五个单包无外部依赖，归档在 VM 解析、增量检索、导出，切换目录与重载清空旧缓存", async t => {
   const { start, root, dataDir, builtinDir } = fixture(t);
-  for (const plugin of ["aistudio", "export-markdown"]) {
+  for (const plugin of ["aistudio", "antigravity", "claude", "codex", "export-markdown"]) {
     const dir = path.join(builtinDir, plugin);
     assert.deepEqual(fs.readdirSync(dir).sort(), ["icon.svg", "main.js", "manifest.json"]);
     assert.doesNotMatch(fs.readFileSync(path.join(dir, "main.js"), "utf8"), /\b(?:require|import)\s*\(|\bnode:/);
@@ -314,7 +320,7 @@ test("真实回环 HTTP 与 MCP 沿用原 ID、旧批注和隐私范围，目录
   const run = "/api/exporters/export-markdown/run";
   try {
     const plugins = (await getPlugins()).plugins;
-    assert.deepEqual(plugins.map(p => p.id).sort(), ["aistudio", "export-markdown"]);
+    assert.deepEqual(plugins.map(p => p.id).sort(), ["aistudio", "antigravity", "claude", "codex", "export-markdown"]);
     const svg = await request("/api/plugins/aistudio/icon.svg");
     assert.match(svg.headers.get("content-type")!, /image\/svg/);
     assert.notEqual(await svg.text(), DEFAULT_PLUGIN_ICON);
@@ -360,6 +366,11 @@ test("真实回环 HTTP 与 MCP 沿用原 ID、旧批注和隐私范围，目录
 test("独立构建入口在 Node 和 Electron 的服务 Worker 内加载插件、检索并导出", t => {
   const { dataDir, root, builtinDir } = fixture(t);
   fs.writeFileSync(path.join(root, filename), archive());
+  for (const [source, sample] of Object.entries(examples)) {
+    const file = path.join(dataDir, source, sample.file);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, sample.events.map(event => JSON.stringify(event)).join("\n") + "\n");
+  }
   const output = path.join(dataDir, "dist/server");
   buildSync({ entryPoints: ["server/index.ts"], bundle: true, format: "esm", platform: "node", target: "node22",
     mainFields: ["module", "main"], outfile: path.join(output, "index.mjs") });
@@ -381,6 +392,18 @@ test("独立构建入口在 Node 和 Electron 的服务 Worker 内加载插件�
         dataDir: process.env.ARCHIVE_DATA_DIR, userHome: process.env.HOME });
       try {
         const get = async (api, options) => (await fetch(app.url + api, options)).json();
+        const { sources } = await get('/api/sources');
+        const assistants = sources.filter(s => s.capabilities.supportsCollaboration);
+        assert.equal(assistants.length, 3);
+        for (const { id } of assistants) {
+          const api = '/api/sources/' + id;
+          const rows = await get(api + '/conversations');
+          assert.equal(rows.items?.length, 1, JSON.stringify(rows));
+          const detail = await get(api + '/conversations/' + rows.items[0].id);
+          assert.equal(detail.messages?.[0]?.text, 'sample-needle', id + JSON.stringify(detail));
+          const hits = await get(api + '/search?q=sample-needle');
+          assert.equal(hits.hits.length, 1);
+        }
         const list = await get('/api/sources/aistudio/conversations');
         assert.equal(list.items?.length, 1, JSON.stringify(list));
         const hits = await get('/api/sources/aistudio/search?q=needle');
@@ -407,4 +430,173 @@ test("独立构建入口在 Node 和 Electron 的服务 Worker 内加载插件�
     assert.match(result, /export OK/);
     t.diagnostic(result.trim().split("\n").at(-1)!);
   }
+});
+
+const thread = "12345678-1111-4444-aaaa-111111111111";
+const examples = {
+  codex: {
+    file: `sessions/rollout-${thread}.jsonl`,
+    events: [{ type: "session_meta", payload: { id: thread } },
+      { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "sample-needle" }] } },
+      { type: "event_msg", payload: { type: "task_complete" } }],
+  },
+  claude: {
+    file: `projects/test/${thread}.jsonl`,
+    events: [{ type: "user", message: { role: "user", content: "sample-needle" } }, { type: "result" }],
+  },
+  antigravity: {
+    file: `brain/${thread}/.system_generated/logs/transcript.jsonl`,
+    events: [{ type: "USER_INPUT", content: "sample-needle" }, { type: "PLANNER_RESPONSE", content: "done" }],
+  },
+};
+for (const [source, example] of Object.entries(examples)) {
+  test(`${source} 单包在 Worker 中执行扫描、读取、检索、探活、配置转换和唤醒计划，撤权后不能继续调用`, async t => {
+    const { dataDir, start } = fixture(t);
+    const host = start();
+    const manifest = host.manifest(source)!;
+    const root = path.join(dataDir, source);
+    const file = path.join(root, example.file);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, example.events.map(event => JSON.stringify(event)).join("\n") + "\n");
+    host.setRootDir(source, root);
+    const list = await host.invoke<{ summary: ConversationSummary }[]>(source, "scanSummaries");
+    assert.equal(list[0]?.summary.id, thread);
+    const read = () => host.invoke<ConversationDetail>(source, "readDetail", thread, { live: true });
+    assert.equal((await read()).messages[0].text, "sample-needle");
+    assert.equal((await host.invoke<SearchHit[]>(source, "searchConversations", "sample-needle"))[0].conversationId, thread);
+    const probe = () => host.invoke<{ activityState: string }>(source, "probeActivity", thread, list[0].summary);
+    assert.equal((await probe()).activityState, "idle");
+    const plan = () => buildCliLaunchArgs(source, thread, "隔离样本", host);
+    assert.equal((await plan()).commandKey, manifest.cli!.commandKey);
+    const launch = { entry: path.join(dataDir, "hook-bridge.mjs"), dataDir, executable: process.execPath, electron: false };
+    const preview = () => configureHooks({ harness: source, scope: "global" }, launch, "install", false, dataDir, host);
+    const files = (await preview()).files;
+    assert.ok(files[0].snippet.includes(`--protocol=${manifest.sourceCapabilities!.hookProtocol}`));
+    assert.equal(fs.existsSync(files[0].path), false);
+    host.setPermission(source, "edit_client_config", false);
+    await assert.rejects(preview(), /授权/);
+    await assert.rejects(host.invoke(source, "planClientConnect", {}), /授权/);
+    host.setPermission(source, "spawn_cli", false);
+    await assert.rejects(plan(), /授权/);
+    host.setPermission(source, "live_status", false);
+    await assert.rejects(probe(), /授权/);
+    assert.equal((await read()).activityState, undefined);
+    host.setPermission(source, "read_sessions", false);
+    await assert.rejects(read(), /授权/);
+    host.reloadPlugin(source);
+    await assert.rejects(host.invoke(source, "scanSummaries"), /授权/);
+  });
+}
+
+test("同级白名单严格限定单段名称，双目录合并不跟随目录联接，主目录禁止回退", async t => {
+  const { dataDir, start, manifest } = fixture(t);
+  for (const name of ["..", "dir/child", "dir\\child", "..\\hidden", "C:outside", ".", "bad..name", "__proto__"]) {
+    assert.throws(() => validatePluginManifest({ ...manifest, sourceCapabilities: { siblingDirs: [name] } }), /siblingDirs/);
+  }
+  const host = start();
+  const ide = path.join(dataDir, "antigravity"), cli = path.join(dataDir, "antigravity-cli");
+  fs.mkdirSync(ide);
+  const file = path.join(cli, examples.antigravity.file);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{"type":"USER_INPUT","content":"sibling"}\n');
+  host.setRootDir("antigravity", ide);
+  const read = () => host.invoke<ConversationDetail | null>("antigravity", "readDetail", thread);
+  assert.equal((await read())?.clientChannel, "cli");
+  const moved = path.join(dataDir, "private");
+  fs.renameSync(cli, moved);
+  fs.symlinkSync(moved, cli, process.platform === "win32" ? "junction" : "dir");
+  assert.equal(await read(), null);
+  host.reloadPlugin("antigravity");
+  assert.equal(await read(), null);
+  const box = createPluginToolbox({ manifest: host.manifest("antigravity")!, rootDir: ide, grantedPermissions: ["read_sessions"] });
+  t.after(() => box.dispose());
+  await assert.rejects(box.ctx.fs!.readdir("../antigravity-cli"), /根目录/);
+  await assert.rejects(box.ctx.extraRoots!["antigravity-cli"].fs.readdir(), /根目录/);
+  assert.equal(box.ctx.extraRoots!.private, undefined);
+  const denied = createPluginToolbox({ manifest: host.manifest("antigravity")!, rootDir: ide, grantedPermissions: [] });
+  assert.equal(denied.ctx.extraRoots, undefined);
+});
+
+test("HTTP 公布清单能力，附件拒绝链接重定向，撤权立即更新两个列表和读取入口", async t => {
+  const { dataDir, root, start } = fixture(t);
+  const pluginHost = start();
+  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+    dataDir, pluginHost, env: { CODEX_HOME: root, AGY_DIR: root, CLAUDE_HOME: root, AISTUDIO_ARCHIVE_DIR: root },
+  });
+  const { server } = createArchiveHttpServerWithContext({ dataDir, userHome: dataDir, registry,
+    mailbox: new ContextMailbox(dataDir, pluginHost), mcpConfigStore: new McpConfigStore(dataDir), serveStatic: false, port: 0 });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== "string");
+  const get = (endpoint: string) => fetch(`http://127.0.0.1:${addr.port}/api/${endpoint}`);
+  const attachment = (name: string) => get(`sources/codex/attachment?path=${encodeURIComponent(name)}`);
+  const dir = path.join(root, "attachments");
+  const file = path.join(dir, "image.png");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, "isolated-image");
+  const privateDir = path.join(dataDir, "other");
+  fs.mkdirSync(privateDir);
+  fs.writeFileSync(path.join(privateDir, "image.png"), "private");
+  fs.symlinkSync(privateDir, path.join(dir, "linked"), process.platform === "win32" ? "junction" : "dir");
+  try {
+    async function caps() {
+      const { sources } = await (await get("sources")).json() as ReturnType<SourcePluginRegistry["getStatusResponse"]>;
+      const { plugins } = await (await get("plugins")).json() as ReturnType<SourcePluginRegistry["listPackages"]>;
+      for (const source of sources) assert.deepEqual(source.capabilities, plugins.find(p => p.id === source.id)?.capabilities);
+      return Object.fromEntries(sources.map(s => [s.id, s.capabilities]));
+    }
+    const before = await caps();
+    assert.deepEqual(before.codex.wakeableChannels, ["desktop", "cli"]);
+    assert.equal(before.claude.hookProtocol, "claude_hooks");
+    assert.equal(before.codex.promptTrimMode, "strip_prompt_wrappers");
+    assert.equal(before.antigravity.hookProtocol, "antigravity_hooks");
+    assert.deepEqual(before.antigravity.wakeableChannels, ["cli"]);
+    assert.equal(before.aistudio.supportsCollaboration, false);
+    assert.equal(await (await attachment(file)).text(), "isolated-image");
+    assert.equal((await attachment(path.join(dir, "linked/image.png"))).status, 403);
+    assert.equal((await attachment(path.join(privateDir, "image.png"))).status, 403);
+    pluginHost.setPermission("codex", "spawn_cli", false);
+    pluginHost.setPermission("codex", "edit_client_config", false);
+    pluginHost.setPermission("codex", "live_status", false);
+    const after = await caps();
+    assert.deepEqual(after.codex.wakeableChannels, []);
+    assert.equal(after.codex.hookProtocol, undefined);
+    assert.equal((await get(`live/update?source=codex&id=${thread}`)).status, 403);
+    pluginHost.setPermission("codex", "read_sessions", false);
+    assert.equal((await attachment(file)).status, 403);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test("新插件 ID 的协作目标、深链、MCP 工具及唤醒规则来自清单", async t => {
+  const { start, dataDir, builtinDir, root, manifest } = fixture(t);
+  const id = "demo-assistant";
+  const dir = path.join(builtinDir, id);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({
+    ...manifest, id, rootEnv: ["DEMO_ROOT"], permissions: ["read_sessions", "live_status", "spawn_cli"],
+    cli: { commandKey: "demo" }, sourceCapabilities: {
+      supportsCollaboration: true, deepLinkPrefixes: ["demo://chat/"], wakeableChannels: ["cli"],
+    },
+  }));
+  fs.writeFileSync(path.join(dir, "main.js"), `exports.buildWakePlan = (ctx, mail) => ({
+    commandKey: ctx.manifest.cli.commandKey, args: [mail.targetConversationId], stdinText: mail.text,
+  });`);
+  const host = start();
+  const registry = new SourcePluginRegistry([packageSource(host.manifest(id)!)], { pluginHost: host, dataDir, env: { DEMO_ROOT: root } });
+  const target = { targetSource: id, targetConversationId: "DEMO://chat/EXAMPLE/" };
+  assert.equal(mailTarget(target, false, host).targetConversationId, "example");
+  const mailbox = new ContextMailbox(dataDir, host);
+  const item = await mailbox.enqueue({ ...target, content: "sample" }, "web");
+  assert.equal(item.targetConversationId, "example");
+  const tools = () => buildEffectiveMcpTools(["archive_pull_context"], [id], registry.collaborationIds());
+  const properties = tools()[0].inputSchema.properties as { targetSource: { enum: string[] } };
+  assert.deepEqual(properties.targetSource.enum, [id]);
+  assert.equal(registry.canWake(id, "desktop"), false);
+  assert.equal(registry.canWake(id, "cli"), true);
+  assert.deepEqual(await buildCliLaunchArgs(id, "example", "sample", host), { commandKey: "demo", args: ["example"], stdinText: "sample" });
+  host.setPermission(id, "spawn_cli", false);
+  assert.equal(registry.canWake(id, "cli"), false);
+  await registry.updateSource(id, { enabled: false });
+  assert.deepEqual(tools(), []);
+  assert.throws(() => mailTarget(target, false, host), /目标客户端/);
 });

@@ -14,9 +14,9 @@ import {
   parseClaudeJsonl,
 } from "../shared/providers/claude-parser";
 import { LocalMetaStore } from "../server/meta-store";
-import { AntigravityArchiveInstance } from "../server/providers/antigravity";
+import { AntigravityArchiveInstance } from "./reader-fixtures";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
-import { ClaudeArchiveInstance } from "../server/providers/claude";
+import { ClaudeArchiveInstance } from "./reader-fixtures";
 
 const require = createRequire(import.meta.url);
 

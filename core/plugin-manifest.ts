@@ -6,27 +6,9 @@ export type PluginPermission =
   | "spawn_cli"
   | "edit_client_config";
 
-export interface SourceCapabilitiesManifest {
-  supportsClientFileImport?: boolean;
-  supportsDeepLink?: boolean;
-  deepLinkPlaceholder?: string;
-  deepLinkPrefixes?: string[];
-  acceptsUuidDeepLink?: boolean;
-  externalOpenLabel?: string;
-  supportsArchivedScope?: boolean;
-  supportsInternalScope?: boolean;
-  supportsCliScope?: boolean;
-  cliScopeLabel?: string;
-  supportsWorkspaceCwd?: boolean;
-  supportsToolCalls?: boolean;
-  supportsGrounding?: boolean;
-  /** 支持后台直接唤醒续跑的通道列表，例如 ["cli"] 或 ["desktop", "cli"]；空数组表示仅支持原窗口带入 */
-  wakeableChannels?: string[];
-  /** 当目标会话所属通道不支持后台直接唤醒时的前端提示文案 */
-  cannotWakeHint?: string;
-  /** 在跨会话协作文本中展示的正文清洗模式："default" | "strip_prompt_wrappers" */
-  promptTrimMode?: "default" | "strip_prompt_wrappers";
-}
+export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
+export interface CliSpec { errors?: Array<{ contains: string; message: string }>; commandKey: string; appxPrefix?: string; localBin?: string }
+export interface ConfigFiles { global: string; workspace: string; mcp: string; featureFile?: string }
 
 export interface ExporterOptionSpec {
   key: string;
@@ -59,6 +41,11 @@ export interface PluginManifest {
   permissions: PluginPermission[];
   defaultEnabled?: boolean;
   defaultDirHint?: string;
+  order?: number;
+  metadataKey?: "filename";
+  rootEnv?: string[];
+  cli?: CliSpec;
+  configFiles?: ConfigFiles;
   sourceCapabilities?: SourceCapabilitiesManifest;
   exporterSpec?: ExporterSpecManifest;
 }
@@ -86,16 +73,41 @@ function strings(value: unknown, key: string): asserts value is string[] {
   for (const item of value) text(item, key);
 }
 
+function safeSegment(part: string) {
+  return /^(?!.*\.\.)(?!.*\.$)[a-zA-Z0-9._-]{1,128}$/.test(part) && !Object.hasOwn(Object.prototype, part);
+}
+function relative(value: unknown, key: string) {
+  text(value, key);
+  check(value.split("/").every(safeSegment), key);
+}
+
 function validateCapabilities(value: unknown) {
-  const booleans = ["supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
+  const booleans = ["supportsCollaboration", "supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
     "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd",
     "supportsToolCalls", "supportsGrounding"];
-  const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint"];
-  const lists = ["deepLinkPrefixes", "wakeableChannels"];
-  const caps = record(value, [...booleans, ...labels, ...lists, "promptTrimMode"], "sourceCapabilities");
+  const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint", "hookSetupHint", "clipboardPrefix"];
+  const lists = ["deepLinkPrefixes", "wakeableChannels", "siblingDirs", "attachmentDirs"];
+  const caps = record(value, [...booleans, ...labels, ...lists, "promptTrimMode", "hookProtocol", "mcpSnippets"], "sourceCapabilities");
   for (const key of booleans) if (key in caps) check(typeof caps[key] === "boolean", key);
   for (const key of labels) if (key in caps) text(caps[key], key);
   for (const key of lists) if (key in caps) strings(caps[key], key);
+  if ("hookProtocol" in caps) check(caps.hookProtocol === "claude_hooks" || caps.hookProtocol === "antigravity_hooks", "hookProtocol");
+  if ("mcpSnippets" in caps) {
+    check(Array.isArray(caps.mcpSnippets), "mcpSnippets");
+    const snippetKeys = new Set<string>();
+    for (const rawSnippet of caps.mcpSnippets) {
+      const item = record(rawSnippet, ["key", "label", "template"], "mcpSnippet");
+      identifier(item.key, "mcpSnippet.key");
+      check(!snippetKeys.has(item.key as string), "mcpSnippet.key");
+      snippetKeys.add(item.key as string);
+      text(item.label, "mcpSnippet.label");
+      check(typeof item.template === "string" && item.template.trim().length > 0 && !item.template.includes("\0"), "mcpSnippet.template");
+    }
+  }
+  for (const key of ["siblingDirs", "attachmentDirs"]) {
+    for (const part of (caps[key] as string[] | undefined) ?? []) check(safeSegment(part), key);
+  }
+  if ("clipboardPrefix" in caps) check(safeSegment(String(caps.clipboardPrefix)), "clipboardPrefix");
   if ("promptTrimMode" in caps) check(caps.promptTrimMode === "default" || caps.promptTrimMode === "strip_prompt_wrappers", "promptTrimMode");
 }
 
@@ -124,7 +136,7 @@ function validateExporter(value: unknown) {
 /** 仅校验静态 JSON。所有路径、授权和启用状态仍由宿主决定。 */
 export function validatePluginManifest(value: unknown): PluginManifest {
   const m = record(value, ["schemaVersion", "id", "name", "title", "version", "description", "author", "homepage",
-    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "sourceCapabilities", "exporterSpec"], "manifest");
+    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "configFiles", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
   check(m.schemaVersion === 1, "schemaVersion");
   identifier(m.id, "id");
   for (const key of ["name", "title", "description"]) text(m[key], key);
@@ -143,10 +155,37 @@ export function validatePluginManifest(value: unknown): PluginManifest {
   if ("defaultEnabled" in m) check(typeof m.defaultEnabled === "boolean", "defaultEnabled");
   if (m.kind === "source") {
     check(!("exporterSpec" in m), "exporterSpec");
+    if ("order" in m) check(Number.isSafeInteger(m.order), "order");
+    if ("metadataKey" in m) check(m.metadataKey === "filename", "metadataKey");
+    if ("rootEnv" in m) {
+      strings(m.rootEnv, "rootEnv");
+      check(m.rootEnv.every(k => /^[A-Z][A-Z0-9_]+$/.test(k)), "rootEnv");
+    }
+    if ("cli" in m) {
+      const cli = record(m.cli, ["commandKey", "appxPrefix", "localBin", "errors"], "cli");
+      identifier(cli.commandKey, "commandKey");
+      if ("errors" in cli) {
+        check(Array.isArray(cli.errors), "cli.errors");
+        for (const entry of cli.errors) {
+          const rule = record(entry, ["contains", "message"], "cli.errors");
+          text(rule.contains, "contains"); text(rule.message, "message");
+        }
+      }
+      if ("appxPrefix" in cli) { text(cli.appxPrefix, "appxPrefix"); check(safeSegment(cli.appxPrefix), "appxPrefix"); }
+      if ("localBin" in cli) relative(cli.localBin, "localBin");
+      check(m.permissions.includes("spawn_cli"), "spawn_cli");
+    }
+    if ("configFiles" in m) {
+      const config = record(m.configFiles, ["global", "workspace", "mcp", "featureFile"], "configFiles");
+      for (const key of ["global", "workspace", "mcp"]) relative(config[key], key);
+      if ("featureFile" in config) relative(config.featureFile, "featureFile");
+      check(m.permissions.includes("edit_client_config"), "edit_client_config");
+    }
     if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
     if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
   } else {
     check(!("sourceCapabilities" in m) && !("defaultDirHint" in m), "sourceCapabilities");
+    check(!("cli" in m || "configFiles" in m || "rootEnv" in m), "exporter");
     validateExporter(m.exporterSpec);
   }
   return value as PluginManifest;

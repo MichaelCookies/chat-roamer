@@ -240,6 +240,14 @@ export function useSourcesStore() {
   const enabledPlugins = computed(() =>
     state.plugins.filter((p) => p.enabled),
   );
+  const collaborativePlugins = computed(() =>
+    state.plugins.filter((p) => Boolean(p.capabilities.supportsCollaboration)),
+  );
+  const connectablePlugins = computed(() =>
+    state.plugins.filter(
+      (p) => Boolean(p.capabilities.supportsCollaboration && p.capabilities.hookProtocol),
+    ),
+  );
   const pendingQueueCount = computed(
     () =>
       state.mailboxView?.items.filter((m) => isPendingMail(m)).length ?? 0,
@@ -253,6 +261,31 @@ export function useSourcesStore() {
 
   function getPlugin(sourceId: SourceId): SourcePluginSummary | undefined {
     return state.plugins.find((p) => p.id === sourceId);
+  }
+
+  function getPluginLabel(sourceId: SourceId): string {
+    return getPlugin(sourceId)?.name || sourceId;
+  }
+
+  function canPluginWakeChannel(sourceId: SourceId, channel?: string): boolean {
+    const channels = getPlugin(sourceId)?.capabilities.wakeableChannels;
+    return Boolean(channels?.includes(channel ?? "desktop"));
+  }
+
+  function getCannotWakeHint(sourceId: SourceId, channel?: string): string | undefined {
+    if (canPluginWakeChannel(sourceId, channel)) return undefined;
+    return getPlugin(sourceId)?.capabilities.cannotWakeHint;
+  }
+
+  function matchPluginIdByUri(uri?: string): string | undefined {
+    const trimmed = uri?.trim();
+    if (!trimmed) return undefined;
+    const lower = trimmed.toLowerCase();
+    return state.plugins.find((p) =>
+      p.capabilities.deepLinkPrefixes?.some((prefix) =>
+        lower.startsWith(prefix.toLowerCase()),
+      ),
+    )?.id;
   }
 
   function getBucket(sourceId: SourceId): SourceBucket {
@@ -612,10 +645,16 @@ export function useSourcesStore() {
   return {
     state,
     enabledPlugins,
+    collaborativePlugins,
+    connectablePlugins,
     pendingQueueCount,
     standbyCount,
     activeCollabCount,
     getPlugin,
+    getPluginLabel,
+    canPluginWakeChannel,
+    getCannotWakeHint,
+    matchPluginIdByUri,
     getBucket,
     firstConversationId,
     loadStatus,

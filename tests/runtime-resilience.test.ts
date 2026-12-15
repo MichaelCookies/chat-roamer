@@ -15,11 +15,11 @@ import { acquireMailboxLock } from "../server/mailbox-lock";
 import { McpConfigStore } from "../server/mcp-config";
 import { McpGateway } from "../server/mcp-gateway";
 import { LocalMetaStore } from "../server/meta-store";
-import { logActivity } from "../server/providers/activity";
-import { AntigravityArchiveInstance } from "../server/providers/antigravity";
+import { logActivity } from "./reader-fixtures";
+import { AntigravityArchiveInstance } from "./reader-fixtures";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
-import { CodexArchiveInstance } from "../server/providers/codex";
-import { readThreadHistoryAggregates, searchThreadHistorySqlite } from "../server/providers/codex/sqlite-reader";
+import { CodexArchiveInstance } from "./reader-fixtures";
+import { readThreadHistoryAggregates, searchThreadHistorySqlite } from "./reader-fixtures";
 import { IndexRefresh } from "../server/providers/index-refresh";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { discoverRunningMcpUrl, resolveWindowsDesktopDataDirs } from "../server/runtime-discovery";
@@ -277,7 +277,7 @@ test("端口被占时报告实际监听端口，静态目录边界和无效编�
   assert.equal(isValidLocalHostHeader("[::1]:8080"), true);
 });
 
-test("Codex 引号 TOML 表头可安装、同步和卸载，保留邻表", (t) => {
+test("Codex 引号 TOML 表头可安装、同步和卸载，保留邻表", async (t) => {
   const root = temporary(t);
   const launch = { entry: path.join(root, "hook-bridge.mjs"), dataDir: root, executable: process.execPath, electron: false };
   fs.writeFileSync(launch.entry, "");
@@ -286,11 +286,11 @@ test("Codex 引号 TOML 表头可安装、同步和卸载，保留邻表", (t) =
   for (const quote of ["'", '"']) {
     const header = `[mcp_servers.${quote}chat-roamer${quote}] # managed`;
     fs.writeFileSync(config, `${header}\nurl = "old"\n[mcp_servers.demo]\ncommand = 'ok'\n`);
-    connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "install", root);
+    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "install", root);
     const installed = fs.readFileSync(config, "utf8");
     assert.ok(installed.includes(header));
     assert.match(installed, /19190/);
-    connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "uninstall", root);
+    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "uninstall", root);
     assert.doesNotMatch(fs.readFileSync(config, "utf8"), /chat-roamer/);
     assert.match(fs.readFileSync(config, "utf8"), /command = 'ok'/);
   }
@@ -476,7 +476,7 @@ test("智能分级投递：空闲 Codex 在 wake_on_stop 下自动唤醒，运�
   releaseWake.release();
 });
 
-test("runtime-discovery 优先读取 ChatRoamer/storage-config.json 中的自定义数据目录并回落默认英文 data 目录", (t) => {
+test("runtime-discovery 优先读取 ChatRoamer/storage-config.json 中的自定义数据目录并回落默认英文 data 目录", async (t) => {
   const root = temporary(t);
   const appData = path.join(root, "AppData");
   const baseDir = path.join(appData, "ChatRoamer");

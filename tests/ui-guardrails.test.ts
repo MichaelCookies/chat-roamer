@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { builtinHost } from "../core/plugin-host";
+import { DEFAULT_PLUGIN_ICON } from "../core/plugin-manifest";
 
 const ROOT = process.cwd();
 
@@ -455,5 +457,34 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
     assert.ok(src.includes("PendingMailCard"), `${relPath} 必须复用共享组件 PendingMailCard`);
+  }
+});
+
+test("前后端核心模块（core / server / src）零硬编码具体数据源或助手 ID，且内置图标全部通过净化", () => {
+  const hardcodedIdRe = /['"](?:aistudio|codex|claude|antigravity)['"]/;
+  const targetFiles = [
+    ...listFiles("core", ".ts"),
+    ...listFiles("server", ".ts"),
+    ...listFiles("src", ".ts"),
+    ...listFiles("src", ".vue"),
+  ];
+  assert.ok(targetFiles.length > 0);
+  for (const file of targetFiles) {
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+    for (const [idx, line] of lines.entries()) {
+      const match = line.match(hardcodedIdRe);
+      assert.equal(
+        match,
+        null,
+        `${path.relative(ROOT, file)}:${idx + 1} 出现硬编码来源或助手 ID：${match?.[0] ?? ""}`,
+      );
+    }
+  }
+
+  const builtinIds = builtinHost.listPlugins().filter((p) => p.origin === "builtin").map((p) => p.id);
+  assert.equal(builtinIds.length, 5, `应发现 5 个内置单包插件，实际为：${builtinIds.join(", ")}`);
+  for (const id of builtinIds) {
+    const svg = builtinHost.getIcon(id);
+    assert.ok(svg && svg !== DEFAULT_PLUGIN_ICON, `内置插件 ${id} 的 icon.svg 未通过安全净化或回退为了默认图标`);
   }
 });

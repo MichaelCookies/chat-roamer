@@ -7,7 +7,6 @@ import type {
   McpToolName,
   StandbySessionInfo,
 } from "../../shared/types";
-import { iconForPlugin } from "../icons";
 import {
   fetchActiveTasks,
   fetchLiveUpdate,
@@ -24,6 +23,7 @@ import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 interface CollabSide {
@@ -32,6 +32,7 @@ interface CollabSide {
   title: string;
   cwd?: string;
   sourceUri?: string;
+  clientChannel?: "desktop" | "cli";
   running: boolean;
 }
 
@@ -41,8 +42,6 @@ const REQUIRED_MCP_TOOLS: McpToolName[] = [
   "archive_enqueue_context",
 ];
 
-const HARNESS_ORDER: Harness[] = ["codex", "claude", "antigravity"];
-
 const props = defineProps<{
   open: boolean;
   currentSource: Harness;
@@ -50,6 +49,7 @@ const props = defineProps<{
   currentTitle: string;
   currentCwd?: string;
   currentSourceUri?: string;
+  currentClientChannel?: "desktop" | "cli";
   currentRunning: boolean;
 }>();
 
@@ -113,11 +113,9 @@ function normalizeCwdKey(raw?: string): string {
   return raw.trim().replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
 }
 
-function harnessDisplayName(source: Harness): string {
-  if (source === "codex") return "Codex";
-  if (source === "claude") return "Claude Code";
-  return "Antigravity";
-}
+const collaborativeIds = computed(() =>
+  sources.collaborativePlugins.value.map((p) => p.id),
+);
 
 function stopPolling() {
   if (pollTimer) {
@@ -154,6 +152,7 @@ const currentSide = computed<CollabSide>(() => ({
   title: props.currentTitle,
   cwd: props.currentCwd,
   sourceUri: props.currentSourceUri,
+  clientChannel: props.currentClientChannel,
   running: props.currentRunning,
 }));
 
@@ -161,7 +160,7 @@ const candidateConversations = computed<ConversationSummary[]>(() => {
   const selfId = props.currentConversationId.toLowerCase();
   const selfCwd = normalizeCwdKey(props.currentCwd);
   const items: ConversationSummary[] = [];
-  for (const h of HARNESS_ORDER) {
+  for (const h of collaborativeIds.value) {
     const plugin = sources.getPlugin(h);
     if (!plugin?.enabled) continue;
     const bucket = sources.getBucket(h);
@@ -212,6 +211,7 @@ const selectedPartnerSide = computed<CollabSide | null>(() => {
     title: p.title,
     cwd: p.cwd,
     sourceUri: p.sourceUri,
+    clientChannel: p.clientChannel,
     running: p.activityState === "writing" || p.activityState === "waiting_tool",
   };
 });
@@ -240,8 +240,10 @@ const cliStatus = computed(() => sources.state.mailboxView?.cli);
 
 function canAutoWakeSide(side: CollabSide | null): boolean {
   if (!side) return false;
-  if (side.source !== "codex" && side.source !== "claude") return false;
-  return Boolean(cliStatus.value?.[side.source]);
+  return (
+    sources.canPluginWakeChannel(side.source, side.clientChannel) &&
+    Boolean(cliStatus.value?.[side.source])
+  );
 }
 
 const preferZeroSwitch = computed(
@@ -408,11 +410,12 @@ watch(
     guideZeroSwitchMode.value = false;
     if (!isOpen) return;
 
+    await sources.loadStatus();
     await Promise.all([
       sources.loadMcpStatus(true),
       sources.loadClientConnections(),
       sources.loadMailbox(),
-      ...HARNESS_ORDER.map((h) => {
+      ...collaborativeIds.value.map((h) => {
         const plugin = sources.getPlugin(h);
         if (!plugin?.enabled) return Promise.resolve();
         const bucket = sources.getBucket(h);
@@ -547,9 +550,11 @@ async function startAutoCollab() {
     if (zeroSwitch && master) {
       const pairingContent = buildMasterPairingMailContent({
         masterSource: master.source,
+        masterSourceLabel: sources.getPluginLabel(master.source),
         masterId: master.id,
         masterTitle: master.title,
         standbySource: standby.source,
+        standbySourceLabel: sources.getPluginLabel(standby.source),
         standbyId: standby.id,
         standbyTitle: standby.title,
         chainId,
@@ -571,13 +576,19 @@ async function startAutoCollab() {
     } else {
       const standbyContent = buildStandbyProtocolMailContent({
         selfSource: standby.source,
+        selfSourceLabel: sources.getPluginLabel(standby.source),
         selfId: standby.id,
         selfTitle: standby.title,
         maxHops: maxHops.value,
         idleMinutes: idleMinutes.value,
         chainId,
         partner: master
-          ? { source: master.source, id: master.id, title: master.title }
+          ? {
+              source: master.source,
+              sourceLabel: sources.getPluginLabel(master.source),
+              id: master.id,
+              title: master.title,
+            }
           : undefined,
       });
       const standbyPayload = {
@@ -595,9 +606,11 @@ async function startAutoCollab() {
       if (master) {
         const pairingContent = buildMasterPairingMailContent({
           masterSource: master.source,
+          masterSourceLabel: sources.getPluginLabel(master.source),
           masterId: master.id,
           masterTitle: master.title,
           standbySource: standby.source,
+          standbySourceLabel: sources.getPluginLabel(standby.source),
           standbyId: standby.id,
           standbyTitle: standby.title,
           chainId,
@@ -671,13 +684,19 @@ async function switchGuideToWindowStandby() {
   try {
     const standbyContent = buildStandbyProtocolMailContent({
       selfSource: standby.source,
+      selfSourceLabel: sources.getPluginLabel(standby.source),
       selfId: standby.id,
       selfTitle: standby.title,
       maxHops: maxHops.value,
       idleMinutes: idleMinutes.value,
       chainId,
       partner: master
-        ? { source: master.source, id: master.id, title: master.title }
+        ? {
+            source: master.source,
+            sourceLabel: sources.getPluginLabel(master.source),
+            id: master.id,
+            title: master.title,
+          }
         : undefined,
     });
     await updateMailbox("enqueue", {
@@ -845,7 +864,7 @@ async function handleStopStandby() {
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
                 <span style="color: var(--m3-primary); font-weight: 600; flex-shrink: 0">待命接活方</span>
                 <template v-if="plannedStandbySide">
-                  <AppIcon :name="iconForPlugin(plannedStandbySide.source)" :size="14" style="flex-shrink: 0" />
+                  <PluginIcon :plugin-id="plannedStandbySide.source" :size="14" style="flex-shrink: 0" />
                   <strong style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                     {{ plannedStandbySide.title }}
                   </strong>
@@ -855,7 +874,7 @@ async function handleStopStandby() {
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
                 <span style="color: var(--m3-on-surface-variant); font-weight: 600; flex-shrink: 0">主控派活方</span>
                 <template v-if="plannedMasterSide">
-                  <AppIcon :name="iconForPlugin(plannedMasterSide.source)" :size="14" style="flex-shrink: 0" />
+                  <PluginIcon :plugin-id="plannedMasterSide.source" :size="14" style="flex-shrink: 0" />
                   <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                     {{ plannedMasterSide.title }}
                   </span>
@@ -886,7 +905,7 @@ async function handleStopStandby() {
                 全部
               </button>
               <button
-                v-for="h in HARNESS_ORDER"
+                v-for="h in collaborativeIds"
                 :key="h"
                 type="button"
                 class="md3e-connected-item md3e-connected-item--sm"
@@ -894,8 +913,8 @@ async function handleStopStandby() {
                 :aria-pressed="filterSource === h"
                 @click="filterSource = h"
               >
-                <AppIcon :name="iconForPlugin(h)" :size="13" />
-                <span>{{ harnessDisplayName(h) }}</span>
+                <PluginIcon :plugin-id="h" :size="13" />
+                <span>{{ sources.getPluginLabel(h) }}</span>
               </button>
             </div>
             <input
@@ -925,7 +944,7 @@ async function handleStopStandby() {
             >
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0">
                 <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 0; overflow: hidden">
-                  <AppIcon :name="iconForPlugin(item.source)" :size="14" style="flex-shrink: 0" />
+                  <PluginIcon :plugin-id="item.source" :size="14" style="flex-shrink: 0" />
                   <strong style="font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                     {{ item.title }}
                   </strong>
@@ -1035,7 +1054,7 @@ async function handleStopStandby() {
             <span>免切窗口结对已就绪：无需去伙伴窗口粘贴口令</span>
           </div>
           <p style="margin: 0; font-size: 13px; line-height: 1.55">
-            主控端发送任务时，档案馆会在后台自动拉起 {{ harnessDisplayName(activeStandbyTarget.source) }}《{{ activeStandbyTarget.title }}》处理并回传结果。
+            主控端发送任务时，档案馆会在后台自动拉起 {{ sources.getPluginLabel(activeStandbyTarget.source) }}《{{ activeStandbyTarget.title }}》处理并回传结果。
           </p>
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
             <button
@@ -1055,7 +1074,7 @@ async function handleStopStandby() {
         >
           <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px">
             <AppIcon name="check-circle" :size="18" />
-            <span>待命已就绪：{{ harnessDisplayName(activeStandbyTarget.source) }} 正在自动等待新任务</span>
+            <span>待命已就绪：{{ sources.getPluginLabel(activeStandbyTarget.source) }} 正在自动等待新任务</span>
           </div>
           <p style="margin: 0; font-size: 13px; line-height: 1.55">
             《{{ activeStandbyTarget.title }}》已进入后台挂起等待，其它对话发来的任务会直接被它认领处理。
@@ -1068,7 +1087,7 @@ async function handleStopStandby() {
         >
           <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--m3-primary)">
             <span class="md3e-inline-spinner" aria-hidden="true" />
-            <span>{{ harnessDisplayName(activeStandbyTarget.source) }} 正在处理当前轮次</span>
+            <span>{{ sources.getPluginLabel(activeStandbyTarget.source) }} 正在处理当前轮次</span>
           </div>
           <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant); line-height: 1.55">
             当前轮次完成后将由助手钩子自动接管并切入待命状态，无需手动去窗口发送启动口令。
@@ -1084,7 +1103,7 @@ async function handleStopStandby() {
               {{ copiedFlag ? "已自动复制启动口令，请切回助手窗口粘贴并回车" : "请复制下方启动口令，切回助手窗口粘贴并回车" }}
             </strong>
             <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.5">
-              目标窗口：{{ harnessDisplayName(activeStandbyTarget.source) }} 《{{ activeStandbyTarget.title }}》
+              目标窗口：{{ sources.getPluginLabel(activeStandbyTarget.source) }} 《{{ activeStandbyTarget.title }}》
             </p>
           </div>
 
@@ -1133,7 +1152,7 @@ async function handleStopStandby() {
           style="padding: 14px 16px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 8px"
         >
           <strong style="font-size: 13.5px">
-            主控派活方：{{ harnessDisplayName(guideMasterSide.source) }} 《{{ guideMasterSide.title }}》
+            主控派活方：{{ sources.getPluginLabel(guideMasterSide.source) }} 《{{ guideMasterSide.title }}》
           </strong>
           <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
             待命方就绪后，直接切到主控窗口输入你的真实需求并回车即可，对方伙伴的地址和协作规则会自动附带进上下文。

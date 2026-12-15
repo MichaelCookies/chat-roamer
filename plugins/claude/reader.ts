@@ -1,31 +1,19 @@
-import { IndexRefresh, timeSlice, yieldToIO } from "../index-refresh";
-import { logActivity } from "../activity";
-import { rememberTail, withActivity } from "../../live";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { IndexRefresh, timeSlice, yieldToIO } from "../lib/index-refresh";
 import {
   normalizeMeta,
   toConversationSummary,
-} from "../../../shared/markdown-export";
-import { parseClaudeJsonl } from "../../../shared/providers/claude-parser";
+} from "../../shared/markdown-export";
+import { parseClaudeJsonl } from "../../shared/plugin-parsers";
 import type {
   ArchiveListResponse,
   ConversationDetail,
-  ConversationMeta,
   ConversationSummary,
   SearchHit,
   SearchMatch,
   ThreadKind,
-} from "../../../shared/types";
-import { estimateDetailWeight, LruCache } from "../../lru-cache";
-import { LocalMetaStore } from "../../meta-store";
-import type {
-  ArchiveSourceInstance,
-  ArchiveSourcePlugin,
-  DeepLinkResolution,
-  SourceSearchOptions,
-} from "../types";
+} from "../../shared/types";
+import { estimateDetailWeight, LruCache } from "../../shared/lru-cache";
+import { activity, ReaderIO, path, type SourceSearchOptions, type DeepLinkResolution, type Entry, type FileStat } from "../lib/reader";
 
 const UUID_RE =
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -66,9 +54,6 @@ function sessionStamp(info: ClaudeSessionFileInfo) {
   return JSON.stringify([info.filePath, info.mtimeMs, info.sizeBytes, info.customTitle]);
 }
 
-function metaKey(sessionId: string): string {
-  return `claude:${sessionId}`;
-}
 
 function stripMeta(
   summary: ConversationSummary,
@@ -86,11 +71,10 @@ function buildSnippet(text: string, queryLower: string): string {
   return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
 }
 
-function readCustomTitleFile(sessionDir: string): string | undefined {
+async function readCustomTitleFile(io: ReaderIO, sessionDir: string) {
   const titlePath = path.join(sessionDir, "custom-title.json");
   try {
-    if (!fs.existsSync(titlePath)) return undefined;
-    const raw = JSON.parse(fs.readFileSync(titlePath, "utf-8")) as {
+    const raw = JSON.parse(await io.text(titlePath)) as {
       customTitle?: unknown;
     };
     return typeof raw.customTitle === "string" && raw.customTitle.trim()
@@ -101,10 +85,18 @@ function readCustomTitleFile(sessionDir: string): string | undefined {
   }
 }
 
-export class ClaudeArchiveInstance implements ArchiveSourceInstance {
+export const { rememberTail, withActivity, logActivity } = activity(event => {
+  if (!["assistant", "user", "result"].includes(event.type)) return;
+  const reason = event.message?.stop_reason ?? "";
+  if (event.type === "result" || ["end_turn", "stop_sequence", "max_tokens"].includes(reason)) return "idle";
+  if (reason === "tool_use" || event.message?.content?.some?.(b => b.type === "tool_use")) return "waiting_tool";
+  return "writing";
+});
+
+export class ClaudeArchiveInstance {
   readonly sourceId = "claude";
   private rootDir: string;
-  private readonly metaStore: LocalMetaStore;
+
   private summaryCache = new Map<string, CachedClaudeSummary>();
   private detailCache = new LruCache<string, CachedDetailEntry>({
     maxEntries: 24,
@@ -112,23 +104,17 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
   });
   private readonly index = new IndexRefresh<ClaudeIndexSnapshot>();
 
-  constructor(rootDir: string, metaStore: LocalMetaStore) {
-    this.rootDir = path.resolve(rootDir);
-    this.metaStore = metaStore;
+  constructor(public io: ReaderIO) {
+    this.rootDir = io.root;
   }
 
   getRootDir(): string {
     return this.rootDir;
   }
 
-  async setRootDir(nextDir: string): Promise<ArchiveListResponse> {
-    const resolved = path.resolve(nextDir.trim());
-    const stat = await fs.promises.stat(resolved);
-    if (!stat.isDirectory()) {
-      throw new Error("指定路径不是有效的文件夹");
-    }
-    this.rootDir = resolved;
-    this.summaryCache.clear();
+  async switchRoot(io: ReaderIO): Promise<ArchiveListResponse> {
+    this.rootDir = io.root;
+    this.io = io;
     this.detailCache.clear();
     this.index.reset();
     return this.listConversations({ refresh: true });
@@ -153,8 +139,8 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
   }> {
     const shouldYield = timeSlice();
     const projectsRoot = path.join(this.rootDir, "projects");
-    const rootExists = fs.existsSync(this.rootDir);
-    if (!rootExists || !fs.existsSync(projectsRoot)) {
+    const rootExists = await this.io.exists(this.rootDir);
+    if (!rootExists || !await this.io.exists(projectsRoot)) {
       return {
         dirExists: rootExists,
         projectsDirMtimeMs: -1,
@@ -162,9 +148,9 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
       };
     }
 
-    let projectsStat: fs.Stats;
+    let projectsStat: FileStat;
     try {
-      projectsStat = await fs.promises.stat(projectsRoot);
+      projectsStat = await this.io.stat(projectsRoot);
     } catch {
       return {
         dirExists: false,
@@ -174,33 +160,31 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
     }
 
     const filesById = new Map<string, ClaudeSessionFileInfo>();
-    const projectDirs = await fs.promises.readdir(projectsRoot, {
-      withFileTypes: true,
-    });
+    const projectDirs = await this.io.entries(projectsRoot);
 
     for (const projEntry of projectDirs) {
       if (shouldYield()) await yieldToIO();
-      if (!projEntry.isDirectory()) continue;
+      if (!projEntry.isDirectory) continue;
       const projPath = path.join(projectsRoot, projEntry.name);
-      let entries: fs.Dirent[];
+      let entries: Entry[];
       try {
-        entries = await fs.promises.readdir(projPath, { withFileTypes: true });
+        entries = await this.io.entries(projPath);
       } catch {
         continue;
       }
 
       for (const entry of entries) {
         if (shouldYield()) await yieldToIO();
-        if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+        if (entry.isFile && entry.name.endsWith(".jsonl")) {
           const baseId = entry.name.slice(0, -".jsonl".length).toLowerCase();
           if (onlyId && baseId !== onlyId) continue;
           const fullPath = path.join(projPath, entry.name);
           try {
-            const st = await fs.promises.stat(fullPath);
-            if (!st.isFile() || st.size === 0 || st.size > 64 * 1024 * 1024) {
+            const st = await this.io.stat(fullPath);
+            if (!st.isFile || st.size === 0 || st.size > 64 * 1024 * 1024) {
               continue;
             }
-            const customTitle = readCustomTitleFile(path.join(projPath, baseId));
+            const customTitle = await readCustomTitleFile(this.io, path.join(projPath, baseId));
             filesById.set(baseId, {
               id: baseId,
               filePath: fullPath,
@@ -214,28 +198,26 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
           } catch {
             // ignore unreadable file
           }
-        } else if (entry.isDirectory()) {
+        } else if (entry.isDirectory) {
           if (onlyId && !onlyId.startsWith(`${entry.name.toLowerCase()}__`)) continue;
           const subagentsDir = path.join(projPath, entry.name, "subagents");
-          if (!fs.existsSync(subagentsDir)) continue;
-          let subEntries: fs.Dirent[];
+          if (!await this.io.exists(subagentsDir)) continue;
+          let subEntries: Entry[];
           try {
-            subEntries = await fs.promises.readdir(subagentsDir, {
-              withFileTypes: true,
-            });
+            subEntries = await this.io.entries(subagentsDir);
           } catch {
             continue;
           }
           for (const sub of subEntries) {
             if (shouldYield()) await yieldToIO();
-            if (!sub.isFile() || !sub.name.endsWith(".jsonl")) continue;
+            if (!sub.isFile || !sub.name.endsWith(".jsonl")) continue;
             const subStem = sub.name.slice(0, -".jsonl".length).toLowerCase();
             const subId = `${entry.name.toLowerCase()}__${subStem}`;
             if (onlyId && subId !== onlyId) continue;
             const fullPath = path.join(subagentsDir, sub.name);
             try {
-              const st = await fs.promises.stat(fullPath);
-              if (!st.isFile() || st.size === 0 || st.size > 64 * 1024 * 1024) {
+              const st = await this.io.stat(fullPath);
+              if (!st.isFile || st.size === 0 || st.size > 64 * 1024 * 1024) {
                 continue;
               }
               filesById.set(subId, {
@@ -265,15 +247,14 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
 
   private async loadParsedDetail(
     info: ClaudeSessionFileInfo,
-    allMeta: Record<string, ConversationMeta>,
     forceRefresh = false,
   ): Promise<ConversationDetail | null> {
     const generation = this.index.generation;
     let freshMtime = info.mtimeMs;
     let freshSize = info.sizeBytes;
     try {
-      const st = await fs.promises.stat(info.filePath);
-      if (!st.isFile() || st.size === 0 || st.size > 64 * 1024 * 1024) return null;
+      const st = await this.io.stat(info.filePath);
+      if (!st.isFile || st.size === 0 || st.size > 64 * 1024 * 1024) return null;
       freshMtime = st.mtimeMs;
       freshSize = st.size;
     } catch {
@@ -285,7 +266,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
 
     if (generation !== this.index.generation) return null;
     const fingerprint = sessionStamp({ ...info, mtimeMs: freshMtime, sizeBytes: freshSize });
-    const meta = normalizeMeta(allMeta[metaKey(info.id)]);
+    const meta = normalizeMeta();
     if (!forceRefresh) {
       const cached = this.detailCache.get(info.id);
       if (cached?.fingerprint === fingerprint) {
@@ -298,7 +279,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
 
     let rawText: string;
     try {
-      rawText = await fs.promises.readFile(info.filePath, "utf-8");
+      rawText = await this.io.text(info.filePath);
     } catch {
       return null;
     }
@@ -350,7 +331,6 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
       };
     }
 
-    const allMeta = await this.metaStore.getAll();
     const baseSummaries = new Map<string, Omit<ConversationSummary, "meta">>();
 
     for (const [id, info] of filesById.entries()) {
@@ -363,7 +343,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
           continue;
         }
       }
-      const detail = await this.loadParsedDetail(info, allMeta, forceRefresh);
+      const detail = await this.loadParsedDetail(info, forceRefresh);
       if (detail) {
         baseSummaries.set(id, stripMeta(toConversationSummary(detail)));
       }
@@ -395,7 +375,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
       if (age < INDEX_SOFT_TTL_MS && this.index.snapshot.dirExists) {
         const projectsRoot = path.join(this.rootDir, "projects");
         try {
-          const st = fs.statSync(projectsRoot);
+          const st = await this.io.stat(projectsRoot);
           if (st.mtimeMs === this.index.snapshot.projectsDirMtimeMs) {
             return this.index.snapshot;
           }
@@ -412,10 +392,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
     options: { refresh?: boolean; live?: boolean } = {},
   ): Promise<ArchiveListResponse> {
     const emptyLive = options.live && this.index.snapshot?.filesById.size === 0;
-    const [snapshot, allMeta] = await Promise.all([
-      this.ensureIndex(Boolean(options.refresh || emptyLive), Boolean(options.refresh)),
-      this.metaStore.getAll(),
-    ]);
+    const snapshot = await this.ensureIndex(Boolean(options.refresh || emptyLive), Boolean(options.refresh));
 
     if (!snapshot.dirExists) {
       return {
@@ -436,11 +413,11 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
 
     const shouldYield = timeSlice();
     const items: ConversationSummary[] = [];
-    for (const [id, base] of snapshot.baseSummaries.entries()) {
+    for (const base of snapshot.baseSummaries.values()) {
       if (shouldYield()) await yieldToIO();
       items.push({
         ...base,
-        meta: normalizeMeta(allMeta[metaKey(id)]),
+        meta: normalizeMeta(),
       });
     }
 
@@ -495,7 +472,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
   async probeActivity(item: ConversationSummary) {
     const info = this.index.snapshot?.filesById.get(item.id);
     if (!info) return this.getConversation(item.id);
-    return logActivity(item, info.filePath, () => this.getConversation(item.id));
+    return logActivity(this.io, info.filePath, () => this.getConversation(item.id));
   }
 
   async getConversation(idOrUri: string, _options: { live?: boolean } = {}): Promise<ConversationDetail | null> {
@@ -503,31 +480,17 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
     if (!sessionId) return null;
     const generation = this.index.generation;
     let info = this.index.snapshot?.filesById.get(sessionId);
-    if (!info || !fs.existsSync(info.filePath)) {
+    if (!info || !await this.io.exists(info.filePath)) {
       // 复合 ID 沿用扫描器的命名规则，只对目标文件 stat，不构造其他会话的摘要。
       info = (await this.scanSessionFiles(sessionId)).filesById.get(sessionId);
     } else if (!info.isSubagent) {
-      const customTitle = readCustomTitleFile(path.join(path.dirname(info.filePath), sessionId));
+      const customTitle = await readCustomTitleFile(this.io, path.join(path.dirname(info.filePath), sessionId));
       info = { ...info, customTitle };
     }
-    const allMeta = await this.metaStore.getAll();
     if (!info || generation !== this.index.generation) return null;
-    return this.loadParsedDetail(info, allMeta);
+    return this.loadParsedDetail(info);
   }
 
-  async updateConversationMeta(
-    idOrUri: string,
-    patch: Partial<ConversationMeta>,
-  ): Promise<ConversationMeta | null> {
-    const sessionId = this.resolveSessionId(idOrUri);
-    if (!sessionId) return null;
-    let snapshot = await this.ensureIndex(false);
-    if (!snapshot.filesById.has(sessionId)) {
-      snapshot = await this.ensureIndex(true);
-    }
-    if (!snapshot.filesById.has(sessionId)) return null;
-    return this.metaStore.update(metaKey(sessionId), patch);
-  }
 
   async resolveDeepLink(rawInput: string): Promise<DeepLinkResolution> {
     const sessionId = this.resolveSessionId(rawInput);
@@ -559,10 +522,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
     if (!trimmed) return [];
 
     const { includeThoughts = false, includeInternal = false } = options;
-    const [snapshot, allMeta] = await Promise.all([
-      this.ensureIndex(false),
-      this.metaStore.getAll(),
-    ]);
+    const snapshot = await this.ensureIndex(false);
     if (!snapshot.dirExists) return [];
 
     const queryLower = trimmed.toLowerCase();
@@ -576,7 +536,7 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
       if (!includeInternal && base.threadKind && base.threadKind !== "user") {
         continue;
       }
-      const detail = await this.loadParsedDetail(info, allMeta, false);
+      const detail = await this.loadParsedDetail(info, false);
       if (!detail) continue;
 
       const matches: SearchMatch[] = [];
@@ -647,34 +607,3 @@ export class ClaudeArchiveInstance implements ArchiveSourceInstance {
     return hits;
   }
 }
-
-export const ClaudeSourcePlugin: ArchiveSourcePlugin = {
-  id: "claude",
-  name: "Claude",
-  title: "Claude",
-  description: "本地 Claude 桌面端与 CLI 会话归档。",
-  icon: "claude",
-  defaultEnabled: true,
-  defaultDirHint: "~/.claude",
-  capabilities: {
-    supportsDeepLink: true,
-    deepLinkPlaceholder:
-      "例如：claude://sessions/1f94ca35-8abe-4ec6-9bed-533ddf1c043a",
-    deepLinkPrefixes: ["claude://sessions/", "claude://session/"],
-    acceptsUuidDeepLink: true,
-    supportsInternalScope: true,
-    supportsCliScope: true,
-    cliScopeLabel: "包含 CLI 会话",
-    supportsWorkspaceCwd: true,
-    supportsToolCalls: true,
-  },
-  resolveDefaultDir(env) {
-    const configured = env.CLAUDE_HOME?.trim();
-    return configured
-      ? path.resolve(configured)
-      : path.join(os.homedir(), ".claude");
-  },
-  createInstance({ rootDir, metaStore }) {
-    return new ClaudeArchiveInstance(rootDir, metaStore);
-  },
-};

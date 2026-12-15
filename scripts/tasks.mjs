@@ -39,10 +39,11 @@ async function buildPlugins() {
   for (const dir of fs.readdirSync("plugins", { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
     const source = path.join("plugins", dir.name);
+    if (!fs.existsSync(path.join(source, "manifest.json"))) continue;
     const out = path.join("dist/plugins", dir.name);
     const result = await build({
       entryPoints: [path.join(source, "index.ts")], outfile: path.join(out, "main.js"),
-      bundle: true, platform: "neutral", format: "cjs", target: "es2022", metafile: true,
+      bundle: true, platform: "neutral", format: "cjs", mainFields: ["module", "main"], target: "es2022", metafile: true,
       inject: ["shared/providers/aistudio-parser.ts", "shared/markdown-export.ts"],
     });
     if (Object.values(result.metafile.outputs).some(file => file.imports.length)) {

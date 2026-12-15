@@ -44,14 +44,15 @@ export async function readDetail(ctx: PluginContext, id: string) {
 }
 
 async function scan(ctx: PluginContext, refresh: boolean) {
-  const names = await ctx.fs!.readdir();
+  const names = await ctx.fs!.entries();
   if (refresh) {
     // 强刷时即使文件的长度和 mtime 未变，也必须重建 FTS 对应行。
     summaries.clear();
     await ctx.searchIndex!.removeMissingIds([]);
   }
   const next = new Map<string, Entry>();
-  for (const name of names) {
+  for (const { name, isFile } of names) {
+    if (!isFile) continue;
     if (name.startsWith(".") || /[\\/\0]/.test(name)) continue;
     let detail: ConversationDetail | null;
     let stamp: string;
@@ -102,7 +103,7 @@ function buildSnippet(text: string, queryLower: string): string {
 
 export async function searchConversations(ctx: PluginContext, query: string, options: { includeThoughts?: boolean } = {}) {
   const queryLower = query.trim().toLowerCase();
-  if (!queryLower) return [];
+  if (!queryLower || !(await ctx.fs!.stat("").catch(() => null))?.isDirectory) return [];
   const items = await scanSummaries(ctx);
   const candidates = new Set((await ctx.searchIndex!.search(queryLower, items.length)).map(row => row.id));
   const includeThoughts = !!options.includeThoughts;
@@ -172,4 +173,18 @@ export async function searchConversations(ctx: PluginContext, query: string, opt
 
   hits.sort((a, b) => b.totalMatches - a.totalMatches);
   return hits;
+}
+
+export async function listConversations(ctx: PluginContext, options: { refresh?: boolean } = {}) {
+  const dirExists = !!(await ctx.fs!.stat("").catch(() => null))?.isDirectory;
+  const records = dirExists ? await scanSummaries(ctx, options) : [];
+  const items = records.map(({ summary }) => summary);
+  const totals = { conversations: items.length, turns: 0, tokens: 0, thoughtTokens: 0, groundingReplies: 0 };
+  for (const { stats } of items) {
+    totals.turns += stats.turnCount;
+    totals.tokens += stats.totalTokens;
+    totals.thoughtTokens += stats.thoughtTokens;
+    totals.groundingReplies += stats.groundingCount;
+  }
+  return { archiveDir: ctx.rootDir, source: ctx.pluginId, dirExists, items, totals };
 }

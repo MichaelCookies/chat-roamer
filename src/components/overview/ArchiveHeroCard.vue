@@ -128,7 +128,7 @@ function onFileSelected(event: Event) {
     >
       <circle cx="210" cy="84" r="68" class="hero-art-orbit" />
       <circle
-        v-if="plugin.icon !== 'terminal' && plugin.icon !== 'codex'"
+        v-if="!plugin.capabilities.supportsCollaboration"
         cx="210"
         cy="84"
         r="46"
@@ -144,7 +144,7 @@ function onFileSelected(event: Event) {
         class="hero-art-orbit hero-art-orbit--dashed"
       />
       <polygon
-        v-if="plugin.icon !== 'terminal' && plugin.icon !== 'codex'"
+        v-if="!plugin.capabilities.supportsCollaboration"
         points="210,36 252,60 252,108 210,132 168,108 168,60"
         class="hero-art-orbit"
       />

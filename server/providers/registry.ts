@@ -60,6 +60,36 @@ export class SourcePluginRegistry {
     this.instances.delete(plugin.id);
   }
 
+  capabilities(id: string) {
+    return this.pluginHost.manifest(id) ? this.pluginHost.capabilities(id) : this.plugins.get(id)?.capabilities ?? {};
+  }
+
+  collaborationIds() {
+    this.syncAllConfigs();
+    return this.pluginHost.collaborators().filter(p => this.plugins.has(p.id)).map(p => p.id);
+  }
+
+  canWake(id: string, channel?: string) {
+    const channels = this.capabilities(id).wakeableChannels ?? [];
+    return this.pluginHost.hasPermission(id, "spawn_cli") &&
+      (channel ? channels.includes(channel) : channels.includes("desktop") && channels.includes("cli"));
+  }
+
+  async withChannel<T extends { targetSource?: unknown; targetConversationId?: unknown; targetClientChannel?: unknown }>(
+    input: T, requireWake = false,
+  ) {
+    const id = input.targetSource;
+    if (typeof id !== "string" || !this.collaborationIds().includes(id)) throw new Error("不支持的目标客户端");
+    let channel = typeof input.targetClientChannel === "string" ? input.targetClientChannel : undefined;
+    const cap = this.capabilities(id);
+    if (!this.canWake(id) && typeof input.targetConversationId === "string" && (!channel || requireWake)) {
+      const detail = await this.getEnabledInstance(id)?.getConversation(input.targetConversationId).catch(() => null);
+      channel = detail?.clientChannel ?? channel;
+    }
+    if (requireWake && !this.canWake(id, channel)) throw new Error(cap.cannotWakeHint || "插件未授权或不支持后台唤醒");
+    return channel ? { ...input, targetClientChannel: channel } : input;
+  }
+
   getPluginMeta(sourceId: SourceId): ArchiveSourcePlugin | undefined {
     return this.plugins.get(sourceId);
   }
@@ -128,7 +158,7 @@ export class SourcePluginRegistry {
         rootDir,
         defaultDirHint: plugin.defaultDirHint,
         dirExists,
-        capabilities: plugin.capabilities,
+        capabilities: plugin.sandboxed ? this.capabilities(plugin.id) : plugin.capabilities,
       });
     }
     return out;
@@ -142,7 +172,7 @@ export class SourcePluginRegistry {
     if (!plugin) return null;
 
     const { enabled, rootDir } = this.resolveEffectiveConfig(plugin);
-    if (!enabled) {
+    if (!enabled || (plugin.sandboxed && !this.pluginHost.hasPermission(sourceId, "read_sessions"))) {
       this.instances.delete(sourceId);
       return null;
     }

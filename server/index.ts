@@ -1,3 +1,4 @@
+import { scopedFiles } from "../core/plugin-toolbox";
 import { summaryActivity } from "./providers/activity";
 import { configureHooks, connectClientGlobal, inspectClientConnections, syncConnectedMcpEndpoint, writeWindowsHookWrapper } from "./hook-config";
 import { availableCli, CliSupervisor, resolveMailWorkspaceCwd, type CliRunOptions } from "./context-cli";
@@ -203,7 +204,7 @@ export function createArchiveHttpServerWithContext(
       registry,
       cli: cliRunner ? new CliSupervisor((mail, opts) => cliRunner(mail, opts ?? {})) : undefined,
       configStore: options.mcpConfigStore,
-      mailbox: options.mailbox,
+      mailbox: options.mailbox ?? new ContextMailbox(options.dataDir, registry.pluginHost),
       stdioEntryPath:
         options.stdioEntryPath ?? path.resolve(process.cwd(), "dist/server/mcp.mjs"),
       stdioCommand: options.stdioCommand,
@@ -250,7 +251,7 @@ export function createArchiveHttpServerWithContext(
             const address = server.address();
             const cfg = mcpGateway.getStatus(baseUrl).config;
             sendJson(res, 200, {
-              clients: inspectClientConnections(userHome),
+              clients: await inspectClientConnections(userHome, registry.pluginHost),
               activePort: address && typeof address === "object" ? address.port : port,
               preferredPort: cfg.preferredPort,
             });
@@ -261,7 +262,8 @@ export function createArchiveHttpServerWithContext(
             const unknownSourcesSet = new Set<Harness>();
             let incomplete = false;
             const nowMs = Date.now();
-            for (const sourceId of ["codex", "claude", "antigravity"] as Harness[]) {
+            for (const sourceId of registry.collaborationIds()) {
+              if (!registry.pluginHost.hasPermission(sourceId, "live_status")) continue;
               const inst = registry.getEnabledInstance(sourceId);
               if (!inst) continue;
               let list;
@@ -315,7 +317,11 @@ export function createArchiveHttpServerWithContext(
             return;
           }
           if (method === "GET" && pathname === "/api/live/update") {
-            const source = harness(url.searchParams.get("source"));
+            const source = harness(url.searchParams.get("source"), registry.pluginHost);
+            if (!registry.pluginHost.hasPermission(source, "live_status")) {
+              sendJson(res, 403, { error: "未授权读取实时状态" });
+              return;
+            }
             const id = url.searchParams.get("id");
             const detail = id && await registry.getEnabledInstance(source)?.getConversation(id, { live: true });
             if (!detail) sendJson(res, 404, { error: "当前会话不可用" });
@@ -334,7 +340,7 @@ export function createArchiveHttpServerWithContext(
           if (method === "GET" && pathname === "/api/mailbox") {
             sendJson(res, 200, {
               items: await mailbox.list(),
-              cli: availableCli(),
+              cli: availableCli(registry.pluginHost),
               standbySessions: mailbox.listStandbySessions(),
             });
             return;
@@ -346,37 +352,24 @@ export function createArchiveHttpServerWithContext(
           const body = await readJsonBody(req);
           if (bridge) {
             const event = body.event;
-            const target = harness(body.targetSource);
-            if (event !== "stop" && !(target === "antigravity" && event === "pre_invocation") &&
-                !(target !== "antigravity" && event === "user_prompt_submit")) {
+            const target = harness(body.targetSource, registry.pluginHost);
+            const protocol = registry.capabilities(target).hookProtocol;
+            const promptEvent = protocol === "antigravity_hooks" ? "pre_invocation" : "user_prompt_submit";
+            if (!protocol || (event !== "stop" && event !== promptEvent)) {
               throw new Error("不支持的事件类型");
             }
             const deadline = typeof body.deadline === "number" ? body.deadline : Date.now() + 2200;
-            const item = await mailbox.claim(body, event, () => !res.destroyed && Date.now() < deadline);
+            const item = await mailbox.claim(body, event === "stop" ? "stop" : promptEvent, () => !res.destroyed && Date.now() < deadline);
             sendJson(res, 200, item ? { text: mailText(item) } : {});
           } else if (pathname === "/api/clients/connect") {
-            const client = harness(body.harness);
+            const client = harness(body.harness, registry.pluginHost);
             const action = body.action;
             if (action !== "install" && action !== "uninstall") throw new Error("请选择连接或断开");
             const endpoint = `${baseUrl}/mcp`;
-            const result = connectClientGlobal(client, launch, endpoint, action, userHome);
+            const result = await connectClientGlobal(client, launch, endpoint, action, userHome, registry.pluginHost);
             sendJson(res, 200, result);
           } else if (pathname === "/api/mailbox/enqueue") {
-            let enqueuePayload = body;
-            if (
-              body.targetSource === "antigravity" &&
-              typeof body.targetConversationId === "string" &&
-              body.targetConversationId.trim() &&
-              body.targetClientChannel === undefined
-            ) {
-              const agyDetail = await registry
-                .getEnabledInstance("antigravity")
-                ?.getConversation(body.targetConversationId.trim())
-                .catch(() => null);
-              if (agyDetail?.clientChannel) {
-                enqueuePayload = { ...body, targetClientChannel: agyDetail.clientChannel };
-              }
-            }
+            const enqueuePayload = await registry.withChannel(body);
             sendJson(res, 200, await mailbox.enqueue(enqueuePayload, "web"));
           } else if (pathname === "/api/mailbox/pair") {
             const standbyRaw =
@@ -390,26 +383,9 @@ export function createArchiveHttpServerWithContext(
             if (!standbyRaw || !pairingRaw) {
               throw new Error("需要同时提供待命方与主控方的结对配置");
             }
-            const enrichChannel = async (item: Record<string, unknown>) => {
-              if (
-                item.targetSource === "antigravity" &&
-                typeof item.targetConversationId === "string" &&
-                item.targetConversationId.trim() &&
-                item.targetClientChannel === undefined
-              ) {
-                const agyDetail = await registry
-                  .getEnabledInstance("antigravity")
-                  ?.getConversation(item.targetConversationId.trim())
-                  .catch(() => null);
-                if (agyDetail?.clientChannel) {
-                  return { ...item, targetClientChannel: agyDetail.clientChannel };
-                }
-              }
-              return item;
-            };
             const result = await mailbox.enqueuePair(
-              await enrichChannel(standbyRaw),
-              await enrichChannel(pairingRaw),
+              await registry.withChannel(standbyRaw),
+              await registry.withChannel(pairingRaw),
             );
             sendJson(res, 200, result);
           } else if (pathname === "/api/mailbox/cancel") {
@@ -432,27 +408,8 @@ export function createArchiveHttpServerWithContext(
             });
           } else if (pathname === "/api/mailbox/enqueue-and-run") {
             if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
-            const parsedTarget = mailTarget(body);
-            let enqueuePayload: Record<string, unknown> = { ...body };
-            if (parsedTarget.targetSource === "antigravity") {
-              let channel =
-                body.targetClientChannel === "desktop" || body.targetClientChannel === "cli"
-                  ? body.targetClientChannel
-                  : undefined;
-              if (!channel && parsedTarget.targetConversationId) {
-                const agyDetail = await registry
-                  .getEnabledInstance("antigravity")
-                  ?.getConversation(parsedTarget.targetConversationId)
-                  .catch(() => null);
-                channel = agyDetail?.clientChannel;
-              }
-              if (channel !== "cli") {
-                throw new Error(
-                  "该会话属于 Antigravity IDE 对话，无法由命令行直接接管。请切回 Antigravity 窗口发任意消息或复制收件口令带入",
-                );
-              }
-              enqueuePayload = { ...enqueuePayload, targetClientChannel: "cli" };
-            }
+            const parsedTarget = mailTarget(body, false, registry.pluginHost);
+            const enqueuePayload = await registry.withChannel(body, true);
             // 若目标会话正处于自动待命接收，直接转交待命端认领，避免后台拉起 CLI 与原会话抢锁
             if (mailbox.isTargetStandby(parsedTarget)) {
               const queuedForStandby = await mailbox.enqueue(
@@ -469,7 +426,7 @@ export function createArchiveHttpServerWithContext(
                 "web",
                 async (mail) => {
                   const cwd = await resolveMailWorkspaceCwd(registry, mail);
-                  await executeCli(mail, { cwd });
+                  await executeCli(mail, { cwd, host: registry.pluginHost });
                 },
               );
               sendJson(res, 202, {
@@ -481,24 +438,10 @@ export function createArchiveHttpServerWithContext(
             if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
             const mailId = String(body.id);
             const targetItem = (await mailbox.list()).find((m) => m.id === mailId);
-            if (targetItem && targetItem.targetSource === "antigravity") {
-              let channel = targetItem.targetClientChannel;
-              if (!channel && targetItem.targetConversationId) {
-                const agyDetail = await registry
-                  .getEnabledInstance("antigravity")
-                  ?.getConversation(targetItem.targetConversationId)
-                  .catch(() => null);
-                channel = agyDetail?.clientChannel;
-              }
-              if (channel !== "cli") {
-                throw new Error(
-                  "该会话属于 Antigravity IDE 对话，无法由命令行直接接管。请切回 Antigravity 窗口发任意消息或复制收件口令带入",
-                );
-              }
-            }
+            if (targetItem) await registry.withChannel(targetItem, true);
             const cliRunner = async (mail: import("../shared/types").ContextMail) => {
               const cwd = await resolveMailWorkspaceCwd(registry, mail);
-              await executeCli(mail, { cwd });
+              await executeCli(mail, { cwd, host: registry.pluginHost });
             };
             const runOpts = { allowReviewRetry: body.retryReview === true };
             if (body.wait === true) {
@@ -510,7 +453,7 @@ export function createArchiveHttpServerWithContext(
             const preview = pathname === "/api/hooks/preview";
             const action = preview ? body.action : pathname.split("/").at(-1);
             if (action !== "install" && action !== "uninstall") throw new Error("请选择安装或卸载");
-            sendJson(res, 200, configureHooks(body, launch, action, !preview, userHome));
+            sendJson(res, 200, await configureHooks(body, launch, action, !preview, userHome, registry.pluginHost));
           } else sendJson(res, 404, { error: "接口不存在" });
         } catch (err) {
           sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
@@ -593,9 +536,9 @@ export function createArchiveHttpServerWithContext(
             baseUrl,
           );
           if (typeof body.preferredPort === "number") {
-            syncConnectedMcpEndpoint(
+            await syncConnectedMcpEndpoint(
               `http://${bindAddress}:${next.config.preferredPort}/mcp`,
-              userHome,
+              userHome, registry.pluginHost,
             );
           }
           sendJson(res, 200, next);
@@ -775,14 +718,21 @@ export function createArchiveHttpServerWithContext(
           instance.resolveAttachmentPath
         ) {
           const rawPath = url.searchParams.get("path") || "";
-          const safePath = instance.resolveAttachmentPath(rawPath);
+          const safePath = await instance.resolveAttachmentPath(rawPath);
           if (!safePath) {
             sendJson(res, 403, { error: "不允许访问该路径附件或文件不存在" });
             return;
           }
           const ext = path.extname(safePath).toLowerCase();
           const mime = MIME_TYPES[ext] || "application/octet-stream";
-          const data = await fs.promises.readFile(safePath);
+          // 再从批准的根打开并核对文件句柄，避免校验到读取之间发生链接替换。
+          const root = path.dirname(safePath) === path.resolve(os.tmpdir()) ? os.tmpdir() : instance.getRootDir();
+          const files = scopedFiles(root);
+          const data = await files.fs.readBytes(path.relative(root, safePath), 0, 20 * 1024 * 1024).catch(() => null);
+          if (!data || !registry.pluginHost.hasPermission(sourceId, "read_sessions")) {
+            sendJson(res, 403, { error: "附件不可用" });
+            return;
+          }
           res.writeHead(200, {
             "Content-Type": mime,
             "Cache-Control": "private, max-age=3600",

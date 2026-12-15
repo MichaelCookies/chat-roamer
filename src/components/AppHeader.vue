@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import { iconForPlugin } from "../icons";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 
 defineProps<{
   onOpenAbout: () => void;
@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
             aria-haspopup="menu"
             @click="menuOpen = !menuOpen"
           >
-            <AppIcon :name="iconForPlugin(activePlugin?.icon)" :size="16" />
+            <PluginIcon :plugin-id="activePlugin?.id" :size="16" />
             <span>{{ activePlugin?.name || "数据源" }}</span>
             <AppIcon name="chevron-down" :size="15" />
           </button>
@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
                 :class="{ 'is-active': activeSourceId === plugin.id }"
                 @click="selectSource(plugin.id)"
               >
-                <AppIcon :name="iconForPlugin(plugin.icon)" :size="16" />
+                <PluginIcon :plugin-id="plugin.id" :size="16" />
                 <span class="source-dropdown-name">{{ plugin.name }}</span>
                 <span class="source-dropdown-check" aria-hidden="true">
                   <AppIcon

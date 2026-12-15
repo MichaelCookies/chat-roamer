@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
 import type { ActiveTaskProbe } from "../../shared/types";
-import { iconForPlugin } from "../icons";
 import { fetchActiveTasks } from "../lib/api";
 import { useSourcesStore } from "../stores/sources";
 import type { DesktopDataStorageInfo } from "../types/desktop";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import PluginIcon from "./PluginIcon.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 const props = defineProps<{
@@ -279,7 +279,7 @@ async function runConfirmedStorageChange() {
         <div class="plugin-manage-head">
           <div class="plugin-manage-title-wrap">
             <span class="brand-badge" style="width: 32px; height: 32px">
-              <AppIcon :name="iconForPlugin(plugin.icon)" :size="18" />
+              <PluginIcon :plugin-id="plugin.id" :size="18" />
             </span>
             <strong style="font-size: 15px">{{ plugin.name }}</strong>
           </div>

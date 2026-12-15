@@ -1,5 +1,5 @@
-import { isMailNeedsReview } from "../shared/mail-status";
-import { ContextMailbox, harness, mailTarget, mailText, normalizeCwd } from "./mailbox";
+import { dispatchTool } from "./mcp-dispatch";
+import { ContextMailbox } from "./mailbox";
 import crypto from "node:crypto";
 import type http from "node:http";
 import path from "node:path";
@@ -24,12 +24,6 @@ import {
 import { McpConfigStore } from "./mcp-config";
 import {
   buildEffectiveMcpTools,
-  getProjectProgressForMcp,
-  listConversationsForMcp,
-  listSourcesForMcp,
-  probeConversationActivityForMcp,
-  readConversationForMcp,
-  searchConversationsForMcp,
   UNIFIED_MCP_TOOLS,
   type McpExecutionScope,
 } from "./mcp-queries";
@@ -149,7 +143,7 @@ export class McpGateway {
 
   constructor(options: McpGatewayOptions) {
     this.cli = options.cli ?? new CliSupervisor();
-    this.mailbox = options.mailbox ?? new ContextMailbox();
+    this.mailbox = options.mailbox ?? new ContextMailbox(undefined, options.registry.pluginHost);
     this.registry = options.registry;
     this.configStore = options.configStore ?? new McpConfigStore();
     this.stdioEntryPath =
@@ -161,10 +155,10 @@ export class McpGateway {
       options.wakeRunner ??
       (async (mail) => {
         const cwd = await resolveMailWorkspaceCwd(this.registry, mail);
-        await this.cli.run(mail, { cwd });
+        await this.cli.run(mail, { cwd, host: this.registry.pluginHost });
       });
     this.canWakeSource =
-      options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source)));
+      options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
   }
 
   private resolveStdioLaunchSpec(baseUrl: string): {
@@ -262,6 +256,7 @@ export class McpGateway {
     const defs = buildEffectiveMcpTools(
       config.enabledTools.filter((name) => name !== "archive_enqueue_context" || config.allowInjection),
       effectiveSources.map((s) => s.id),
+      this.registry.collaborationIds(),
     );
     return defs.map((t) => ({
       name: t.name,
@@ -519,6 +514,7 @@ export class McpGateway {
       const tools = buildEffectiveMcpTools(
         config.enabledTools.filter((name) => name !== "archive_enqueue_context" || config.allowInjection),
         effectiveSources.map((s) => s.id),
+        this.registry.collaborationIds(),
       );
       this.recordCall({
         sessionId,
@@ -598,335 +594,10 @@ export class McpGateway {
       };
 
       try {
-        let data: unknown;
-        if (isMail) {
-          const target = harness(args.targetSource);
-          if (!scope.allowedSourceIds.includes(target)) throw new Error("目标数据源未在主程序 MCP 配置中授权");
-          if (toolName === "archive_enqueue_context") {
-            const requestedMode = args.deliveryMode;
-            if (
-              requestedMode !== undefined &&
-              requestedMode !== "next_prompt" &&
-              requestedMode !== "wake_on_stop" &&
-              requestedMode !== "run_now"
-            ) {
-              throw new Error("投递方式无效");
-            }
-            const parsedTarget = mailTarget(args);
-            let targetClientChannel: "desktop" | "cli" | undefined;
-            if (target === "antigravity" && parsedTarget.targetConversationId) {
-              const agyInst = this.registry.getEnabledInstance("antigravity");
-              if (agyInst) {
-                const detail = await agyInst
-                  .getConversation(parsedTarget.targetConversationId)
-                  .catch(() => null);
-                if (detail?.clientChannel) targetClientChannel = detail.clientChannel;
-              }
-            }
-
-            const effectiveMaxHops =
-              typeof args.maxHops === "number" ? args.maxHops : config.defaultMaxHops;
-            if (
-              requestedMode === "run_now" &&
-              typeof args.hopCount === "number" &&
-              args.hopCount >= effectiveMaxHops
-            ) {
-              throw new Error("达到 maxHops，拒绝继续自动唤醒");
-            }
-
-            const standbyWaiting = this.mailbox.isTargetStandby(parsedTarget);
-            const hasPendingReview = await this.mailbox.hasUnresolvedReviewForTarget(parsedTarget);
-            let probe:
-              | Awaited<ReturnType<typeof probeConversationActivityForMcp>>
-              | undefined;
-            if (parsedTarget.targetConversationId) {
-              probe = await probeConversationActivityForMcp(
-                scope,
-                target,
-                parsedTarget.targetConversationId,
-              );
-              if (probe.status === "denied" && requestedMode === "run_now") {
-                throw new Error(probe.reason || "当前隐私策略禁止唤醒该会话");
-              }
-              if (probe.clientChannel && !targetClientChannel) {
-                targetClientChannel = probe.clientChannel;
-              }
-            }
-
-            const probedStatus = probe ? (probe.activityState ?? probe.status) : undefined;
-            const targetBusy =
-              probe?.activityState === "writing" ||
-              probe?.activityState === "waiting_tool" ||
-              probe?.status === "busy";
-            const storedMode =
-              requestedMode === "wake_on_stop" || (requestedMode === "run_now" && targetBusy)
-                ? "wake_on_stop"
-                : "next_prompt";
-            const enqueuePayload = {
-              ...args,
-              deliveryMode: storedMode,
-              originLabel: args.originLabel ?? `来自 ${session.clientName}`,
-              ...(targetClientChannel ? { targetClientChannel } : {}),
-              maxHops: effectiveMaxHops,
-            };
-
-            const canAutoWakeCandidate =
-              config.allowAutoWake &&
-              !standbyWaiting &&
-              !hasPendingReview &&
-              Boolean(parsedTarget.targetConversationId) &&
-              !(target === "antigravity" && targetClientChannel !== "cli") &&
-              this.canWakeSource(target) &&
-              probe?.status === "idle";
-
-            let resultMail: ContextMail;
-            let autoWoke = false;
-
-            if (canAutoWakeCandidate) {
-              // 先预演链上实际 hopCount（若链已存在且达到 maxHops 则按请求类型拒绝或回退仅排队）
-              const existingChain =
-                typeof args.chainId === "string"
-                  ? (await this.mailbox.list()).filter((m) => m.chainId === args.chainId)
-                  : [];
-              const chainLimit = existingChain.length
-                ? Math.min(effectiveMaxHops, ...existingChain.map((m) => m.maxHops))
-                : effectiveMaxHops;
-              const projectedHop = Math.max(
-                1,
-                typeof args.hopCount === "number" ? args.hopCount : 1,
-                ...existingChain.map((m) => m.hopCount + 1),
-              );
-              if (projectedHop >= chainLimit) {
-                if (requestedMode === "run_now") {
-                  throw new Error("达到 maxHops，拒绝继续自动唤醒");
-                }
-                resultMail = await this.mailbox.enqueue(enqueuePayload, "mcp");
-              } else {
-                try {
-                  resultMail = await this.mailbox.enqueueAndStartRun(
-                    enqueuePayload,
-                    "mcp",
-                    this.wakeRunner,
-                  );
-                  autoWoke = true;
-                } catch {
-                  // 若同一瞬间已有后台运行，则回退为安全入队等待，不丢消息
-                  resultMail = await this.mailbox.enqueue(enqueuePayload, "mcp");
-                }
-              }
-            } else {
-              if (requestedMode === "run_now") {
-                const existingChain =
-                  typeof args.chainId === "string"
-                    ? (await this.mailbox.list()).filter((m) => m.chainId === args.chainId)
-                    : [];
-                const chainLimit = existingChain.length
-                  ? Math.min(effectiveMaxHops, ...existingChain.map((m) => m.maxHops))
-                  : effectiveMaxHops;
-                const projectedHop = Math.max(
-                  1,
-                  typeof args.hopCount === "number" ? args.hopCount : 1,
-                  ...existingChain.map((m) => m.hopCount + 1),
-                );
-                if (projectedHop >= chainLimit) {
-                  throw new Error("达到 maxHops，拒绝继续自动唤醒");
-                }
-              }
-              resultMail = await this.mailbox.enqueue(enqueuePayload, "mcp");
-            }
-
-            const { id, status, chainId, hopCount, maxHops, expiresAt } =
-              resultMail;
-            data = {
-              id,
-              status,
-              autoWoke,
-              standbyWaiting,
-              ...(probedStatus ? { targetActivityStatus: probedStatus } : {}),
-              chainId,
-              hopCount,
-              maxHops,
-              expiresAt,
-            };
-          } else if (toolName === "archive_wait_for_context") {
-            const rawSec = args.timeoutSec === undefined ? 50 : Number(args.timeoutSec);
-            if (!Number.isFinite(rawSec) || rawSec < 0.05 || rawSec > 300) {
-              throw new Error("timeoutSec 需为 0.05 至 300 秒之间的数值");
-            }
-            const waitResult = await this.mailbox.waitForClaim(args, {
-              timeoutMs: Math.round(rawSec * 1000),
-              signal,
-              authorize: () => {
-                const liveCfg = this.configStore.getConfig();
-                if (!liveCfg.enabled || !liveCfg.enabledTools.includes("archive_wait_for_context")) {
-                  return false;
-                }
-                const liveSources = this.getEffectiveSources(liveCfg);
-                return liveSources.some((s) => s.id === target);
-              },
-            });
-            data = {
-              item: waitResult.item,
-              formattedText: waitResult.item ? mailText(waitResult.item) : undefined,
-              timedOut: waitResult.timedOut,
-              ...(waitResult.stopped
-                ? {
-                    stopped: true,
-                    notice: "用户已在会话漫游机结束自动待命，请停止等待循环。",
-                  }
-                : {}),
-            };
-          } else {
-            data = {
-              item: await this.mailbox.claim(
-                args,
-                "mcp",
-                () => !signal?.aborted,
-                () => {
-                  const liveCfg = this.configStore.getConfig();
-                  if (!liveCfg.enabled || !liveCfg.enabledTools.includes("archive_pull_context")) {
-                    return false;
-                  }
-                  return this.getEffectiveSources(liveCfg).some((s) => s.id === target);
-                },
-              ),
-            };
-          }
-        } else if (toolName === "archive_list_sources") {
-          data = listSourcesForMcp(scope);
-        } else if (toolName === "archive_list_conversations") {
-          data = await listConversationsForMcp(scope, {
-            live: args.live === true,
-            source: typeof args.source === "string" ? args.source : undefined,
-            query: typeof args.query === "string" ? args.query : undefined,
-            cwd: typeof args.cwd === "string" ? args.cwd : undefined,
-            limit: typeof args.limit === "number" ? args.limit : undefined,
-            includeArchived:
-              typeof args.includeArchived === "boolean"
-                ? args.includeArchived
-                : undefined,
-            includeInternal:
-              typeof args.includeInternal === "boolean"
-                ? args.includeInternal
-                : undefined,
-          });
-        } else if (toolName === "archive_read_conversation") {
-          const ref = typeof args.idOrUri === "string" ? args.idOrUri : "";
-          if (!ref.trim()) throw new Error("idOrUri 不能为空");
-          const readResult = await readConversationForMcp(scope, {
-            source: typeof args.source === "string" ? args.source : undefined,
-            idOrUri: ref,
-            live: typeof args.live === "boolean" ? args.live : undefined,
-            sinceTurn: typeof args.sinceTurn === "number" ? args.sinceTurn : undefined,
-            sinceMessageId: typeof args.sinceMessageId === "string" ? args.sinceMessageId : undefined,
-            mode:
-              args.mode === "recent" ||
-              args.mode === "summary" ||
-              args.mode === "range" ||
-              args.mode === "full"
-                ? args.mode
-                : undefined,
-            turnStart:
-              typeof args.turnStart === "number" ? args.turnStart : undefined,
-            turnEnd: typeof args.turnEnd === "number" ? args.turnEnd : undefined,
-            maxTurns:
-              typeof args.maxTurns === "number" ? args.maxTurns : undefined,
-            includeToolCalls:
-              typeof args.includeToolCalls === "boolean"
-                ? args.includeToolCalls
-                : undefined,
-            includeThoughts:
-              typeof args.includeThoughts === "boolean"
-                ? args.includeThoughts
-                : undefined,
-            maxCharsPerMessage:
-              typeof args.maxCharsPerMessage === "number"
-                ? args.maxCharsPerMessage
-                : undefined,
-          });
-          if (
-            readResult.source === "codex" ||
-            readResult.source === "claude" ||
-            readResult.source === "antigravity"
-          ) {
-            const targetId = readResult.id.toLowerCase();
-            let normalizedCwd: string | undefined;
-            if (readResult.cwd) {
-              try {
-                normalizedCwd = normalizeCwd(readResult.cwd);
-              } catch {
-                normalizedCwd = undefined;
-              }
-            }
-            const items = await this.mailbox.list();
-            let queuedCount = 0;
-            let runningCount = 0;
-            let needsReviewCount = 0;
-            for (const m of items) {
-              if (m.targetSource !== readResult.source) continue;
-              const matches = m.targetConversationId
-                ? m.targetConversationId === targetId
-                : Boolean(normalizedCwd && m.targetCwd === normalizedCwd);
-              if (!matches) continue;
-              if (isMailNeedsReview(m)) needsReviewCount += 1;
-              else if (m.status === "queued") queuedCount += 1;
-              else if (m.status === "running") runningCount += 1;
-            }
-            data = {
-              ...readResult,
-              collaborationStatus: {
-                activityState: readResult.activityState ?? "idle",
-                standbyWaiting: this.mailbox.isTargetStandby({
-                  targetSource: readResult.source,
-                  targetConversationId: readResult.id,
-                  targetCwd: readResult.cwd,
-                }),
-                queuedCount,
-                runningCount,
-                ...(needsReviewCount > 0 ? { needsReviewCount } : {}),
-              },
-            };
-          } else {
-            data = readResult;
-          }
-        } else if (toolName === "archive_search") {
-          const q = typeof args.query === "string" ? args.query : "";
-          if (!q.trim()) throw new Error("query 不能为空");
-          data = await searchConversationsForMcp(scope, {
-            query: q,
-            source: typeof args.source === "string" ? args.source : undefined,
-            cwd: typeof args.cwd === "string" ? args.cwd : undefined,
-            includeThoughts:
-              typeof args.includeThoughts === "boolean"
-                ? args.includeThoughts
-                : undefined,
-            includeArchived:
-              typeof args.includeArchived === "boolean"
-                ? args.includeArchived
-                : undefined,
-            limit: typeof args.limit === "number" ? args.limit : undefined,
-          });
-        } else if (toolName === "archive_project_progress") {
-          const kw =
-            typeof args.cwdOrKeyword === "string" ? args.cwdOrKeyword : "";
-          if (!kw.trim()) throw new Error("cwdOrKeyword 不能为空");
-          data = await getProjectProgressForMcp(scope, {
-            cwdOrKeyword: kw,
-            sources: Array.isArray(args.sources)
-              ? args.sources.filter((s): s is string => typeof s === "string")
-              : undefined,
-            maxConversations:
-              typeof args.maxConversations === "number"
-                ? args.maxConversations
-                : undefined,
-            recentTurnsPerConversation:
-              typeof args.recentTurnsPerConversation === "number"
-                ? args.recentTurnsPerConversation
-                : undefined,
-          });
-        } else {
-          throw new Error(`Unknown tool: ${toolName}`);
-        }
+        const data = await dispatchTool({ mailbox: this.mailbox, configStore: this.configStore,
+          getEffectiveSources: cfg => this.getEffectiveSources(cfg),
+          wakeRunner: this.wakeRunner, canWakeSource: this.canWakeSource,
+        }, scope, config, toolName, args, session.clientName, isMail, signal);
 
         this.recordCall({
           sessionId,

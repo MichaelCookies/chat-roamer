@@ -6,22 +6,22 @@ import type { HookEvent } from "../shared/types";
 const startedAt = Date.now();
 const flag = (name: string) => process.argv.slice(2).find((s) => s.startsWith(`--${name}=`))?.slice(name.length + 3);
 const harness = flag("harness");
-const agy = harness === "antigravity";
+const protocol = flag("protocol");
 
-function eventFor(input: Record<string, unknown>): HookEvent | undefined {
+function eventFor(input: Record<string, unknown>, flat: boolean): HookEvent | undefined {
   const name = String(flag("event") ?? input.hook_event_name ?? input.hookEventName ?? input.event ?? "").replace(/_/g, "").toLowerCase();
   if (name === "stop") {
-    if (agy ? input.continuationActive === true : input.stop_hook_active === true) return;
+    if (flat ? input.continuationActive === true : input.stop_hook_active === true) return;
     return "stop";
   }
-  if (agy && name === "preinvocation" && (input.invocationNum === 0 || input.invocationNum === undefined)) return "pre_invocation";
-  if (!agy && name === "userpromptsubmit") return "user_prompt_submit";
+  if (flat && name === "preinvocation" && (input.invocationNum === 0 || input.invocationNum === undefined)) return "pre_invocation";
+  if (!flat && name === "userpromptsubmit") return "user_prompt_submit";
 }
 
-function output(event: HookEvent, text: string) {
+function output(event: HookEvent, text: string, flat: boolean) {
   if (!text) return {};
-  if (event === "stop") return { decision: agy ? "continue" : "block", reason: text };
-  if (agy) return { injectSteps: [{ systemMessage: { systemMessage: text } }], terminationBehavior: "" };
+  if (event === "stop") return { decision: flat ? "continue" : "block", reason: text };
+  if (flat) return { injectSteps: [{ systemMessage: { systemMessage: text } }], terminationBehavior: "" };
   return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } };
 }
 
@@ -52,7 +52,8 @@ function request(url: URL, body: string): Promise<string> {
 }
 
 async function run() {
-  if (harness !== "codex" && harness !== "claude" && !agy) return {};
+  if (!harness || !/^[a-z][a-z0-9_-]{0,63}$/.test(harness)) return {};
+  if (protocol && protocol !== "claude_hooks" && protocol !== "antigravity_hooks") return {};
   const dir = flag("data-dir") || process.env.ARCHIVE_DATA_DIR;
   const endpoint = discoverRunningMcpUrl(dir ? [dir] : undefined);
   if (!endpoint) return {};
@@ -65,17 +66,20 @@ async function run() {
     if (raw.length > 2_000_000) return {};
   }
   const input = JSON.parse(raw);
-  const event = eventFor(input);
+  const flat = protocol ? protocol === "antigravity_hooks" :
+    /pre_?invocation/i.test(String(flag("event") ?? input.hookEventName ?? input.hook_event_name ?? input.event)) ||
+    "conversationId" in input || "workspacePaths" in input || "continuationActive" in input;
+  const event = eventFor(input, flat);
   if (!event) return {};
-  const paths = agy && Array.isArray(input.workspacePaths)
+  const paths = flat && Array.isArray(input.workspacePaths)
     ? input.workspacePaths.filter((p: unknown) => typeof p === "string" && p.trim()).slice(0, 32) : [];
   // 仅传递寻址字段，不复制宿主的 prompt、轨迹、权限等 stdin 内容。
   const text = await request(url, JSON.stringify({
-    event, targetSource: harness, targetConversationId: (agy ? input.conversationId : input.thread_id || input.session_id) || undefined,
+    event, targetSource: harness, targetConversationId: (flat ? input.conversationId : input.thread_id || input.session_id) || undefined,
     targetCwd: input.cwd || paths[0] || undefined, workspacePaths: paths,
     deadline: startedAt + 2200,
   }));
-  return output(event, text);
+  return output(event, text, flat);
 }
 
 let finished = false;

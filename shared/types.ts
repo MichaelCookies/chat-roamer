@@ -3,7 +3,24 @@ export type SourceId = string;
 export type ThreadKind = "user" | "subagent" | "guardian" | "system";
 export type CodexThreadKind = ThreadKind;
 
+export type HookProtocol = "claude_hooks" | "antigravity_hooks";
+export interface McpSnippetSpec {
+  key: string;
+  label: string;
+  template: string;
+}
+
 export interface SourceCapabilities {
+  supportsCollaboration?: boolean;
+  hookProtocol?: HookProtocol;
+  wakeableChannels?: string[];
+  cannotWakeHint?: string;
+  hookSetupHint?: string;
+  mcpSnippets?: McpSnippetSpec[];
+  promptTrimMode?: "default" | "strip_prompt_wrappers";
+  siblingDirs?: string[];
+  attachmentDirs?: string[];
+  clipboardPrefix?: string;
   supportsClientFileImport?: boolean;
   supportsDeepLink?: boolean;
   deepLinkPlaceholder?: string;
@@ -362,7 +379,7 @@ export interface ArchiveListResponse {
   };
 }
 
-export type Harness = "antigravity" | "codex" | "claude";
+export type Harness = SourceId;
 export type DeliveryMode = "wake_on_stop" | "next_prompt";
 export type ActivityState = "writing" | "waiting_tool" | "idle";
 export type HookEvent = "stop" | "pre_invocation" | "user_prompt_submit";

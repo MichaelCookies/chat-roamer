@@ -20,20 +20,22 @@ function bootstrap(
   };
   const ctx = Object.assign(Object.create(null), info);
   for (const method of methods as string[]) {
-    const [api, key] = method.split(".");
+    const keys = method.split(":");
+    const key = keys.pop()!;
+    let target = ctx;
+    for (const part of keys) target = target[part] ??= Object.create(null);
     const invoke = (...args: unknown[]) => new Promise((resolve, reject) => {
       request(method, stringify(args), (error, result) => {
         if (error) { reject(new Error(error)); return; }
-        if (method === "fs.readText") resolve(result);
-        else if (method === "fs.readBytes") {
+        if (key === "readText") resolve(result);
+        else if (key === "readBytes") {
           const bytes = new Uint8Array(result.length);
           for (let i = 0; i < bytes.length; i++) bytes[i] = result.charCodeAt(i);
           resolve(bytes);
         } else resolve(parse(result));
       });
     });
-    if (key) (ctx[api] ??= Object.create(null))[key] = invoke;
-    else ctx[api] = invoke;
+    target[key] = invoke;
   }
   const mod = { exports: {} };
   Object.assign(globalThis, {
@@ -45,7 +47,11 @@ function bootstrap(
     },
     TextDecoder: class {
       constructor(private encoding = "utf-8", private options = {}) {}
-      decode(bytes: Uint8Array) { return call("decode", [...bytes], this.encoding, this.options); }
+      decode(bytes: Uint8Array = new Uint8Array()) {
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        return call("decode", binary, this.encoding, this.options);
+      }
     },
     URL: class {
       declare href: string;
@@ -88,7 +94,7 @@ function builtin(op: string, payload: string): string {
       case "atob": value = atob(arg); break;
       case "btoa": value = btoa(arg); break;
       case "encode": value = Array.from(new TextEncoder().encode(arg)); break;
-      case "decode": value = new TextDecoder(second, third).decode(Uint8Array.from(arg)); break;
+      case "decode": value = new TextDecoder(second, third).decode(Buffer.from(arg, "latin1")); break;
       case "params": value = [...new URLSearchParams(arg)]; break;
       case "query": value = new URLSearchParams(arg).toString(); break;
       case "url": {
@@ -106,20 +112,26 @@ function builtin(op: string, payload: string): string {
 /** 每个 Worker 只装载一份插件代码。所有同步执行与异步续体均受外层 Worker 截止时间约束。 */
 export async function loadSandbox(code: string, options: ToolboxOptions, timeout: number) {
   const { ctx, dispose } = createPluginToolbox(options);
-  const { fs, sqlite, searchIndex, cli, config, log, ...info } = ctx;
+  const { fs, sqlite, extraRoots, searchIndex, cli, config, log, ...info } = ctx;
   // 明确列出可调用方法，不能按不可信键遍历宿主对象或访问原型。
   const methods = {
     log,
-    "fs.stat": fs?.stat, "fs.readdir": fs?.readdir, "fs.readText": fs?.readText,
-    "fs.readBytes": fs?.readBytes, "fs.readTailLines": fs?.readTailLines,
-    "sqlite.queryReadOnly": sqlite?.queryReadOnly,
     "searchIndex.upsertDocuments": searchIndex?.upsertDocuments.bind(searchIndex),
     "searchIndex.removeMissingIds": searchIndex?.removeMissingIds.bind(searchIndex),
     "searchIndex.search": searchIndex?.search.bind(searchIndex),
     "cli.probeAvailable": cli?.probeAvailable.bind(cli),
     "config.inspectUserHomeFile": config?.inspectUserHomeFile.bind(config),
   };
-  const routes = new Map(Object.entries(methods).filter(([, fn]) => !!fn));
+  const routes = new Map<string, Function>();
+  for (const [key, fn] of Object.entries(methods)) if (fn) routes.set(key.replace(".", ":"), fn);
+  function mount(prefix: string, files: typeof fs, database: typeof sqlite) {
+    if (files) for (const key of ["stat", "entries", "readdir", "readText", "readBytes", "readTailLines"] as const)
+      routes.set(`${prefix}fs:${key}`, files[key]);
+    if (database) for (const key of ["queryReadOnly", "beginWatch", "endWatch"] as const)
+      routes.set(`${prefix}sqlite:${key}`, database[key]);
+  }
+  mount("", fs, sqlite);
+  for (const [name, root] of Object.entries(extraRoots ?? {})) mount(`extraRoots:${name}:`, root.fs, root.sqlite);
   const timers = new Map<number, NodeJS.Timeout>();
   let sequence = 0;
   const schedule = (callback: () => void, delay: number) => {
@@ -134,8 +146,8 @@ export async function loadSandbox(code: string, options: ToolboxOptions, timeout
       if (!fn || typeof args !== "string") throw new Error("能力未授权");
       const value = await Reflect.apply(fn, undefined, JSON.parse(args));
       // 大文件按原始字符串传入，避免构造与每字节等长的数字数组或转义整份 JSON。
-      if (op === "fs.readText" && typeof value === "string") return value;
-      if (op === "fs.readBytes" && value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("latin1");
+      if (op.endsWith(":readText") && typeof value === "string") return value;
+      if (op.endsWith(":readBytes") && value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("latin1");
       return JSON.stringify(value, (_, v) => v instanceof Uint8Array ? Array.from(v) : v) ?? "null";
     }).then(value => done("", value), err => done(String(err.message || "工具调用失败"), ""));
   };

@@ -9,7 +9,9 @@
   "kind": "source",
   "main": "main.js",
   "icon": "icon.svg",
-  "permissions": ["read_sessions"],
+  "permissions": [
+    "read_sessions"
+  ],
   "defaultEnabled": true,
   "defaultDirHint": "./data/aistudio",
   "sourceCapabilities": {
@@ -17,6 +19,14 @@
     "supportsArchivedScope": false,
     "supportsToolCalls": false,
     "supportsGrounding": true,
-    "wakeableChannels": []
-  }
+    "wakeableChannels": [],
+    "supportsCollaboration": false,
+    "promptTrimMode": "default"
+  },
+  "order": 0,
+  "rootEnv": [
+    "AISTUDIO_ARCHIVE_DIR",
+    "ARCHIVE_DIR"
+  ],
+  "metadataKey": "filename"
 }

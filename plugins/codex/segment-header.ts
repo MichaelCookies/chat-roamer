@@ -1,15 +1,21 @@
-import fs from "node:fs";
+import type { ReaderIO } from "../lib/reader";
 import { Decompress } from "fzstd";
-import { parseRolloutMetaLine } from "../../../shared/providers/codex-parser";
+import { parseRolloutMetaLine } from "../../shared/plugin-parsers";
 
 const MAX_LINE = 1024 * 1024;
 const MAX_INPUT = 2 * MAX_LINE;
 export class HeaderLimitError extends Error {}
 
 /** 只扫描首个非空行。中止当前 push，避免同一压缩块内后续输出继续展开。 */
-export async function readSegmentHeader(file: string, compressed: boolean) {
+export async function readSegmentHeader(io: ReaderIO, file: string, compressed: boolean) {
   const done = Symbol("header");
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
+  function decode() {
+    const data = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) { data.set(chunk, offset); offset += chunk.length; }
+    return new TextDecoder().decode(data).trim();
+  }
   let length = 0;
   let decoded = 0;
   let line = "";
@@ -21,9 +27,9 @@ export async function readSegmentHeader(file: string, compressed: boolean) {
       decoded += part.length + (end < 0 ? 0 : 1);
       if (decoded > MAX_LINE) throw new HeaderLimitError("Codex 分段首行超过读取上限");
       length += part.length;
-      chunks.push(Buffer.from(part));
+      chunks.push(part.slice());
       if (end < 0) break;
-      line = Buffer.concat(chunks, length).toString("utf8").trim();
+      line = decode();
       if (line) throw done;
       length = 0;
       chunks.length = 0;
@@ -31,19 +37,21 @@ export async function readSegmentHeader(file: string, compressed: boolean) {
     }
   }
   const decoder = compressed ? new Decompress(take) : null;
-  const input = fs.createReadStream(file, { highWaterMark: 16 * 1024, end: MAX_INPUT - 1 });
+  let offset = 0;
   try {
-    for await (const bytes of input) {
+    while (offset < MAX_INPUT) {
+      const bytes = await io.bytes(file, offset, 16384);
+      if (!bytes.length) break;
+      offset += bytes.length;
       if (decoder) decoder.push(bytes);
       else take(bytes);
     }
-    if (input.bytesRead >= MAX_INPUT) throw new HeaderLimitError("Codex 压缩头超过读取上限");
+    if (offset >= MAX_INPUT) throw new HeaderLimitError("Codex 压缩头超过读取上限");
     decoder?.push(new Uint8Array(), true);
-    line = Buffer.concat(chunks, length).toString("utf8").trim();
+    line = decode();
   } catch (error) {
     if (error !== done) throw error;
-  } finally {
-    input.destroy();
+
   }
   const meta = parseRolloutMetaLine(line);
   if (!meta) return null;

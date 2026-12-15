@@ -1,22 +1,35 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Harness, HookPreview } from "../../shared/types";
 import { updateHooks } from "../lib/api";
 import { writeClipboard } from "../lib/markdown";
+import { useSourcesStore } from "../stores/sources";
 import AppIcon from "./AppIcon.vue";
 import AppSelectMenu from "./AppSelectMenu.vue";
 
-const harnessOptions = [
-  { value: "codex", label: "Codex" },
-  { value: "antigravity", label: "Antigravity" },
-  { value: "claude", label: "Claude Code" },
-];
+const sources = useSourcesStore();
+const harnessOptions = computed(() =>
+  sources.connectablePlugins.value.map((p) => ({ value: p.id, label: p.name })),
+);
 const scopeOptions = [
   { value: "workspace", label: "指定项目文件夹" },
   { value: "global", label: "当前用户全局" },
 ];
 
-const harness = ref<Harness>("codex");
+const harness = ref<Harness>(harnessOptions.value[0]?.value ?? "");
+const activeHookHint = computed(
+  () => sources.getPlugin(harness.value)?.capabilities.hookSetupHint || "",
+);
+watch(
+  harnessOptions,
+  (opts) => {
+    if (!opts.length) return;
+    if (!opts.some((opt) => opt.value === harness.value)) {
+      harness.value = opts[0].value;
+    }
+  },
+  { immediate: true },
+);
 const scope = ref("workspace");
 const workspace = ref("");
 const action = ref<"install" | "uninstall">("install");
@@ -99,7 +112,7 @@ async function copy(text: string) {
 <template>
   <section class="context-panel">
     <p>选择单个项目文件夹或全局配置位置，预览变更后再写入；修改前会自动在原目录备份原有文件。</p>
-    <p v-if="harness === 'codex'">写入后请在 Codex 设置中审核命令，仅受信任的项目目录会加载局部配置。</p>
+    <p v-if="activeHookHint">{{ activeHookHint }}</p>
     <div class="context-fields">
       <div class="hook-field">
         <span style="font-size: 13px; font-weight: 500">客户端</span>

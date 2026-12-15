@@ -3,10 +3,10 @@ import type { PluginPermission } from "./plugin-manifest";
 import type { ToolboxOptions } from "./plugin-toolbox";
 
 const hooks = new Map<string, PluginPermission | undefined>([
-  ["scanSummaries", "read_sessions"], ["readDetail", "read_sessions"], ["searchConversations", "read_sessions"],
+  ["resolveAttachment", "read_sessions"], ["listConversations", "read_sessions"], ["scanSummaries", "read_sessions"], ["readDetail", "read_sessions"], ["searchConversations", "read_sessions"],
   ["resolveDeepLink", "read_sessions"], ["resolveDefaultDir", undefined],
   ["probeActivity", "live_status"], ["diffLiveMessages", "live_status"], ["buildWakePlan", "spawn_cli"],
-  ["planClientConnect", "edit_client_config"], ["planHooks", "edit_client_config"], ["exportConversation", undefined],
+  ["inspectClient", "edit_client_config"], ["planClientConnect", "edit_client_config"], ["planHooks", "edit_client_config"], ["exportConversation", undefined],
 ]);
 
 interface PendingCall {

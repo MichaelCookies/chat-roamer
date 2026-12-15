@@ -9,10 +9,12 @@ export interface SandboxedFileStat {
   isDirectory: boolean;
   size: number;
   mtimeMs: number;
+  stamp: string;
 }
 
 export interface SandboxedFsApi {
   /** 读取相对 rootDir 的子目录名列表（禁止 ../ 逃逸与越界软链） */
+  entries(relPath?: string): Promise<Array<{ name: string; isFile: boolean; isDirectory: boolean }>>;
   readdir(relPath?: string): Promise<string[]>;
   stat(relPath: string): Promise<SandboxedFileStat | null>;
   readText(relPath: string, maxBytes?: number): Promise<string>;
@@ -21,6 +23,8 @@ export interface SandboxedFsApi {
 }
 
 export interface SandboxedSqliteApi {
+  beginWatch(rel: string): Promise<number>;
+  endWatch(token: number): Promise<boolean>;
   /** 在 rootDir 内以只读模式打开 SQLite，物化结果数组后立即在 finally 关闭句柄 */
   queryReadOnly<T = Record<string, unknown>>(
     dbRelPath: string,
@@ -39,7 +43,8 @@ export interface SandboxedSearchIndexApi {
 export interface WakeCliPlan {
   commandKey: string;
   args: string[];
-  cwd?: string;
+  stdinText?: string;
+  errors?: Array<{ contains: string; message: string }>;
 }
 
 export interface SandboxedCliApi {
@@ -47,17 +52,10 @@ export interface SandboxedCliApi {
 }
 
 export interface ConfigPatchIntent {
-  target: "json" | "jsonc" | "toml";
-  scope: "global" | "workspace";
-  relPathFromHome?: string;
-  relPathFromWorkspace?: string;
-  markerKey: string;
-  /** 由宿主事务写回器执行预检、硬链接保链与备份回滚 */
-  applyPatch(beforeText: string, context: { endpoint: string; hookCommand: (event: string) => string }): {
-    afterText: string;
-    snippet: string;
-    diff: string;
-  };
+  relPath: string;
+  afterText: string;
+  snippet: string;
+  diff: string;
 }
 
 export interface SandboxedConfigApi {
@@ -68,6 +66,7 @@ export interface PluginContext {
   readonly pluginId: string;
   readonly manifest: PluginManifest;
   readonly rootDir: string;
+  readonly extraRoots?: Record<string, { fs: SandboxedFsApi; sqlite: SandboxedSqliteApi }>;
   readonly fs?: SandboxedFsApi;
   readonly sqlite?: SandboxedSqliteApi;
   readonly searchIndex?: SandboxedSearchIndexApi;
@@ -92,14 +91,19 @@ function size(value: number, max = MAX_BYTES) {
   return value;
 }
 
-function scopedFiles(rootDir: string) {
+export function scopedFiles(rootDir: string, sibling = false) {
   const root = path.resolve(rootDir);
   const outside = () => new Error("不允许访问对话根目录以外的路径");
   let realRoot: string | undefined;
   async function resolve(rel: string) {
     if (typeof rel !== "string" || /[\0:]/.test(rel) || path.win32.isAbsolute(rel) ||
         rel.split(/[\\/]/).includes("..")) throw outside();
-    realRoot ??= await fs.realpath(root);
+    if (!realRoot) {
+      const actual = await fs.realpath(root);
+      if (sibling && ((await fs.lstat(root)).isSymbolicLink() ||
+          path.relative(await fs.realpath(path.dirname(root)), actual) !== path.basename(root))) throw outside();
+      realRoot = actual;
+    }
     const file = await fs.realpath(path.resolve(realRoot, rel));
     const diff = path.relative(realRoot, file);
     if (diff === ".." || diff.startsWith(`..${path.sep}`) || path.isAbsolute(diff)) throw outside();
@@ -132,11 +136,17 @@ function scopedFiles(rootDir: string) {
     } finally { await handle.close(); }
   }
   const files: SandboxedFsApi = {
+    async entries(rel = "") {
+      return (await fs.readdir(await resolve(rel), { withFileTypes: true })).map(entry => ({
+        name: entry.name, isDirectory: entry.isDirectory(), isFile: entry.isFile(),
+      }));
+    },
     async readdir(rel = "") { return fs.readdir(await resolve(rel)); },
     async stat(rel) {
       try {
-        const stat = await fs.stat(await resolve(rel));
-        return { isFile: stat.isFile(), isDirectory: stat.isDirectory(), size: stat.size, mtimeMs: stat.mtimeMs };
+        const stat = await fs.stat(await resolve(rel), { bigint: true });
+        return { isFile: stat.isFile(), isDirectory: stat.isDirectory(), size: Number(stat.size),
+          mtimeMs: Number(stat.mtimeNs) / 1e6, stamp: `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}` };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
@@ -150,13 +160,7 @@ function scopedFiles(rootDir: string) {
       return text ? text.replace(/\r?\n$/, "").split(/\r?\n/).slice(-maxLines) : [];
     },
   };
-  const sqlite: SandboxedSqliteApi = {
-    async queryReadOnly<T>(rel: string, sql: string, params: (string | number | null)[] = []) {
-      // readOnly 仅保护主库。只接受单条 SELECT，额外阻断 ATTACH、文件操作及扩展加载。
-      if (typeof sql !== "string" || !/^\s*SELECT\b/i.test(sql) || /[;\0]|\b(?:load_extension|readfile|writefile|pragma_\w+)\b/i.test(sql) ||
-          !Array.isArray(params) || params.some(p => p !== null && typeof p !== "string" && typeof p !== "number")) {
-        throw new Error("仅允许只读 SELECT 查询");
-      }
+  async function database(rel: string) {
       const file = await resolve(rel);
       if (!(await fs.stat(file)).isFile()) throw new Error("需要普通数据库文件");
       // SQLite 可能自动打开同名 WAL、共享内存和日志文件，禁止通过这些文件间接跟随链接。
@@ -168,14 +172,44 @@ function scopedFiles(rootDir: string) {
         }
       }
       if (await resolve(rel) !== file) throw outside();
-      const db = new DatabaseSync(file, { readOnly: true, allowExtension: false });
+      return new DatabaseSync(file, { readOnly: true, allowExtension: false });
+  }
+  const watches = new Map<number, { db: DatabaseSync; version: unknown }>();
+  let sequence = 0;
+  const sqlite: SandboxedSqliteApi = {
+    async beginWatch(rel) {
+      const db = await database(rel);
+      try {
+        if (watches.size >= 8) throw new Error("观察连接超限");
+        const version = db.prepare("PRAGMA data_version").get()?.data_version;
+        watches.set(++sequence, { db, version });
+        return sequence;
+      } catch (error) { db.close(); throw error; }
+    },
+    async endWatch(token) {
+      const watch = watches.get(token);
+      if (!watch) return true;
+      watches.delete(token);
+      try { return watch.db.prepare("PRAGMA data_version").get()?.data_version !== watch.version; }
+      finally { watch.db.close(); }
+    },
+    async queryReadOnly<T>(rel: string, sql: string, params: (string | number | null)[] = []) {
+      // readOnly 仅保护主库。只接受单条 SELECT，额外阻断 ATTACH、文件操作及扩展加载。
+      if (typeof sql !== "string" || !/^\s*SELECT\b/i.test(sql) || /[;\0]|\b(?:load_extension|readfile|writefile|pragma_\w+)\b/i.test(sql) ||
+          !Array.isArray(params) || params.some(p => p !== null && typeof p !== "string" && typeof p !== "number")) {
+        throw new Error("仅允许只读 SELECT 查询");
+      }
+      const db = await database(rel);
       try {
         db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY");
         return db.prepare(sql).all(...params) as T[];
       } finally { db.close(); }
     },
   };
-  return { fs: files, sqlite };
+  return { fs: files, sqlite, dispose() {
+    for (const { db } of watches.values()) { try { db.close(); } catch { /* 隔离单个关闭异常 */ } }
+    watches.clear();
+  } };
 }
 
 export function createPluginToolbox(options: ToolboxOptions) {
@@ -184,14 +218,18 @@ export function createPluginToolbox(options: ToolboxOptions) {
     manifest.permissions.includes(permission) && grantedPermissions.includes(permission);
   const readable = allowed("read_sessions");
   const files = readable && rootDir ? scopedFiles(rootDir) : undefined;
+  const extraRoots = files ? Object.fromEntries((manifest.sourceCapabilities?.siblingDirs ?? []).map(name => {
+    if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.includes("..") || name.endsWith(".")) throw new Error("同级目录名无效");
+    return [name, scopedFiles(path.join(path.dirname(rootDir), name), true)];
+  })) : undefined;
   const searchIndex = readable ? new SearchIndex() : undefined;
   const ctx: PluginContext = {
     pluginId: manifest.id, manifest, rootDir,
     envHints: { platform: process.platform, hasWorkspace: !!rootDir },
-    fs: files?.fs, sqlite: files?.sqlite, searchIndex,
+    fs: files?.fs, extraRoots, sqlite: files?.sqlite, searchIndex,
     cli: allowed("spawn_cli") ? options.cli : undefined,
     config: allowed("edit_client_config") ? options.config : undefined,
     log: options.log ?? (() => {}),
   };
-  return { ctx, dispose: () => searchIndex?.dispose() };
+  return { ctx, dispose() { files?.dispose(); for (const root of Object.values(extraRoots ?? {})) root.dispose(); searchIndex?.dispose(); } };
 }

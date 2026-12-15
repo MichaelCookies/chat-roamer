@@ -1,15 +1,8 @@
-import { createInterface } from "node:readline";
-import { IndexRefresh, timeSlice, yieldToIO } from "../index-refresh";
-import { fileStamp, sqliteStamp } from "../file-stamp";
-import { logActivity } from "../activity";
+import { IndexRefresh, timeSlice, yieldToIO } from "../lib/index-refresh";
 import { HeaderLimitError, readSegmentHeader } from "./segment-header";
-import { rememberTail, withActivity } from "../../live";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { decompress } from "fzstd";
-import { messageBodyText } from "../../../shared/text-utils";
-import { normalizeMeta } from "../../../shared/markdown-export";
+import { messageBodyText } from "../../shared/text-utils";
+import { normalizeMeta } from "../../shared/markdown-export";
 import {
   classifyCodexThreadKind,
   extractUuid,
@@ -20,29 +13,21 @@ import {
   stripVerbatimPrefix,
   type CodexSegmentInput,
   type CodexThreadSummarySeed,
-} from "../../../shared/providers/codex-parser";
-import { cleanCodexPreviewText } from "../../../shared/providers/message-cleaner";
+} from "../../shared/plugin-parsers";
+import { cleanCodexPreviewText } from "../../shared/plugin-parsers";
 import type {
   ArchiveListResponse,
   ConversationDetail,
-  ConversationMeta,
   ConversationStats,
   ConversationSummary,
   SearchHit,
   SearchMatch,
   ThreadKind,
-} from "../../../shared/types";
-import { estimateDetailWeight, LruCache } from "../../lru-cache";
-import { LocalMetaStore } from "../../meta-store";
-import type {
-  ArchiveSourceInstance,
-  ArchiveSourcePlugin,
-  DeepLinkResolution,
-  SourceSearchOptions,
-} from "../types";
+} from "../../shared/types";
+import { estimateDetailWeight, LruCache } from "../../shared/lru-cache";
+import { activity, ReaderIO, path, type SourceSearchOptions, type DeepLinkResolution, type Entry, type FileStat } from "../lib/reader";
 import {
   findHighestSqliteFile,
-  observeDataVersion,
   readStateDbThreads,
   readThreadHistoryAggregates,
   searchThreadHistorySqlite,
@@ -53,7 +38,6 @@ import {
 const ROLLOUT_FILE_RE =
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\.(jsonl(?:\.zst)?)$/i;
 
-const SAFE_IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 const MAX_SEGMENT_CACHE_ENTRIES = 64;
 const INDEX_HARD_TTL_MS = 2_000;
 const INDEX_RECONCILE_MS = 60_000;
@@ -71,7 +55,7 @@ interface SegmentFileInfo {
 interface CachedBytesEntry {
   mtimeMs: number;
   sizeBytes: number;
-  rawBytes: Buffer;
+  rawBytes: Uint8Array;
 }
 
 interface CachedDetailEntry {
@@ -99,9 +83,6 @@ interface CodexIndexSnapshot {
   baseSummaries: Map<string, Omit<ConversationSummary, "meta">>;
 }
 
-function metaKey(threadId: string): string {
-  return `codex:${threadId}`;
-}
 
 function normalizeEpochIso(raw: unknown): string | undefined {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
@@ -136,15 +117,6 @@ function extractFirstLineTitle(raw?: string | null): string {
   return first.length <= 90 ? first : `${first.slice(0, 88)}…`;
 }
 
-function statMtimeMs(targetPath: string | null): number {
-  if (!targetPath) return -1;
-  try {
-    return fs.statSync(targetPath).mtimeMs;
-  } catch {
-    return -1;
-  }
-}
-
 function timestampsEqual(a: IndexTimestamps, b: IndexTimestamps): boolean {
   return (
     a.stateDb === b.stateDb &&
@@ -161,10 +133,19 @@ function threadKindLabelFor(kind: ThreadKind): string | undefined {
   return undefined;
 }
 
-export class CodexArchiveInstance implements ArchiveSourceInstance {
+export const { rememberTail, withActivity, logActivity } = activity(event => {
+  const type = event.payload?.type ?? event.type;
+  if (["token_count", "thread_name_updated"].includes(type)) return;
+  if (["task_complete", "turn_aborted", "turn_complete"].includes(type)) return "idle";
+  if (["function_call", "custom_tool_call", "exec_command_begin", "mcp_tool_call_begin"].includes(type) ||
+      (type === "item_started" && /Command|Tool|FileChange/i.test(event.payload?.item?.type ?? ""))) return "waiting_tool";
+  return "writing";
+});
+
+export class CodexArchiveInstance {
   readonly sourceId = "codex";
   private rootDir: string;
-  private readonly metaStore: LocalMetaStore;
+
   private segmentBytesCache = new LruCache<string, CachedBytesEntry>({
     maxEntries: MAX_SEGMENT_CACHE_ENTRIES,
     maxWeightBytes: 48 * 1024 * 1024,
@@ -184,22 +165,17 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     row?: { name: string; updatedAt?: string };
   }>({ maxEntries: 128 });
 
-  constructor(rootDir: string, metaStore: LocalMetaStore) {
-    this.rootDir = path.resolve(rootDir);
-    this.metaStore = metaStore;
+  constructor(public io: ReaderIO) {
+    this.rootDir = io.root;
   }
 
   getRootDir(): string {
     return this.rootDir;
   }
 
-  async setRootDir(nextDir: string): Promise<ArchiveListResponse> {
-    const resolved = path.resolve(nextDir.trim());
-    const stat = await fs.promises.stat(resolved);
-    if (!stat.isDirectory()) {
-      throw new Error("指定路径不是有效的文件夹");
-    }
-    this.rootDir = resolved;
+  async switchRoot(io: ReaderIO): Promise<ArchiveListResponse> {
+    this.rootDir = io.root;
+    this.io = io;
     this.segmentBytesCache.clear();
     this.detailCache.clear();
     this.headerCache.clear();
@@ -214,13 +190,13 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     return parseCodexThreadLink(cleaned) ?? extractUuid(cleaned);
   }
 
-  private probeTimestamps(): IndexTimestamps {
+  private async probeTimestamps(): Promise<IndexTimestamps> {
     return {
-      stateDb: sqliteStamp(findHighestSqliteFile(this.rootDir, "state")),
-      historyDb: sqliteStamp(findHighestSqliteFile(this.rootDir, "thread_history")),
-      sessionIndex: fileStamp(path.join(this.rootDir, "session_index.jsonl")),
-      sessionsDirMtimeMs: statMtimeMs(path.join(this.rootDir, "sessions")),
-      archivedDirMtimeMs: statMtimeMs(
+      stateDb: await this.io.sqliteStamp(await findHighestSqliteFile(this.io, this.rootDir, "state")),
+      historyDb: await this.io.sqliteStamp(await findHighestSqliteFile(this.io, this.rootDir, "thread_history")),
+      sessionIndex: await this.io.stamp(path.join(this.rootDir, "session_index.jsonl")),
+      sessionsDirMtimeMs: await this.io.mtime(path.join(this.rootDir, "sessions")),
+      archivedDirMtimeMs: await this.io.mtime(
         path.join(this.rootDir, "archived_sessions"),
       ),
     };
@@ -234,29 +210,29 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     namesOnly = false,
   ): Promise<void> {
     const shouldYield = timeSlice();
-    if (!fs.existsSync(dirPath)) return;
+    if (!await this.io.exists(dirPath)) return;
     const stack: string[] = [dirPath];
     while (stack.length > 0) {
       const current = stack.pop()!;
-      let entries: fs.Dirent[];
+      let entries: Entry[];
       try {
-        entries = await fs.promises.readdir(current, { withFileTypes: true });
+        entries = await this.io.entries(current);
       } catch {
         continue;
       }
       for (const entry of entries) {
         if (shouldYield()) await yieldToIO();
         const fullPath = path.join(current, entry.name);
-        if (entry.isDirectory()) {
+        if (entry.isDirectory) {
           stack.push(fullPath);
           continue;
         }
-        if (!entry.isFile()) continue;
+        if (!entry.isFile) continue;
         const match = entry.name.match(ROLLOUT_FILE_RE);
         if (!match || (onlyThread && match[1].toLowerCase() !== onlyThread)) continue;
-        let stat: fs.Stats | undefined;
+        let stat: FileStat | undefined;
         try {
-          if (!namesOnly) stat = await fs.promises.stat(fullPath);
+          if (!namesOnly) stat = await this.io.stat(fullPath);
         } catch {
           continue;
         }
@@ -343,7 +319,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     const cached = this.headerCache.get(seg.filePath);
     if (cached?.stamp === stamp) return cached.meta;
     const generation = this.index.generation;
-    const meta = await readSegmentHeader(seg.filePath, seg.compressed);
+    const meta = await readSegmentHeader(this.io, seg.filePath, seg.compressed);
     if (generation === this.index.generation) this.headerCache.set(seg.filePath, { stamp, meta });
     return meta;
   }
@@ -351,11 +327,10 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
   private async readSessionIndex(onlyId?: string) {
     const result = new Map<string, { name: string; updatedAt?: string }>();
     const indexPath = path.join(this.rootDir, "session_index.jsonl");
-    if (!fs.existsSync(indexPath)) return result;
+    if (!await this.io.exists(indexPath)) return result;
     const shouldYield = timeSlice();
-    const stream = fs.createReadStream(indexPath, { encoding: "utf8" });
     try {
-      for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+      for (const line of (await this.io.text(indexPath)).split(/\r?\n/)) {
         if (shouldYield()) await yieldToIO();
         if (onlyId && !line.toLowerCase().includes(onlyId)) continue;
         try {
@@ -370,15 +345,14 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       }
     } catch {
       // session_index 是可选的标题来源。
-    } finally {
-      stream.destroy();
+
     }
     return result;
   }
 
   private async sessionTitle(id: string) {
     const generation = this.index.generation;
-    const stamp = fileStamp(path.join(this.rootDir, "session_index.jsonl"));
+    const stamp = await this.io.stamp(path.join(this.rootDir, "session_index.jsonl"));
     const snapshot = this.index.snapshot;
     if (snapshot?.timestamps.sessionIndex === stamp) return snapshot.sessionIndex.get(id);
     const cached = this.titleCache.get(id);
@@ -390,12 +364,12 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
 
   private async readSegmentBytes(
     seg: SegmentFileInfo,
-  ): Promise<{ rawBytes: Buffer; freshMtimeMs: number; freshSizeBytes: number }> {
+  ): Promise<{ rawBytes: Uint8Array; freshMtimeMs: number; freshSizeBytes: number }> {
     const generation = this.index.generation;
     let freshMtimeMs = seg.mtimeMs;
     let freshSizeBytes = seg.sizeBytes;
     try {
-      const stat = await fs.promises.stat(seg.filePath);
+      const stat = await this.io.stat(seg.filePath);
       freshMtimeMs = stat.mtimeMs;
       freshSizeBytes = stat.size;
     } catch {
@@ -415,9 +389,9 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       };
     }
 
-    const buf = await fs.promises.readFile(seg.filePath);
+    const buf = await this.io.bytes(seg.filePath, 0, freshSizeBytes);
     const rawBytes = seg.compressed
-      ? Buffer.from(decompress(new Uint8Array(buf)))
+      ? decompress(buf)
       : buf;
 
     if (generation === this.index.generation) {
@@ -440,8 +414,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       endByteOffset < rawBytes.length
         ? rawBytes.subarray(0, endByteOffset)
         : rawBytes;
-    return sliced
-      .toString("utf-8")
+    return new TextDecoder().decode(sliced)
       .split(/\r?\n/)
       .filter((l) => l.trim().length > 0);
   }
@@ -558,27 +531,28 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
   private async buildIndexSnapshot(): Promise<CodexIndexSnapshot> {
     const generation = this.index.generation;
     const root = this.rootDir;
-    const timestamps = this.probeTimestamps();
+    const timestamps = await this.probeTimestamps();
     const snapshot: CodexIndexSnapshot = {
-      builtAt: Date.now(), dirExists: fs.existsSync(root), timestamps,
+      builtAt: Date.now(), dirExists: await this.io.exists(root), timestamps,
       bySegmentId: new Map(), byRootId: new Map(), sessionIndex: new Map(),
       stateRows: new Map(), aggMap: new Map(), baseSummaries: new Map(),
     };
     if (!snapshot.dirExists) return snapshot;
-    const observers: ReturnType<typeof observeDataVersion>[] = [];
+    const observers: Array<() => Promise<boolean>> = [];
     try {
       for (const prefix of ["state", "thread_history"]) {
-        observers.push(observeDataVersion(findHighestSqliteFile(root, prefix)));
+        const end = await this.io.watch(await findHighestSqliteFile(this.io, root, prefix));
+        if (end) observers.push(end);
       }
       const [files, sessionIndex] = await Promise.all([this.scanRolloutFiles(), this.readSessionIndex()]);
       if (generation !== this.index.generation) return snapshot;
       snapshot.byRootId = files.byRootId;
       snapshot.bySegmentId = files.bySegmentId;
       snapshot.sessionIndex = sessionIndex;
-      snapshot.stateRows = readStateDbThreads(root);
+      snapshot.stateRows = await readStateDbThreads(this.io, root);
       await yieldToIO();
       if (generation !== this.index.generation) return snapshot;
-      snapshot.aggMap = await readThreadHistoryAggregates(root,
+      snapshot.aggMap = await readThreadHistoryAggregates(this.io, root,
         (id) => files.bySegmentId.get(id)?.rootThreadId || id);
       const shouldYield = timeSlice();
       for (const [id, segs] of files.byRootId) {
@@ -590,12 +564,10 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
         snapshot.baseSummaries.set(id, base);
       }
       // 构建途中有其他连接提交时，下一次读取重新校准，不能覆盖本轮开头的时间戳。
-      snapshot.builtAt = observers.some((watch) => watch?.changed()) ? 0 : Date.now();
+      snapshot.builtAt = Date.now();
       return snapshot;
     } finally {
-      for (const observer of observers) {
-        try { observer?.close(); } catch { /* 另一个观察连接仍需释放 */ }
-      }
+      if ((await Promise.all(observers.map(end => end()))).some(Boolean)) snapshot.builtAt = 0;
     }
   }
 
@@ -605,7 +577,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       const age = Date.now() - previous.builtAt;
       // 顶层目录时间不反映深层追加，保留低频校准，不能无限期信任主库或 WAL 时间戳。
       if (age < INDEX_HARD_TTL_MS || (previous.dirExists && age < INDEX_RECONCILE_MS &&
-          timestampsEqual(this.probeTimestamps(), previous.timestamps))) return previous;
+          timestampsEqual(await this.probeTimestamps(), previous.timestamps))) return previous;
     }
     return this.index.load(force, () => this.buildIndexSnapshot());
   }
@@ -614,10 +586,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     options: { refresh?: boolean; live?: boolean } = {},
   ): Promise<ArchiveListResponse> {
     const emptyLive = options.live && this.index.snapshot?.byRootId.size === 0;
-    const [snapshot, allMeta] = await Promise.all([
-      this.ensureIndex(Boolean(options.refresh || emptyLive)),
-      this.metaStore.getAll(),
-    ]);
+    const snapshot = await this.ensureIndex(Boolean(options.refresh || emptyLive));
 
     if (!snapshot.dirExists) {
       return {
@@ -638,11 +607,11 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
 
     const shouldYield = timeSlice();
     const items: ConversationSummary[] = [];
-    for (const [rootId, base] of snapshot.baseSummaries.entries()) {
+    for (const base of snapshot.baseSummaries.values()) {
       if (shouldYield()) await yieldToIO();
       items.push({
         ...base,
-        meta: normalizeMeta(allMeta[metaKey(rootId)]),
+        meta: normalizeMeta(),
       });
     }
 
@@ -747,8 +716,8 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
   }
 
   private async freshSegment(seg: SegmentFileInfo) {
-    const stat = await fs.promises.stat(seg.filePath).catch(() => null);
-    return stat?.isFile() ? { ...seg, mtimeMs: stat.mtimeMs, sizeBytes: stat.size } : undefined;
+    const stat = await this.io.stat(seg.filePath).catch(() => null);
+    return stat?.isFile ? { ...seg, mtimeMs: stat.mtimeMs, sizeBytes: stat.size } : undefined;
   }
 
   async probeActivity(item: ConversationSummary) {
@@ -756,8 +725,8 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     const segs = snapshot?.byRootId.get(item.id);
     if (!snapshot || !segs?.length) return this.getConversation(item.id);
     const head = await this.selectHeadSegment(segs, snapshot.stateRows.get(item.id), snapshot.bySegmentId);
-    const lock = statMtimeMs(path.join(this.rootDir, "thread-writer-locks", `${item.id}.lock`));
-    return logActivity(item, head.filePath, () => this.getConversation(item.id), lock);
+    const lock = await this.io.mtime(path.join(this.rootDir, "thread-writer-locks", `${item.id}.lock`));
+    return logActivity(this.io, head.filePath, () => this.getConversation(item.id), lock);
   }
 
   async getConversation(idOrUri: string, options: { live?: boolean } = {}): Promise<ConversationDetail | null> {
@@ -766,9 +735,9 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     const generation = this.index.generation;
     const snapshot = this.index.snapshot;
     const known = snapshot?.byRootId.get(threadId);
-    const [allMeta, indexRow] = await Promise.all([this.metaStore.getAll(), this.sessionTitle(threadId)]);
+    const indexRow = await this.sessionTitle(threadId);
     if (generation !== this.index.generation) return null;
-    const stateRow = readStateDbThreads(this.rootDir, threadId).get(threadId);
+    const stateRow = (await readStateDbThreads(this.io, this.rootDir, threadId)).get(threadId);
     // 详情只依赖目标文件。实时读取仍需发现目录中新产生的分段。
     let freshSegStats: SegmentFileInfo[] = [];
     const hinted = stateRow?.rollout_path?.match(ROLLOUT_FILE_RE);
@@ -782,8 +751,8 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       freshSegStats = files.byRootId.get(threadId) ?? [];
     }
     if (!freshSegStats.length || generation !== this.index.generation) return null;
-    const userMeta = normalizeMeta(allMeta[metaKey(threadId)]);
-    const lockMtime = statMtimeMs(path.join(this.rootDir, "thread-writer-locks", `${threadId}.lock`));
+    const userMeta = normalizeMeta();
+    const lockMtime = await this.io.mtime(path.join(this.rootDir, "thread-writer-locks", `${threadId}.lock`));
     const segments = new Map(freshSegStats.map((seg) => [seg.segmentId, seg]));
     const headSegment = await this.selectHeadSegment(freshSegStats, stateRow, segments);
     const chain: { seg: SegmentFileInfo; endOrdinalExclusive?: number; endByteOffset?: number }[] = [];
@@ -877,19 +846,6 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     return withActivity(detail, lockMtime);
   }
 
-  async updateConversationMeta(
-    idOrUri: string,
-    patch: Partial<ConversationMeta>,
-  ): Promise<ConversationMeta | null> {
-    const threadId = this.resolveThreadId(idOrUri);
-    if (!threadId) return null;
-    let snapshot = await this.ensureIndex(false);
-    if (!snapshot.byRootId.has(threadId)) {
-      snapshot = await this.ensureIndex(true);
-    }
-    if (!snapshot.byRootId.has(threadId)) return null;
-    return this.metaStore.update(metaKey(threadId), patch);
-  }
 
   async resolveDeepLink(rawInput: string): Promise<DeepLinkResolution> {
     const threadId = this.resolveThreadId(rawInput);
@@ -926,10 +882,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       includeInternal = false,
     } = options;
 
-    const [snapshot, allMeta] = await Promise.all([
-      this.ensureIndex(false),
-      this.metaStore.getAll(),
-    ]);
+    const snapshot = await this.ensureIndex(false);
     if (!snapshot.dirExists) return [];
 
     const shouldYield = timeSlice();
@@ -938,7 +891,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
       if (shouldYield()) await yieldToIO();
       summaryMap.set(rootId, {
         ...base,
-        meta: normalizeMeta(allMeta[metaKey(rootId)]),
+        meta: normalizeMeta(),
       });
     }
 
@@ -1056,6 +1009,7 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     }
 
     const sqliteRows = await searchThreadHistorySqlite(
+      this.io,
       this.rootDir,
       trimmed,
       includeThoughts,
@@ -1107,69 +1061,4 @@ export class CodexArchiveInstance implements ArchiveSourceInstance {
     );
   }
 
-  resolveAttachmentPath(rawPath: string): string | null {
-    const clean = stripVerbatimPrefix(rawPath);
-    if (!clean) return null;
-    const resolved = path.resolve(clean);
-    const ext = path.extname(resolved).toLowerCase();
-    if (!SAFE_IMAGE_EXTS.has(ext)) return null;
-
-    const allowedRoots = [
-      path.resolve(this.rootDir, "attachments"),
-      path.resolve(this.rootDir, "visualizations"),
-    ];
-    const resolvedLower = resolved.toLowerCase();
-    const inAllowedRoot = allowedRoots.some((root) => {
-      const rootPrefix = root.toLowerCase() + path.sep;
-      return resolvedLower.startsWith(rootPrefix);
-    });
-    const tempRoot = path.resolve(os.tmpdir());
-    const isTempClipboardImage =
-      path.dirname(resolved).toLowerCase() === tempRoot.toLowerCase() &&
-      /^codex-clipboard-[0-9a-f-]{8,64}\.(png|jpe?g|webp|gif)$/i.test(
-        path.basename(resolved),
-      );
-    if (!inAllowedRoot && !isTempClipboardImage) return null;
-
-    try {
-      const lstat = fs.lstatSync(resolved);
-      if (lstat.isSymbolicLink() || !lstat.isFile() || lstat.size > 20 * 1024 * 1024) {
-        return null;
-      }
-      return resolved;
-    } catch {
-      return null;
-    }
-  }
 }
-
-export const CodexSourcePlugin: ArchiveSourcePlugin = {
-  id: "codex",
-  name: "Codex",
-  title: "Codex",
-  description: "本地 Codex 会话记录与工具调用回溯。",
-  icon: "codex",
-  defaultEnabled: true,
-  defaultDirHint: "~/.codex",
-  capabilities: {
-    supportsDeepLink: true,
-    deepLinkPlaceholder:
-      "例如：codex://threads/01a1912a-8cfa-7640-b8bd-93eca615f782",
-    deepLinkPrefixes: ["codex://threads/", "codex://thread/"],
-    acceptsUuidDeepLink: true,
-    externalOpenLabel: "在 Codex 中打开",
-    supportsArchivedScope: true,
-    supportsInternalScope: true,
-    supportsWorkspaceCwd: true,
-    supportsToolCalls: true,
-  },
-  resolveDefaultDir(env) {
-    const configured = env.CODEX_HOME?.trim();
-    return configured
-      ? path.resolve(configured)
-      : path.join(os.homedir(), ".codex");
-  },
-  createInstance({ rootDir, metaStore }) {
-    return new CodexArchiveInstance(rootDir, metaStore);
-  },
-};

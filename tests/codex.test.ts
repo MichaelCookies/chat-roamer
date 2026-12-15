@@ -8,7 +8,7 @@ import {
   parseCodexRolloutEvents,
   parseCodexThreadLink,
 } from "../shared/providers/codex-parser";
-import { CodexArchiveInstance } from "../server/providers/codex";
+import { CodexArchiveInstance } from "./reader-fixtures";
 import { LocalMetaStore } from "../server/meta-store";
 
 test("parseCodexThreadLink parses codex URIs, markdown links, and bare UUIDs", () => {

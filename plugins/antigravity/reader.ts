@@ -1,64 +1,24 @@
-import { IndexRefresh, timeSlice, yieldToIO } from "../index-refresh";
-import { sqliteStamp } from "../file-stamp";
-import { logActivity } from "../activity";
-import { rememberTail, withActivity } from "../../live";
-import fs from "node:fs";
-import { createRequire } from "node:module";
-import os from "node:os";
-import path from "node:path";
+import { IndexRefresh, timeSlice, yieldToIO } from "../lib/index-refresh";
 import {
   normalizeMeta,
   parseValidIso,
   toConversationSummary,
-} from "../../../shared/markdown-export";
+} from "../../shared/markdown-export";
 import {
   parseAntigravityFtsFallback,
   parseAntigravityTranscript,
   type AntigravityFtsChunk,
   type AntigravityTranscriptSeed,
-} from "../../../shared/providers/antigravity-parser";
+} from "../../shared/plugin-parsers";
 import type {
   ArchiveListResponse,
   ConversationDetail,
-  ConversationMeta,
   ConversationSummary,
   SearchHit,
   SearchMatch,
-} from "../../../shared/types";
-import { estimateDetailWeight, LruCache } from "../../lru-cache";
-import type { LocalMetaStore } from "../../meta-store";
-import type {
-  ArchiveSourceInstance,
-  ArchiveSourcePlugin,
-  DeepLinkResolution,
-  SourceSearchOptions,
-} from "../types";
-
-interface SqliteStatementLike {
-  all(...params: unknown[]): Array<Record<string, unknown>>;
-}
-
-interface SqliteDbLike {
-  prepare(sql: string): SqliteStatementLike;
-  close(): void;
-}
-
-interface SqliteModuleLike {
-  DatabaseSync: new (
-    path: string,
-    options?: { readOnly?: boolean },
-  ) => SqliteDbLike;
-}
-
-const require = createRequire(import.meta.url);
-
-function loadSqliteModule(): SqliteModuleLike | null {
-  try {
-    return require("node:sqlite") as SqliteModuleLike;
-  } catch {
-    return null;
-  }
-}
+} from "../../shared/types";
+import { estimateDetailWeight, LruCache } from "../../shared/lru-cache";
+import { activity, ReaderIO, path, type SourceSearchOptions, type DeepLinkResolution } from "../lib/reader";
 
 interface ScannedRootDir {
   dir: string;
@@ -90,14 +50,6 @@ interface AntigravityIndexSnapshot {
   recordsById: Map<string, AntigravityRecord>;
   summaries: ConversationSummary[];
   builtAt: number;
-}
-
-function isInsideRoot(rootDir: string, targetPath: string): boolean {
-  const base = path.resolve(rootDir);
-  const target = path.resolve(targetPath);
-  const normBase = process.platform === "win32" ? base.toLowerCase() : base;
-  const normTarget = process.platform === "win32" ? target.toLowerCase() : target;
-  return normTarget === normBase || normTarget.startsWith(normBase + path.sep);
 }
 
 const UUID_LINK_RE =
@@ -191,70 +143,45 @@ function extractSnippet(text: string, needleLower: string): string {
   return `${prefix}${normalized.slice(start, end)}${suffix}`;
 }
 
-function readDbSummaries(dbPath: string, onlyId?: string): Map<string, Record<string, unknown>> {
+async function readDbSummaries(io: ReaderIO, dbPath: string, onlyId?: string) {
   const map = new Map<string, Record<string, unknown>>();
-  if (!fs.existsSync(dbPath)) return map;
-  const sqlite = loadSqliteModule();
-  if (!sqlite) return map;
-
-  let db: SqliteDbLike | null = null;
   try {
-    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
-    const rows = onlyId
-      ? db.prepare("SELECT * FROM conversation_summaries WHERE conversation_id = ?").all(onlyId)
-      : db.prepare("SELECT * FROM conversation_summaries").all();
+    const rows = await io.query(dbPath, "SELECT * FROM conversation_summaries" + (onlyId ? " WHERE conversation_id = ?" : ""), onlyId ? [onlyId] : []);
     for (const row of rows) {
       const id = readStringField(row, "conversation_id");
       if (id) map.set(id, row);
     }
-  } catch {
-    // 忽略被占用的锁或版本差异
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
-  }
+  } catch { /* 无摘要库时仅使用日志 */ }
   return map;
 }
 
-function readFtsChunks(
-  dbPath: string | undefined,
-  conversationId: string,
-): AntigravityFtsChunk[] {
-  if (!dbPath || !fs.existsSync(dbPath)) return [];
-  const sqlite = loadSqliteModule();
-  if (!sqlite) return [];
-
-  let db: SqliteDbLike | null = null;
-  try {
-    db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
-    const rows = db
-      .prepare(
-        "SELECT user_body, agent_body FROM conversations_fts WHERE conversation_id = ?",
-      )
-      .all(conversationId);
-    return rows.map((r) => ({
-      userBody: typeof r.user_body === "string" ? r.user_body : undefined,
-      agentBody: typeof r.agent_body === "string" ? r.agent_body : undefined,
-    }));
-  } catch {
-    return [];
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
-  }
+async function readFtsChunks(io: ReaderIO, dbPath: string, id: string): Promise<AntigravityFtsChunk[]> {
+  const rows = await io.query(dbPath, "SELECT user_body, agent_body FROM conversations_fts WHERE conversation_id = ?", [id]).catch(() => []);
+  return rows.map(row => ({
+    userBody: typeof row.user_body === "string" ? row.user_body : undefined,
+    agentBody: typeof row.agent_body === "string" ? row.agent_body : undefined,
+  }));
 }
 
-export class AntigravityArchiveInstance implements ArchiveSourceInstance {
+export const { rememberTail, withActivity, logActivity } = activity((event, detail) => {
+  const type = event.type.toUpperCase();
+  if (type === "ERROR_MESSAGE") return "idle";
+  if (type === "PLANNER_RESPONSE") {
+    if (event.tool_calls?.length) return "waiting_tool";
+    if (event.content?.trim?.()) return "idle";
+  }
+  if (type === "GENERIC") {
+    if (!detail) return "fallback";
+    if (detail.messages.at(-1)?.toolCalls?.some(t => !t.status)) return "waiting_tool";
+  }
+  return "writing";
+});
+
+export class AntigravityArchiveInstance {
   readonly sourceId = "antigravity" as const;
 
   private rootDir: string;
-  private readonly metaStore: LocalMetaStore;
+
   private readonly detailCache = new LruCache<string, CachedDetailEntry>({
     maxEntries: 200,
     maxWeightBytes: 64 * 1024 * 1024,
@@ -262,40 +189,29 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
   private readonly index = new IndexRefresh<AntigravityIndexSnapshot>();
   private readonly summaryCache = new Map<string, { fingerprint: string; fromFts: boolean; summary: ConversationSummary }>();
 
-  constructor(rootDir: string, metaStore: LocalMetaStore) {
-    this.rootDir = path.resolve(rootDir);
-    this.metaStore = metaStore;
+  constructor(public io: ReaderIO) {
+    this.rootDir = io.root;
   }
 
   getRootDir(): string {
     return this.rootDir;
   }
 
-  async setRootDir(nextDir: string): Promise<ArchiveListResponse> {
-    this.rootDir = path.resolve(nextDir);
+  async switchRoot(io: ReaderIO): Promise<ArchiveListResponse> {
+    this.rootDir = io.root;
+    this.io = io;
     this.detailCache.clear();
     this.summaryCache.clear();
     this.index.reset();
     return this.listConversations({ refresh: true });
   }
 
-  private getMetaKey(id: string): string {
-    return `${this.sourceId}:${id}`;
-  }
-
-  private resolveMeta(
-    id: string,
-    allMeta: Record<string, ConversationMeta>,
-  ): ConversationMeta {
-    return normalizeMeta(allMeta[this.getMetaKey(id)] ?? allMeta[id]);
-  }
-
-  private collectScannedRoots(): ScannedRootDir[] {
+  private async collectScannedRoots() {
     const roots: ScannedRootDir[] = [];
     const baseName = path.basename(this.rootDir).toLowerCase();
     const isCliRoot = baseName === "antigravity-cli";
 
-    if (fs.existsSync(this.rootDir)) {
+    if (await this.io.exists(this.rootDir)) {
       roots.push({
         dir: this.rootDir,
         defaultChannel: isCliRoot ? "cli" : "desktop",
@@ -304,8 +220,8 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
     }
 
     if (baseName === "antigravity") {
-      const siblingCli = path.join(path.dirname(this.rootDir), "antigravity-cli");
-      if (fs.existsSync(siblingCli)) {
+      const siblingCli = "antigravity-cli";
+      if (await this.io.exists(siblingCli)) {
         roots.push({
           dir: siblingCli,
           defaultChannel: "cli",
@@ -326,7 +242,7 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
     recordsById: Map<string, AntigravityRecord>;
   }> {
     const shouldYield = timeSlice();
-    const roots = this.collectScannedRoots();
+    const roots = await this.collectScannedRoots();
     if (roots.length === 0) {
       return { dirExists: false, recordsById: new Map() };
     }
@@ -335,9 +251,9 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
 
     for (const root of roots) {
       const dbPath = path.join(root.dir, "conversation_summaries.db");
-      const dbRows = readDbSummaries(dbPath, onlyId);
-      const dbExists = fs.existsSync(dbPath);
-      const dbStamp = dbExists ? sqliteStamp(dbPath) : undefined;
+      const dbRows = await readDbSummaries(this.io, dbPath, onlyId);
+      const dbExists = await this.io.exists(dbPath);
+      const dbStamp = dbExists ? await this.io.sqliteStamp(dbPath) : undefined;
       const brainDir = path.join(root.dir, "brain");
 
       const transcriptFiles = new Map<
@@ -352,10 +268,10 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
         }
       >();
 
-      if (fs.existsSync(brainDir)) {
+      if (await this.io.exists(brainDir)) {
         try {
-          const ids = onlyId ? [onlyId] : (await fs.promises.readdir(brainDir, { withFileTypes: true }))
-            .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+          const ids = onlyId ? [onlyId] : (await this.io.entries(brainDir))
+            .filter((entry) => entry.isDirectory).map((entry) => entry.name);
           for (const convId of ids) {
             if (shouldYield()) await yieldToIO();
             const logsDir = path.join(brainDir, convId, ".system_generated", "logs");
@@ -364,28 +280,24 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
             let chosenPath: string | null = null;
             let isFull = false;
 
-            if (fs.existsSync(fullCandidate)) {
+            if (await this.io.exists(fullCandidate)) {
               chosenPath = fullCandidate;
               isFull = true;
-            } else if (fs.existsSync(compactCandidate)) {
+            } else if (await this.io.exists(compactCandidate)) {
               chosenPath = compactCandidate;
               isFull = false;
             }
 
-            if (chosenPath && isInsideRoot(root.dir, chosenPath)) {
+            if (chosenPath) {
               try {
-                // 单篇直达不经过 readdir，不能让目录联接将日志重定向到来源之外。
-                if (onlyId && !isInsideRoot(await fs.promises.realpath(root.dir), await fs.promises.realpath(chosenPath))) continue;
-                const stat = await fs.promises.stat(chosenPath);
-                if (stat.isFile() && stat.size > 0 && stat.size <= 64 * 1024 * 1024) {
+                const stat = await this.io.stat(chosenPath);
+                if (stat.isFile && stat.size > 0 && stat.size <= 64 * 1024 * 1024) {
                   transcriptFiles.set(convId, {
                     transcriptPath: chosenPath,
-                    relativeFilename: path
-                      .relative(path.dirname(root.dir), chosenPath)
-                      .replace(/\\/g, "/"),
+                    relativeFilename: chosenPath,
                     sizeBytes: stat.size,
                     mtimeMs: stat.mtimeMs,
-                    updatedAt: stat.mtime.toISOString(),
+                    updatedAt: new Date(stat.mtimeMs).toISOString(),
                     isFull,
                   });
                 }
@@ -527,10 +439,9 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
 
   private async loadRecordDetail(
     record: AntigravityRecord,
-    allMeta: Record<string, ConversationMeta>,
   ): Promise<CachedDetailEntry | null> {
     const generation = this.index.generation;
-    const meta = this.resolveMeta(record.id, allMeta);
+    const meta = normalizeMeta();
     const cached = this.detailCache.get(record.id);
     if (cached && cached.fingerprint === recordStamp(record, cached.fromFts)) {
       return { ...cached, detail: { ...withActivity(cached.detail), meta } };
@@ -539,7 +450,7 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
     let parsed: ConversationDetail | null = null;
     if (record.transcriptPath) {
       try {
-        const rawText = await fs.promises.readFile(record.transcriptPath, "utf-8");
+        const rawText = await this.io.text(record.transcriptPath);
         parsed = parseAntigravityTranscript(rawText, record, meta);
         if (parsed) rememberTail(parsed, rawText.trimEnd().split(/\r?\n/), record.mtimeMs);
       } catch {
@@ -550,7 +461,7 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
     const fromFts = !parsed;
     if (!parsed) {
       for (const db of record.ftsSources) {
-        const ftsChunks = readFtsChunks(db.path, record.id);
+        const ftsChunks = await readFtsChunks(this.io, db.path, record.id);
         if (!ftsChunks.length) continue;
         parsed = parseAntigravityFtsFallback({ ...record, ftsChunks }, meta);
         if (parsed) break;
@@ -578,7 +489,7 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
           summaries.push(cached.summary);
           continue;
         }
-        const entry = await this.loadRecordDetail(record, {});
+        const entry = await this.loadRecordDetail(record);
         if (entry && generation === this.index.generation) {
           const summary = stripSummaryMeta(toConversationSummary(entry.detail));
           this.summaryCache.set(record.id, { fingerprint: entry.fingerprint, fromFts: entry.fromFts, summary });
@@ -624,12 +535,11 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
       };
     }
 
-    const allMeta = await this.metaStore.getAll();
     const shouldYield = timeSlice();
     const items: ConversationSummary[] = [];
     for (const item of snapshot.summaries) {
       if (shouldYield()) await yieldToIO();
-      items.push({ ...item, meta: this.resolveMeta(item.id, allMeta) });
+      items.push({ ...item, meta: normalizeMeta() });
     }
 
     items.sort((a, b) => {
@@ -685,43 +595,30 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
   async probeActivity(item: ConversationSummary) {
     const record = this.index.snapshot?.recordsById.get(item.id);
     if (!record?.transcriptPath) return { activityState: "idle" as const, lastActivityAt: item.updatedAt };
-    return logActivity(item, record.transcriptPath, () => this.getConversation(item.id));
+    return logActivity(this.io, record.transcriptPath, () => this.getConversation(item.id));
   }
 
   async getConversation(id: string, _options: { live?: boolean } = {}): Promise<ConversationDetail | null> {
     id = id.trim().match(UUID_LINK_RE)?.[1]?.toLowerCase() ?? id;
     if (!/^[a-z0-9_-][a-z0-9_.-]*$/i.test(id)) return null;
     const generation = this.index.generation;
-    const [{ recordsById }, allMeta] = await Promise.all([this.scanRecords(id), this.metaStore.getAll()]);
+    const { recordsById } = await this.scanRecords(id);
     if (generation !== this.index.generation) return null;
     const record = recordsById.get(id);
-    if (record) return (await this.loadRecordDetail(record, allMeta))?.detail ?? null;
+    if (record) return (await this.loadRecordDetail(record))?.detail ?? null;
     // 旧版本可能只保留 FTS 文本，既无日志也没有对应的摘要行。
-    for (const root of this.collectScannedRoots()) {
-      const ftsChunks = readFtsChunks(path.join(root.dir, "conversation_summaries.db"), id);
+    for (const root of await this.collectScannedRoots()) {
+      const ftsChunks = await readFtsChunks(this.io, path.join(root.dir, "conversation_summaries.db"), id);
       if (!ftsChunks.length) continue;
       const detail = parseAntigravityFtsFallback({
         id, filename: `${root.labelPrefix}/conversation_summaries.db#${id}`,
         sizeBytes: 0, updatedAt: new Date(0).toISOString(), clientChannel: root.defaultChannel, ftsChunks,
-      }, this.resolveMeta(id, allMeta));
+      }, normalizeMeta());
       if (detail) return withActivity(detail);
     }
     return null;
   }
 
-  async updateConversationMeta(
-    id: string,
-    patch: Partial<ConversationMeta>,
-  ): Promise<ConversationMeta | null> {
-    let snapshot = await this.ensureIndex(false);
-    if (!snapshot.recordsById.has(id)) {
-      snapshot = await this.ensureIndex(true);
-      if (!snapshot.recordsById.has(id)) {
-        return null;
-      }
-    }
-    return this.metaStore.updateScoped(this.sourceId, id, patch);
-  }
 
   async searchConversations(
     query: string,
@@ -775,7 +672,7 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
 
       const record = snapshot.recordsById.get(item.id);
       if (record) {
-        const detail = (await this.loadRecordDetail(record, {}))?.detail;
+        const detail = (await this.loadRecordDetail(record))?.detail;
         if (detail) {
           for (const msg of detail.messages) {
             if (shouldYield()) await yieldToIO();
@@ -875,40 +772,3 @@ export class AntigravityArchiveInstance implements ArchiveSourceInstance {
     return { id, exists: false };
   }
 }
-
-export const AntigravitySourcePlugin: ArchiveSourcePlugin = {
-  id: "antigravity",
-  name: "Antigravity",
-  title: "Antigravity",
-  description: "本地 Antigravity IDE 与 CLI 会话记录。",
-  icon: "antigravity",
-  defaultEnabled: true,
-  defaultDirHint: "~/.gemini/antigravity",
-  capabilities: {
-    supportsDeepLink: true,
-    deepLinkPlaceholder:
-      "例如：conversation://8903c5fa-a8e5-4e70-85cd-2069fb74d28e",
-    deepLinkPrefixes: [
-      "conversation://",
-      "antigravity://conversations/",
-      "antigravity://conversation/",
-    ],
-    acceptsUuidDeepLink: true,
-    supportsInternalScope: true,
-    supportsCliScope: true,
-    cliScopeLabel: "包含 CLI 会话",
-    supportsWorkspaceCwd: true,
-    supportsToolCalls: true,
-  },
-  resolveDefaultDir(env: NodeJS.ProcessEnv): string {
-    const override = env.AGY_DIR?.trim() || env.ANTIGRAVITY_DIR?.trim();
-    if (override) {
-      return path.resolve(override);
-    }
-    const home = env.USERPROFILE || env.HOME || os.homedir();
-    return path.join(home, ".gemini", "antigravity");
-  },
-  createInstance({ rootDir, metaStore }) {
-    return new AntigravityArchiveInstance(rootDir, metaStore);
-  },
-};

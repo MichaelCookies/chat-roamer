@@ -16,10 +16,10 @@ import AutoCollabDialog from "../components/AutoCollabDialog.vue";
 import ConversationMessage from "../components/ConversationMessage.vue";
 import MessagePreviewDialog from "../components/MessagePreviewDialog.vue";
 import PendingMailCard from "../components/PendingMailCard.vue";
+import PluginIcon from "../components/PluginIcon.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
-import { iconForPlugin } from "../icons";
 import {
   enqueueAndRunMailbox,
   fetchActiveTasks,
@@ -186,11 +186,8 @@ const conversationId = computed(() =>
 );
 const activePlugin = computed(() => sources.getPlugin(sourceId.value));
 const backRoute = computed(() => `/source/${sourceId.value}`);
-const isLocalAssistant = computed(
-  () =>
-    sourceId.value === "codex" ||
-    sourceId.value === "claude" ||
-    sourceId.value === "antigravity",
+const isLocalAssistant = computed(() =>
+  Boolean(activePlugin.value?.capabilities.supportsCollaboration),
 );
 const progressKey = computed(() =>
   resolveProgressKey(sourceId.value, conversationId.value),
@@ -257,10 +254,10 @@ const clientConnected = computed(() => {
 const canCliRunNow = computed(() => {
   if (!isLocalAssistant.value) return false;
   const h = sourceId.value as Harness;
-  if (h === "antigravity" && detail.value?.clientChannel !== "cli") {
-    return false;
-  }
-  return Boolean(sources.state.mailboxView?.cli?.[h]);
+  return (
+    sources.canPluginWakeChannel(h, detail.value?.clientChannel) &&
+    Boolean(sources.state.mailboxView?.cli?.[h])
+  );
 });
 
 const tailPendingItems = computed<ContextMail[]>(() => {
@@ -289,9 +286,8 @@ const sendOptions = computed(() => [
     label: "立即发送并运行",
     note: canCliRunNow.value
       ? "直接唤醒本地助手继续运行"
-      : sourceId.value === "antigravity" && detail.value?.clientChannel !== "cli"
-        ? "Antigravity IDE 会话需在原窗口发话自动带入，不支持命令行直接续跑"
-        : "未检测到本地运行入口，请安装或重启客户端后重试",
+      : sources.getCannotWakeHint(sourceId.value, detail.value?.clientChannel) ||
+        "未检测到本地运行入口，请安装或重启客户端后重试",
     disabled: !canCliRunNow.value,
   },
   {
@@ -626,9 +622,8 @@ function tailHintFor(item: ContextMail): string {
   if (canCliRunNow.value) {
     return "点击右上角「立即运行」直接唤醒继续处理，或复制收件口令到原窗口拉取";
   }
-  if (item.targetSource === "antigravity" && item.targetClientChannel !== "cli") {
-    return "Antigravity IDE 会话不支持后台接管，切回原窗口发任意消息或复制收件口令即可处理";
-  }
+  const cannotWake = sources.getCannotWakeHint(item.targetSource, item.targetClientChannel);
+  if (cannotWake) return cannotWake;
   return "未检测到本地运行入口，切回原会话发任意消息或复制收件口令即可自动带入";
 }
 
@@ -2188,7 +2183,7 @@ onBeforeUnmount(() => {
                 >
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
                     <div style="display: inline-flex; align-items: center; gap: 8px">
-                      <AppIcon :name="iconForPlugin(sourceId)" :size="17" />
+                      <PluginIcon :plugin-id="sourceId" :size="17" />
                       <strong style="font-size: 14.5px">接着当前对话继续</strong>
                     </div>
                     <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap">
@@ -2245,7 +2240,7 @@ onBeforeUnmount(() => {
                         class="ref-chip-main"
                         @click="openReferencePreview('参考对话内容详情', '将与下方指令按混合传递方式合并', composerInput, [refItem])"
                       >
-                        <AppIcon :name="iconForPlugin(refItem.source)" :size="14" />
+                        <PluginIcon :plugin-id="refItem.source" :size="14" />
                         <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
                       </button>
                       <button
@@ -2570,6 +2565,7 @@ onBeforeUnmount(() => {
           :current-title="detail.title"
           :current-cwd="detail.cwd"
           :current-source-uri="detail.sourceUri"
+          :current-client-channel="detail.clientChannel"
           :current-running="isConversationRunning"
           @close="autoCollabOpen = false"
           @started="void sources.loadMailbox()"
