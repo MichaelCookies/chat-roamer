@@ -5,6 +5,7 @@ release/
 .local/
 data/
 .env.local
+AGENTS.md
 *.log
 *.bat
 *.cmd

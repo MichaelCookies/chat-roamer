@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   parseProductCliArgs,
   promptInteractiveProductConfig,
+  resolveBuildPaths,
   writeResolvedProductArtifacts,
 } from "./product-config.mjs";
 
@@ -178,6 +179,15 @@ if (task === "build:plugins") {
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+} else if (task === "clean") {
+  const target = resolveBuildPaths(root, cliOpts.profile || "default", cliOpts.outDir);
+  fs.rmSync(target.outRoot, { recursive: true, force: true });
+  console.log(`[clean] 已清理构建目录: ${target.relOutRoot}`);
+} else if (task === "clean:all") {
+  for (const dir of ["build", "dist", "release"]) {
+    fs.rmSync(path.join(root, dir), { recursive: true, force: true });
+  }
+  console.log("[clean:all] 已清空全部构建产物目录: build/, dist/, release/");
 } else {
   console.error(`Unknown task: ${task}`);
   process.exit(1);

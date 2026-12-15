@@ -19,6 +19,8 @@
     "build:client": "node scripts/tasks.mjs build:client",
     "build:server": "node scripts/tasks.mjs build:server",
     "build": "node scripts/tasks.mjs build",
+    "clean": "node scripts/tasks.mjs clean",
+    "clean:all": "node scripts/tasks.mjs clean:all",
     "start": "node --no-warnings build/default/dist/server/index.mjs",
     "gui": "node scripts/gui.mjs",
     "desktop": "node scripts/tasks.mjs desktop",

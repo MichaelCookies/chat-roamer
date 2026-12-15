@@ -52,3 +52,10 @@ build/
     ├── electron-builder.json
     └── release/   # ChatRoamer-Dev-Setup-<version>.exe
 ```
+
+## 清理构建产物
+
+- 删除默认 `default` 构建树（`./build/default/`）：`npm run clean`
+- 删除指定 Profile 的构建树：`npm run clean -- --profile <代号>`
+- 删除自定义 `O=` 输出目录：`node scripts/tasks.mjs clean O=build/<自定义目录>`
+- 清空全部构建树与测试缓存（`build/`、`dist/`、`release/`）：`npm run clean:all`
