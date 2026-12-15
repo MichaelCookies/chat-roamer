@@ -1269,6 +1269,52 @@
     align-items: center;
     gap: 8px;
   }
+  .plugin-mode-grid,
+  .plugin-perm-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .plugin-perm-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 12px 14px;
+    border-radius: var(--m3-shape-md);
+  }
+  .plugin-perm-card:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .plugin-perm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .plugin-perm-desc {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--m3-on-surface-variant);
+  }
+  .plugin-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+  }
+  @media (max-width: 640px) {
+    .plugin-mode-grid,
+    .plugin-perm-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .filter-search-box {
     width: 240px;
     flex: 0 1 240px;

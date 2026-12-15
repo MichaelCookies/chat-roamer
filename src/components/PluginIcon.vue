@@ -5,11 +5,12 @@ import { computed, reactive, watch } from "vue";
 const svgCache = reactive<Record<string, string>>({});
 const inflight = new Map<string, Promise<void>>();
 
-function ensurePluginSvg(pluginId: string): void {
+function ensurePluginSvg(pluginId: string, force = false): void {
   const id = pluginId.trim();
-  if (!id || svgCache[id] !== undefined || inflight.has(id)) return;
+  if (!id || (!force && (svgCache[id] !== undefined || inflight.has(id)))) return;
   const task = fetch(`/api/plugins/${encodeURIComponent(id)}/icon.svg`, {
     headers: { Accept: "image/svg+xml" },
+    cache: "no-store",
   })
     .then(async (res) => {
       if (!res.ok) return;
@@ -25,9 +26,22 @@ function ensurePluginSvg(pluginId: string): void {
     })
     .catch(() => undefined)
     .finally(() => {
-      inflight.delete(id);
+      if (inflight.get(id) === task) {
+        inflight.delete(id);
+      }
     });
   inflight.set(id, task);
+}
+
+export function refreshPluginIcon(pluginId: string): void {
+  ensurePluginSvg(pluginId, true);
+}
+
+export function clearPluginIcon(pluginId: string): void {
+  const id = pluginId.trim();
+  if (!id) return;
+  delete svgCache[id];
+  inflight.delete(id);
 }
 </script>
 

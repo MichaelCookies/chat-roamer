@@ -56,6 +56,13 @@ async function buildPlugins() {
 const task = process.argv[2] || "";
 
 if (["build:plugins", "build", "build:server", "test", "desktop"].includes(task)) await buildPlugins();
+if (["build", "build:server", "test"].includes(task)) {
+  await build({
+    entryPoints: ["cli/roamer.ts"], bundle: true, format: "esm", platform: "node", target: "node22",
+    external: ["node:sqlite"], banner: { js: "#!/usr/bin/env node" }, outfile: "dist/cli/roamer.mjs",
+  });
+  if (process.platform !== "win32") fs.chmodSync("dist/cli/roamer.mjs", 0o755);
+}
 if (task === "build:plugins") {
   console.log("Built dist/plugins");
 } else if (task === "check:client") {

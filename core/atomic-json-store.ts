@@ -43,6 +43,8 @@ export class AtomicJsonStore<T> {
     this.data = options.createDefault();
   }
 
+  invalidate() { this.loaded = false; }
+
   get path(): string {
     return this.filePath;
   }

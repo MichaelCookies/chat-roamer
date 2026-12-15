@@ -446,6 +446,7 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "src/components/ReferencePickerDialog.vue",
     "src/components/AutoCollabDialog.vue",
     "src/components/QueueDialog.vue",
+    "src/components/SourcePluginsDialog.vue",
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
     assert.ok(src.includes("md3e-connected-group"), `${relPath} 必须使用 .md3e-connected-group`);
@@ -464,6 +465,7 @@ test("前后端核心模块（core / server / src）零硬编码具体数据源�
   const hardcodedIdRe = /['"](?:aistudio|codex|claude|antigravity)['"]/;
   const targetFiles = [
     ...listFiles("core", ".ts"),
+    ...listFiles("cli", ".ts"),
     ...listFiles("server", ".ts"),
     ...listFiles("src", ".ts"),
     ...listFiles("src", ".vue"),
@@ -480,6 +482,16 @@ test("前后端核心模块（core / server / src）零硬编码具体数据源�
       );
     }
   }
+
+  const readerSrc = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
+  assert.ok(
+    !readerSrc.includes("exportConversationToMarkdown"),
+    "ReaderPage.vue 不得再硬编码调用 exportConversationToMarkdown，须通过动态导出插件执行",
+  );
+  assert.ok(
+    readerSrc.includes("runExporterPlugin"),
+    "ReaderPage.vue 须通过 runExporterPlugin 执行导出",
+  );
 
   const builtinIds = builtinHost.listPlugins().filter((p) => p.origin === "builtin").map((p) => p.id);
   assert.equal(builtinIds.length, 5, `应发现 5 个内置单包插件，实际为：${builtinIds.join(", ")}`);

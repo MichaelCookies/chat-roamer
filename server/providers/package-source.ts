@@ -41,27 +41,75 @@ export class PackageSource implements ArchiveSourceInstance {
   private key(item: ConversationSummary) { return this.manifest.metadataKey === "filename" ? item.filename : item.id; }
   private meta(item: ConversationSummary, all: Record<string, ConversationMeta>) {
     const key = this.key(item);
-    return normalizeMeta(all[`${this.sourceId}:${key}`] ?? all[key]);
+    return normalizeMeta(all[`${this.sourceId}:${key}`] ?? (this.host.isBuiltin(this.sourceId) ? all[key] : undefined));
   }
   async listConversations(options: { refresh?: boolean; live?: boolean } = {}) {
-    const list = await this.host.invoke<ArchiveListResponse>(this.sourceId, "listConversations", options);
+    let list: ArchiveListResponse;
+    try {
+      list = await this.host.invoke<ArchiveListResponse>(this.sourceId, "listConversations", options);
+    } catch (error) {
+      if (!String(error).endsWith("插件缺少钩子 listConversations")) throw error;
+      // 最小数据源契约只要求 scanSummaries / readDetail。
+      const rows = await this.host.invoke<{ summary: ConversationSummary }[]>(this.sourceId, "scanSummaries", options);
+      const items = rows.map(row => row.summary);
+      const totals = { conversations: items.length, turns: 0, tokens: 0, thoughtTokens: 0, groundingReplies: 0 };
+      for (const { stats } of items) {
+        totals.turns += stats.turnCount ?? 0;
+        totals.tokens += stats.totalTokens ?? 0;
+        totals.thoughtTokens += stats.thoughtTokens ?? 0;
+        totals.groundingReplies += stats.groundingCount ?? 0;
+      }
+      list = { items, totals, archiveDir: this.root, source: this.sourceId };
+    }
     const all = await this.store.getAll();
-    for (const item of list.items) item.meta = this.meta(item, all);
+    for (const item of list.items) {
+      item.source = this.sourceId;
+      item.meta = this.meta(item, all);
+    }
     list.items.sort((a, b) => Number(b.meta.starred) - Number(a.meta.starred) || (b.endedAt || b.updatedAt).localeCompare(a.endedAt || a.updatedAt));
     return { ...list, source: this.sourceId, archiveDir: this.root };
   }
   async getConversation(id: string, options: { live?: boolean } = {}) {
     const detail = await this.host.invoke<ConversationDetail | null>(this.sourceId, "readDetail", id, options);
-    return detail && { ...detail, meta: this.meta(detail, await this.store.getAll()) };
+    return detail && { ...detail, source: this.sourceId, meta: this.meta(detail, await this.store.getAll()) };
   }
   async updateConversationMeta(id: string, patch: Partial<ConversationMeta>) {
     const item = await this.getConversation(id);
     if (!item) return null;
     const key = this.key(item);
-    return this.store.updateScoped(this.sourceId, key, patch, this.manifest.metadataKey ? key : undefined);
+    return this.store.updateScoped(this.sourceId, key, patch, this.host.isBuiltin(this.sourceId) && this.manifest.metadataKey ? key : undefined);
   }
-  searchConversations(query: string, options: SourceSearchOptions = {}) {
-    return this.host.invoke<SearchHit[]>(this.sourceId, "searchConversations", query, options);
+  async searchConversations(query: string, options: SourceSearchOptions = {}) {
+    try {
+      const hits = await this.host.invoke<SearchHit[]>(this.sourceId, "searchConversations", query, options);
+      return hits.map(hit => ({ ...hit, source: this.sourceId }));
+    } catch (error) {
+      if (!String(error).endsWith("插件缺少钩子 searchConversations")) throw error;
+    }
+    const needle = query.trim().toLowerCase();
+    const hits: SearchHit[] = [];
+    if (!needle) return hits;
+    for (const item of (await this.listConversations()).items) {
+      if ((item.archived && options.includeArchived === false) ||
+          (item.threadKind && item.threadKind !== "user" && !options.includeInternal)) continue;
+      const detail = await this.getConversation(item.id);
+      if (!detail) continue;
+      const matches: SearchHit["matches"] = [];
+      for (const msg of detail.messages) {
+        for (const inThought of options.includeThoughts ? [false, true] : [false]) {
+          const text = (inThought ? msg.thought?.text : msg.text) ?? "";
+          const at = text.toLowerCase().indexOf(needle);
+          if (at >= 0) matches.push({ messageId: msg.id, turnNumber: msg.turnNumber, role: msg.role,
+            inThought, snippet: text.slice(Math.max(0, at - 64), at + needle.length + 64) });
+        }
+      }
+      if (matches.length || item.title.toLowerCase().includes(needle)) hits.push({
+        source: this.sourceId, conversationId: item.id, title: item.title, modelLabel: item.modelLabel,
+        archived: item.archived, cwd: item.cwd, updatedAt: item.updatedAt, threadKind: item.threadKind,
+        totalMatches: matches.length || 1, matches: matches.slice(0, 10),
+      });
+    }
+    return hits;
   }
   async resolveDeepLink(input: string) {
     if (!this.manifest.sourceCapabilities?.supportsDeepLink) return { id: null, exists: false };

@@ -18,6 +18,7 @@
   }
   .reader-header-card {
     gap: 16px;
+    overflow: visible;
   }
   [data-theme-variant="light"] .reader-header-card {
     background-color: var(--m3-surface-container-lowest);

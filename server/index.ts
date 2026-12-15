@@ -1,3 +1,4 @@
+import { PluginInstaller, type GithubOptions } from "../core/plugin-installer";
 import { scopedFiles } from "../core/plugin-toolbox";
 import { summaryActivity } from "./providers/activity";
 import { configureHooks, connectClientGlobal, inspectClientConnections, syncConnectedMcpEndpoint, writeWindowsHookWrapper } from "./hook-config";
@@ -35,6 +36,23 @@ const MIME_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
 };
+
+function isSameHostOrigin(
+  req: http.IncomingMessage,
+  allowedOrigin?: string,
+): boolean {
+  const host = req.headers.host?.trim().toLowerCase();
+  if (!host || !allowedOrigin) return false;
+  try {
+    const parsed = new URL(allowedOrigin);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.host.toLowerCase() === host
+    );
+  } catch {
+    return false;
+  }
+}
 
 function sendJson(
   res: http.ServerResponse,
@@ -143,6 +161,7 @@ async function tryServeStatic(
 
 export interface ArchiveHttpServerOptions {
   registry?: SourcePluginRegistry;
+  githubOptions?: GithubOptions;
   mailbox?: ContextMailbox;
   mcpConfigStore?: McpConfigStore;
   mcpGateway?: McpGateway;
@@ -212,6 +231,8 @@ export function createArchiveHttpServerWithContext(
       stdioEnv: options.stdioEnv,
     });
 
+  const installer = new PluginInstaller(registry.pluginHost, options.githubOptions);
+  const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
   const mailbox = mcpGateway.mailbox;
   const executeCli = mcpGateway.cli.run.bind(mcpGateway.cli);
   const launch = resolveBridgeLaunch(options);
@@ -555,6 +576,58 @@ export function createArchiveHttpServerWithContext(
         sendJson(res, 200, registry.listPackages());
         return;
       }
+      const install = method === "POST" && pathname.match(/^\/api\/plugins\/install\/(local|github)$/);
+      const reload = method === "POST" && pathname.match(/^\/api\/plugins\/([^/]+)\/reload$/);
+      const manage = (method === "PATCH" || method === "DELETE") && pathname.match(/^\/api\/plugins\/([^/]+)$/);
+      if (install || reload || manage) {
+        if (!isSameHostOrigin(req, guard.allowedOrigin)) {
+          sendJson(res, 403, { error: "仅允许同源管理插件" });
+          return;
+        }
+        const needsBody = install || method === "PATCH";
+        if (needsBody && !/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+          sendJson(res, 415, { error: "需要 JSON 请求" });
+          return;
+        }
+        try {
+          const body = needsBody ? await readJsonBody(req) : {};
+          const fields = (...allowed: string[]) => {
+            const keys = Object.keys(body);
+            if (Array.isArray(body) || !keys.length || keys.some(k => !allowed.includes(k))) throw new Error("插件请求参数无效");
+          };
+          let id: string;
+          if (install) {
+            if (install[1] === "local") {
+              fields("dirPath", "mode");
+              if (typeof body.dirPath !== "string" || (body.mode !== undefined && body.mode !== "link" && body.mode !== "copy")) {
+                throw new Error("请提供本地插件目录和有效的安装方式");
+              }
+              id = installer.installLocal(body.dirPath, body.mode);
+            } else {
+              fields("repoOrUrl");
+              if (typeof body.repoOrUrl !== "string") throw new Error("请提供 GitHub 仓库地址");
+              id = await installer.installFromGithub(body.repoOrUrl);
+            }
+          } else if (reload) {
+            id = decodeURIComponent(reload[1]);
+            pluginHost.reloadPlugin(id);
+          } else if (manage) {
+            id = decodeURIComponent(manage[1]);
+            if (method === "DELETE") installer.removePlugin(id);
+            else {
+              fields("enabled", "rootDir", "grantedPermissions");
+              registry.updatePackage(id, body);
+            }
+          } else throw new Error("插件请求无效");
+          const { plugins } = registry.listPackages();
+          const sources = registry.listPlugins();
+          sendJson(res, 200, method === "DELETE" ? { removedId: id, plugins, sources } :
+            { plugin: plugins.find(p => p.id === id), plugins, sources });
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
       const icon = pathname.match(/^\/api\/plugins\/([^/]+)\/icon\.svg$/);
       if (method === "GET" && icon) {
         const svg = pluginHost.getIcon(icon[1]);
@@ -574,7 +647,7 @@ export function createArchiveHttpServerWithContext(
       }
       const run = pathname.match(/^\/api\/exporters\/([^/]+)\/run$/);
       if (method === "POST" && run) {
-        if (guard.allowedOrigin && guard.allowedOrigin !== new URL(baseUrl).origin) {
+        if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
           sendJson(res, 403, { error: "仅允许同源导出" });
           return;
         }
@@ -613,16 +686,27 @@ export function createArchiveHttpServerWithContext(
 
       const sourceConfigMatch = pathname.match(/^\/api\/sources\/([^/]+)$/);
       if (method === "PATCH" && sourceConfigMatch) {
-        const sourceId = decodeURIComponent(sourceConfigMatch[1]);
-        const body = await readJsonBody(req);
+        if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+          sendJson(res, 403, { error: "仅允许同源修改数据源" });
+          return;
+        }
+        if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+          sendJson(res, 415, { error: "需要 JSON 请求" });
+          return;
+        }
         try {
+          const sourceId = decodeURIComponent(sourceConfigMatch[1]);
+          const body = await readJsonBody(req);
+          if ((body.enabled !== undefined && typeof body.enabled !== "boolean") ||
+              (body.rootDir !== undefined && typeof body.rootDir !== "string") ||
+              (body.enabled === undefined && body.rootDir === undefined)) throw new Error("数据源请求参数无效");
           const updated = await registry.updateSource(sourceId, {
             enabled:
               typeof body.enabled === "boolean" ? body.enabled : undefined,
             rootDir:
               typeof body.rootDir === "string" ? body.rootDir : undefined,
           });
-          mcpGateway.notifyToolsChanged();
+          if (!registry.getPluginMeta(sourceId)?.sandboxed) mcpGateway.notifyToolsChanged();
           sendJson(res, 200, {
             updated,
             status: registry.getStatusResponse(),
@@ -787,12 +871,22 @@ export function createArchiveHttpServerWithContext(
   });
 
   server.once("listening", () => {
+    // CLI 修改共享注册表后，即使没有新的 HTTP 查询，也要通知正在等待的 MCP 客户端。
+    const dataDir = registry.pluginHost.dataDir;
+    const registryFile = dataDir && path.join(dataDir, "plugins-registry.json");
+    const refreshPlugins = () => {
+      try { registry.pluginHost.refresh(); }
+      catch (error) { console.warn("插件注册表刷新失败", error); }
+    };
+    if (registryFile) fs.watchFile(registryFile, { persistent: false, interval: 750 }, refreshPlugins);
     const expiryTimer = setInterval(() => {
       void mailbox.list().catch(() => { /* 读取异常时保留原文件，由信箱面板报告错误 */ });
     }, 60_000);
     expiryTimer.unref();
     server.once("close", () => {
       clearInterval(expiryTimer);
+      if (registryFile) fs.unwatchFile(registryFile, refreshPlugins);
+      unsubscribe();
       if (ownsRegistry) registry.pluginHost.dispose();
       mcpGateway.closeAllStreams();
       void mcpGateway.cli.shutdown();

@@ -49,6 +49,76 @@ export interface SourcePluginSummary {
   capabilities: SourceCapabilities;
 }
 
+export type PluginKind = "source" | "exporter";
+
+export type PluginPermission =
+  | "read_sessions"
+  | "live_status"
+  | "spawn_cli"
+  | "edit_client_config";
+
+export interface ExporterOptionSpec {
+  key: string;
+  label: string;
+  type: "boolean";
+  defaultValue: boolean;
+}
+
+export interface ExporterSpecManifest {
+  formatId: string;
+  label: string;
+  description?: string;
+  fileExtension: string;
+  mimeType: string;
+  options?: ExporterOptionSpec[];
+}
+
+export type PluginInstallMode = "builtin" | "copy" | "link" | "github";
+export interface PluginPackageSummary {
+  id: string;
+  name: string;
+  title: string;
+  version: string;
+  description: string;
+  author?: string;
+  homepage?: string;
+  kind: PluginKind;
+  origin: "builtin" | "external";
+  installMode: PluginInstallMode;
+  sourceSpec?: string;
+  localDir?: string;
+  installedAt?: string;
+  enabled: boolean;
+  permissions: PluginPermission[];
+  grantedPermissions: PluginPermission[];
+  rootDir?: string;
+  defaultDirHint?: string;
+  dirExists?: boolean;
+  sourceCapabilities?: SourceCapabilities;
+  capabilities?: SourceCapabilities | ExporterSpecManifest;
+  exporterSpec?: ExporterSpecManifest;
+  iconUrl: string;
+}
+export interface PluginsListResponse {
+  plugins: PluginPackageSummary[];
+  errors: Array<{ id: string; error: string }>;
+}
+export interface PluginPatch {
+  enabled?: boolean;
+  rootDir?: string;
+  grantedPermissions?: PluginPermission[] | Partial<Record<PluginPermission, boolean>>;
+}
+export interface PluginUpdateResponse {
+  plugin: PluginPackageSummary;
+  plugins: PluginPackageSummary[];
+  sources: SourcePluginSummary[];
+}
+export interface PluginRemoveResponse extends Omit<PluginUpdateResponse, "plugin"> { removedId: string }
+export interface ExporterPluginSummary extends PluginPackageSummary, Omit<ExporterSpecManifest, "description"> {
+  kind: "exporter";
+  exporterSpec: ExporterSpecManifest;
+}
+
 export type McpToolName =
   | "archive_list_sources"
   | "archive_list_conversations"

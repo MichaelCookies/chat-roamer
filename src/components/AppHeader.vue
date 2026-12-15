@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
                 @click="openPluginManager(onOpenPlugins)"
               >
                 <AppIcon name="puzzle" :size="16" />
-                <span class="source-dropdown-name">管理数据源插件…</span>
+                <span class="source-dropdown-name">插件中心与存储…</span>
               </button>
             </div>
           </Transition>

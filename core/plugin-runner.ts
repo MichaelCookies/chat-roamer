@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import type { PluginPermission } from "./plugin-manifest";
 import type { ToolboxOptions } from "./plugin-toolbox";
@@ -27,8 +28,11 @@ export class PluginRunner {
   constructor(code: string, private options: ToolboxOptions, timeout = 2000) {
     const { cli, config, log, ...data } = options;
     this.allowed = new Set(options.grantedPermissions.filter(p => options.manifest.permissions.includes(p)));
-    const entry = import.meta.url.endsWith(".ts") ? "../dist/server/plugin-worker.mjs" : "./plugin-worker.mjs";
-    this.worker = new Worker(new URL(entry, import.meta.url), {
+    const candidates = import.meta.url.endsWith(".ts") ? ["../dist/server/plugin-worker.mjs"]
+      : ["./plugin-worker.mjs", "../server/plugin-worker.mjs"];
+    const entry = candidates.map(rel => new URL(rel, import.meta.url)).find(url => existsSync(url));
+    if (!entry) throw new Error("找不到插件运行器，请先执行 npm run build:server");
+    this.worker = new Worker(entry, {
       workerData: { code, options: data, timeout, hasCli: !!cli, hasConfig: !!config },
       env: {}, execArgv: ["--experimental-vm-modules", "--no-warnings"],
       resourceLimits: { maxOldGenerationSizeMb: 512 },

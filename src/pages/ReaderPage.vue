@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
-import { exportConversationToMarkdown } from "../../shared/markdown-export";
 import type {
   ActiveTaskProbe,
   ContextMail,
   ConversationDetail,
+  ExporterOptionSpec,
+  ExporterPluginSummary,
   Harness,
   MailReference,
   SendModePreference,
@@ -25,6 +26,7 @@ import {
   fetchActiveTasks,
   fetchLiveUpdate,
   resolveMailboxReview,
+  runExporterPlugin,
   updateMailbox,
 } from "../lib/api";
 import { buildPullPromptText, formatDateTime } from "../lib/format";
@@ -55,6 +57,7 @@ const route = useRoute();
 const sources = useSourcesStore();
 const theme = useTheme();
 const openGlobalQueueDialog = inject<() => void>("openQueueDialog", () => {});
+const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
 const detail = ref<ConversationDetail | null>(null);
 const loading = ref(true);
@@ -68,6 +71,9 @@ const autoCollabOpen = ref(false);
 const liveStandbyWaiting = ref(false);
 const hasUpdates = ref(false);
 const exportMenuOpen = ref(false);
+const exportBusy = ref(false);
+const exportError = ref("");
+const exporterOptions = reactive<Record<string, Record<string, boolean>>>({});
 const moreMenuOpen = ref(false);
 const splitMenuOpen = ref(false);
 const viewMenuOpen = ref(false);
@@ -727,23 +733,74 @@ async function cancelTailItem(item: ContextMail) {
   }
 }
 
-function downloadMarkdown(includeThoughts: boolean) {
-  if (!detail.value) return;
-  exportMenuOpen.value = false;
-  const md = exportConversationToMarkdown(detail.value, {
-    includeThoughts,
-    includeGrounding: true,
-    includeSettings: true,
-  });
-  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${detail.value.filename.replace(/\.json$/i, "")}${includeThoughts ? ".with-thoughts" : ""}.md`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+function ensureExporterOptionDefaults(
+  exporter: ExporterPluginSummary,
+): Record<string, boolean> {
+  let state = exporterOptions[exporter.id];
+  if (!state) {
+    state = {};
+    exporterOptions[exporter.id] = state;
+  }
+  for (const opt of exporter.exporterSpec.options ?? []) {
+    if (typeof state[opt.key] !== "boolean") {
+      state[opt.key] = opt.defaultValue;
+    }
+  }
+  return state;
+}
+
+function getExporterOption(
+  exporter: ExporterPluginSummary,
+  opt: ExporterOptionSpec,
+): boolean {
+  return ensureExporterOptionDefaults(exporter)[opt.key] ?? opt.defaultValue;
+}
+
+function toggleExporterOption(
+  exporter: ExporterPluginSummary,
+  opt: ExporterOptionSpec,
+): void {
+  const state = ensureExporterOptionDefaults(exporter);
+  state[opt.key] = !(state[opt.key] ?? opt.defaultValue);
+}
+
+function toggleExportMenu(): void {
+  exportMenuOpen.value = !exportMenuOpen.value;
+  if (exportMenuOpen.value && sources.state.packages.length === 0) {
+    void sources.loadPackages();
+  }
+}
+
+async function executeExporter(exporter: ExporterPluginSummary): Promise<void> {
+  if (!detail.value || exportBusy.value) return;
+  exportBusy.value = true;
+  exportError.value = "";
+  const defaults = ensureExporterOptionDefaults(exporter);
+  const options: Record<string, boolean> = {};
+  for (const opt of exporter.exporterSpec.options ?? []) {
+    options[opt.key] = Boolean(defaults[opt.key] ?? opt.defaultValue);
+  }
+  try {
+    const payload = sources.isLocalOverlay(detail.value.source, detail.value.id)
+      ? { detail: detail.value, options }
+      : { source: detail.value.source, conversationId: detail.value.id, options };
+    const result = await runExporterPlugin(exporter.id, payload);
+    const blob = new Blob([result.content], { type: result.mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = result.suggestedFilename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    exportMenuOpen.value = false;
+  } catch (err) {
+    exportError.value = err instanceof Error ? err.message : "导出失败";
+    exportMenuOpen.value = false;
+  } finally {
+    exportBusy.value = false;
+  }
 }
 
 async function printConversation() {
@@ -1167,6 +1224,7 @@ async function loadConversation() {
 
   loading.value = true;
   error.value = "";
+  exportError.value = "";
   tocOpen.value = false;
   composerOpen.value = false;
   sysInstOpen.value = false;
@@ -1698,36 +1756,60 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="md3e-btn md3e-btn--filled md3e-btn--sm"
-                  @click="exportMenuOpen = !exportMenuOpen"
+                  :disabled="exportBusy"
+                  :aria-expanded="exportMenuOpen"
+                  aria-haspopup="menu"
+                  @click="toggleExportMenu"
                 >
                   <AppIcon name="download" :size="15" />
-                  <span>导出</span>
+                  <span>{{ exportBusy ? "导出中…" : "导出" }}</span>
                 </button>
                 <Transition name="md3e-menu">
                   <div
                     v-if="exportMenuOpen"
                     class="md3e-menu-surface is-vue-transition"
-                    style="right: 0; top: calc(100% + 6px); min-width: 224px"
+                    style="right: 0; top: calc(100% + 6px); min-width: 248px"
                     role="menu"
                   >
-                    <button
-                      type="button"
-                      class="md3e-menu-item"
-                      role="menuitem"
-                      @click="downloadMarkdown(false)"
+                    <template
+                      v-for="exporter in sources.exporters.value"
+                      :key="exporter.id"
                     >
-                      <AppIcon name="document" :size="15" />
-                      <span>导出 Markdown（纯正文）</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="md3e-menu-item"
-                      role="menuitem"
-                      @click="downloadMarkdown(true)"
-                    >
-                      <AppIcon name="brain" :size="15" />
-                      <span>导出 Markdown（含思考过程）</span>
-                    </button>
+                      <button
+                        type="button"
+                        class="md3e-menu-item"
+                        role="menuitem"
+                        :disabled="exportBusy"
+                        @click="executeExporter(exporter)"
+                      >
+                        <PluginIcon :plugin-id="exporter.id" :size="16" />
+                        <span>{{ exporter.exporterSpec.label }}</span>
+                      </button>
+                      <button
+                        v-for="opt in exporter.exporterSpec.options ?? []"
+                        :key="`${exporter.id}:${opt.key}`"
+                        type="button"
+                        class="md3e-menu-item"
+                        role="menuitemcheckbox"
+                        :aria-checked="getExporterOption(exporter, opt)"
+                        :disabled="exportBusy"
+                        @click.stop="toggleExporterOption(exporter, opt)"
+                      >
+                        <AppIcon name="tune" :size="15" />
+                        <span>{{ opt.label }}</span>
+                        <AppIcon
+                          v-if="getExporterOption(exporter, opt)"
+                          name="check"
+                          :size="15"
+                          style="margin-inline-start: auto; color: var(--m3-primary)"
+                        />
+                      </button>
+                      <div class="md3e-menu-divider" />
+                    </template>
+                    <template v-if="sources.exporters.value.length === 0">
+                      <div class="md3e-menu-group">当前无已启用的导出格式插件</div>
+                      <div class="md3e-menu-divider" />
+                    </template>
                     <button
                       type="button"
                       class="md3e-menu-item"
@@ -1736,6 +1818,15 @@ onBeforeUnmount(() => {
                     >
                       <AppIcon name="download" :size="15" />
                       <span>打印 / 另存为 PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="md3e-menu-item"
+                      role="menuitem"
+                      @click="exportMenuOpen = false; openPluginsDialog()"
+                    >
+                      <AppIcon name="puzzle" :size="15" />
+                      <span>管理导出格式插件…</span>
                     </button>
                   </div>
                 </Transition>
@@ -1834,6 +1925,22 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 第 3 行：独立项目文件夹标签 + 路径底纹 -->
+          <div
+            v-if="exportError"
+            class="md3e-alert md3e-alert--error"
+            role="status"
+          >
+            <span class="md3e-alert-text">{{ exportError }}</span>
+            <button
+              type="button"
+              class="md3e-alert-close"
+              aria-label="关闭导出错误提示"
+              @click="exportError = ''"
+            >
+              <AppIcon name="close" :size="15" />
+            </button>
+          </div>
+
           <div v-if="detail.cwd" class="reader-folder-row">
             <span class="reader-folder-label">
               <AppIcon name="folder" :size="15" />

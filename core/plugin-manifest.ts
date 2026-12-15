@@ -1,30 +1,9 @@
-export type PluginKind = "source" | "exporter";
-
-export type PluginPermission =
-  | "read_sessions"
-  | "live_status"
-  | "spawn_cli"
-  | "edit_client_config";
+import type { PluginPermission, PluginKind, ExporterSpecManifest } from "../shared/types";
+export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec } from "../shared/types";
 
 export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
 export interface CliSpec { errors?: Array<{ contains: string; message: string }>; commandKey: string; appxPrefix?: string; localBin?: string }
 export interface ConfigFiles { global: string; workspace: string; mcp: string; featureFile?: string }
-
-export interface ExporterOptionSpec {
-  key: string;
-  label: string;
-  type: "boolean";
-  defaultValue: boolean;
-}
-
-export interface ExporterSpecManifest {
-  formatId: string;
-  label: string;
-  description?: string;
-  fileExtension: string;
-  mimeType: string;
-  options?: ExporterOptionSpec[];
-}
 
 export interface PluginManifest {
   schemaVersion: 1;
@@ -50,7 +29,7 @@ export interface PluginManifest {
   exporterSpec?: ExporterSpecManifest;
 }
 
-const permissions: PluginPermission[] = ["read_sessions", "live_status", "spawn_cli", "edit_client_config"];
+export const permissions: PluginPermission[] = ["read_sessions", "live_status", "spawn_cli", "edit_client_config"];
 type Fields = Record<string, unknown>;
 function check(ok: unknown, key: string): asserts ok {
   if (!ok) throw new Error(`插件清单字段无效：${key}`);

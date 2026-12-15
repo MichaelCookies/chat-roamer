@@ -1,8 +1,11 @@
-import { PluginHost } from "../../core/plugin-host";
+import { packageSource } from "./package-source";
+import { PluginHost, type PluginEvent } from "../../core/plugin-host";
 import fs from "node:fs";
 import path from "node:path";
 import type {
   SourceId,
+  PluginPatch,
+  PluginsListResponse,
   SourcePluginSummary,
   SourcesStatusResponse,
 } from "../../shared/types";
@@ -36,32 +39,57 @@ export class SourcePluginRegistry {
       env?: NodeJS.ProcessEnv;
     } = {},
   ) {
-    this.configStore = options.configStore ?? new SourceConfigStore(options.dataDir);
+    this.configStore = options.configStore ?? new SourceConfigStore(options.dataDir ?? options.pluginHost?.dataDir);
     this.pluginHost = options.pluginHost ?? new PluginHost({ dataDir: this.configStore.dataDir });
     this.metaStore = options.metaStore ?? new LocalMetaStore(this.configStore.dataDir);
     this.env = options.env ?? process.env;
-    for (const plugin of initialPlugins) {
-      this.registerPlugin(plugin);
+    for (const plugin of initialPlugins) this.registerPlugin(plugin);
+    for (const pkg of this.pluginHost.listPlugins()) {
+      if (pkg.kind === "source" && !this.plugins.has(pkg.id)) this.syncPackage(pkg.id, "refresh");
     }
+    this.pluginHost.onChange((id, event) => this.syncPackage(id, event));
   }
 
   registerPlugin(plugin: ArchiveSourcePlugin): void {
-    if (plugin.sandboxed) {
-      const manifest = this.pluginHost.listPlugins().find(p => p.id === plugin.id && p.origin === "builtin" && p.kind === "source");
-      if (!manifest) return;
-      const { name, title, description, defaultEnabled, defaultDirHint, sourceCapabilities } = manifest;
-      plugin = { ...plugin, name, title, description, defaultEnabled: defaultEnabled ?? true,
-        defaultDirHint: defaultDirHint ?? "", capabilities: sourceCapabilities ?? {} };
-      const { entry } = this.configStore.getEntry(plugin.id);
-      this.syncSandbox(plugin.id, entry?.enabled ?? plugin.defaultEnabled,
-        entry?.rootDir?.trim() || plugin.resolveDefaultDir(this.env));
-    }
+    if (plugin.sandboxed) return this.syncPackage(plugin.id, "refresh");
     this.plugins.set(plugin.id, plugin);
     this.instances.delete(plugin.id);
   }
 
+  private syncPackage(id: string, event: PluginEvent) {
+    const host = this.pluginHost;
+    const manifest = host.manifest(id);
+    const previous = this.plugins.get(id);
+    if (previous && !previous.sandboxed) return;
+    if (manifest?.kind !== "source") {
+      if (event === "remove" || (previous && event === "install")) this.configStore.replaceEntry(id);
+      this.instances.delete(id);
+      this.plugins.delete(id);
+      return;
+    }
+    const plugin = packageSource({ ...manifest, sourceCapabilities: host.capabilities(id) });
+    // 第三方包不得通过清单读取宿主环境变量、主目录或工作区。只有用户显式指定的根可读。
+    if (!host.isBuiltin(id)) plugin.resolveDefaultDir = () => "";
+    if (event === "refresh") {
+      const cfg = this.configStore.getEntry(id).entry;
+      const enabled = host.installation(id)?.enabled ?? cfg?.enabled ?? plugin.defaultEnabled;
+      host.configureSource(id, enabled, cfg?.rootDir || plugin.resolveDefaultDir(this.env));
+    } else {
+      const rootDir = host.sourceRoot(id);
+      this.configStore.replaceEntry(id, { enabled: host.isEnabled(id), ...(rootDir ? { rootDir } : {}) });
+    }
+    this.instances.delete(id);
+    this.plugins.set(id, plugin);
+  }
+
+  updatePackage(id: string, patch: PluginPatch) {
+    this.syncAllConfigs();
+    this.pluginHost.update(id, patch);
+  }
+
   capabilities(id: string) {
-    return this.pluginHost.manifest(id) ? this.pluginHost.capabilities(id) : this.plugins.get(id)?.capabilities ?? {};
+    this.pluginHost.refresh();
+    return this.plugins.get(id)?.capabilities ?? {};
   }
 
   collaborationIds() {
@@ -91,6 +119,7 @@ export class SourcePluginRegistry {
   }
 
   getPluginMeta(sourceId: SourceId): ArchiveSourcePlugin | undefined {
+    this.syncAllConfigs();
     return this.plugins.get(sourceId);
   }
 
@@ -98,14 +127,14 @@ export class SourcePluginRegistry {
     SourceId,
     { enabled?: boolean; rootDir?: string }
   > {
+    this.pluginHost.refresh();
     const { entries, reloaded } = this.configStore.getAllEntries();
     if (reloaded) {
       for (const [id, plugin] of this.plugins.entries()) {
         const cfg = entries[id];
         const enabled = cfg?.enabled ?? plugin.defaultEnabled;
-        const rootDir = path.resolve(
-          cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env),
-        );
+        const raw = cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env);
+        const rootDir = raw ? path.resolve(raw) : "";
         if (plugin.sandboxed) this.syncSandbox(id, enabled, rootDir);
         const cached = this.instances.get(id);
         if (!enabled || (cached && cached.rootDir !== rootDir)) {
@@ -117,13 +146,16 @@ export class SourcePluginRegistry {
   }
 
   private syncSandbox(id: SourceId, enabled: boolean, rootDir: string) {
-    this.pluginHost.setEnabled(id, enabled);
-    this.pluginHost.setRootDir(id, rootDir);
+    this.pluginHost.configureSource(id, enabled, rootDir);
   }
 
-  listPackages() {
-    this.syncAllConfigs();
-    return { plugins: this.pluginHost.listPlugins(), errors: this.pluginHost.listErrors() };
+  listPackages(): PluginsListResponse {
+    const sources = new Map(this.listPlugins().map(p => [p.id, p]));
+    const plugins = this.pluginHost.listPlugins().map(pkg => {
+      const source = sources.get(pkg.id);
+      return source ? { ...pkg, rootDir: source.rootDir, dirExists: source.dirExists } : pkg;
+    });
+    return { plugins, errors: this.pluginHost.listErrors() };
   }
 
   private resolveEffectiveConfig(plugin: ArchiveSourcePlugin): {
@@ -134,11 +166,12 @@ export class SourcePluginRegistry {
     const cfg = entries[plugin.id];
     const enabled = cfg?.enabled ?? plugin.defaultEnabled;
     const rawDir = cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env);
-    const rootDir = path.resolve(rawDir);
-    return { enabled: enabled && (!plugin.sandboxed || this.pluginHost.isEnabled(plugin.id)), rootDir };
+    const rootDir = rawDir ? path.resolve(rawDir) : "";
+    return { enabled: plugin.sandboxed ? this.pluginHost.isEnabled(plugin.id) : enabled, rootDir };
   }
 
   listPlugins(): SourcePluginSummary[] {
+    this.syncAllConfigs();
     const out: SourcePluginSummary[] = [];
     for (const plugin of this.plugins.values()) {
       const { enabled, rootDir } = this.resolveEffectiveConfig(plugin);
@@ -158,7 +191,7 @@ export class SourcePluginRegistry {
         rootDir,
         defaultDirHint: plugin.defaultDirHint,
         dirExists,
-        capabilities: plugin.sandboxed ? this.capabilities(plugin.id) : plugin.capabilities,
+        capabilities: plugin.capabilities,
       });
     }
     return out;
@@ -168,6 +201,7 @@ export class SourcePluginRegistry {
    * 严格按需实例化：停用或未注册的来源返回 `null`，不触发磁盘扫描。
    */
   getEnabledInstance(sourceId: SourceId): ArchiveSourceInstance | null {
+    this.syncAllConfigs();
     const plugin = this.plugins.get(sourceId);
     if (!plugin) return null;
 
@@ -192,6 +226,7 @@ export class SourcePluginRegistry {
   }
 
   getAllEnabledInstances(): ArchiveSourceInstance[] {
+    this.syncAllConfigs();
     const result: ArchiveSourceInstance[] = [];
     for (const id of this.plugins.keys()) {
       const inst = this.getEnabledInstance(id);
@@ -204,11 +239,16 @@ export class SourcePluginRegistry {
     sourceId: SourceId,
     patch: { enabled?: boolean; rootDir?: string },
   ): Promise<SourcePluginSummary> {
+    this.syncAllConfigs();
     const plugin = this.plugins.get(sourceId);
     if (!plugin) {
       throw new Error(`未注册的数据源插件：${sourceId}`);
     }
 
+    if (plugin.sandboxed) {
+      this.updatePackage(sourceId, patch);
+      return this.listPlugins().find(p => p.id === sourceId)!;
+    }
     const currentCfg = this.resolveEffectiveConfig(plugin);
     const nextEnabled =
       patch.enabled !== undefined ? patch.enabled : currentCfg.enabled;
@@ -237,7 +277,6 @@ export class SourcePluginRegistry {
       rootDir: nextRootDir,
     });
 
-    if (plugin.sandboxed) this.syncSandbox(sourceId, nextEnabled, nextRootDir);
     if (!nextEnabled) {
       this.instances.delete(sourceId);
     } else {
