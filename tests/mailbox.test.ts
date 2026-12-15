@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { build } from "esbuild";
@@ -24,8 +25,8 @@ import { writeRuntimeInfo } from "../server/runtime-discovery";
 import type { ActiveTaskProbe, ClientConnectionsResponse, Harness, HookEvent } from "../shared/types";
 
 function temporary(t: TestContext) {
-  const dir = fs.mkdtempSync(path.join(process.cwd(), "archive mail-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "chat-roamer mail-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }));
   return dir;
 }
 const target = { targetSource: "codex", targetConversationId: "thread-1" };
