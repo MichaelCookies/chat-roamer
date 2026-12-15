@@ -52,15 +52,15 @@ npm test              # 运行全套隔离单测、弹性和 UI 守卫测试
 npm run build         # 构建前端与后端/MCP 服务端产物
 npm start             # 启动本地服务（默认 http://127.0.0.1:18180）
 npm run desktop       # 启动 Electron 桌面窗口
-npm run desktop:build # 构建 Windows NSIS 安装包（release/ChatRoamer-Setup-1.0.0.exe）
+npm run desktop:build # 构建 Windows NSIS 安装包（build/default/release/ChatRoamer-Setup-1.1.0.exe）
+npm run desktop:select # 交互式选择 Profile（configs/*.local.json）与数据目录策略，见 configs/README.md
+npm run roamer        # 启动无头核心 CLI（插件管理、源查看、检索与跨会话投递）
 npm run mcp           # 启动 Stdio 转发桥（连接运行中的主程序 /mcp）
 ```
 
-## 扩展数据源插件
+## 扩展插件包（零特权沙箱）
 
-1. 在 `shared/providers/<name>-parser.ts` 实现纯解析函数，输出通用 `ConversationDetail`；
-2. 在 `server/providers/<name>/index.ts` 实现 `ArchiveSourcePlugin` 接口；
-3. 在 `server/providers/builtin.ts` 的 `BUILTIN_SOURCE_PLUGINS` 注册即可自动融入总览、搜索、阅读页与 MCP 网关。
+所有数据源与导出格式均封装为 `plugins/<id>/` 下的独立单包插件（`manifest.json` + `index.ts` + `icon.svg`），在 Worker + VM 零特权沙箱中运行，详见 [插件架构与扩展规范](docs/PLUGIN_ARCHITECTURE.md)。
 
 ## 协议
 

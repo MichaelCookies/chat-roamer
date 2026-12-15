@@ -139,9 +139,9 @@ export function resolveBuildPaths(rootDir = process.cwd(), profileId = "default"
 
 function readPackageVersion(rootDir) {
   const pkgPath = path.join(rootDir, "package.json");
-  if (!fs.existsSync(pkgPath)) return "1.0.0";
+  if (!fs.existsSync(pkgPath)) return "1.1.0";
   const pkg = readJsonObject(pkgPath, "package.json");
-  return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "1.0.0";
+  return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "1.1.0";
 }
 
 function readBaseProductJson(rootDir) {
