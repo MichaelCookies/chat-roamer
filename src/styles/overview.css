@@ -1,75 +1,66 @@
 @layer layout {
-  /* Hero 主视觉卡片 */
-  .page-hero {
-    position: relative;
-    min-height: 120px;
-    padding: 26px 32px;
+  /* 紧凑来源信息栏与按需展开统计抽屉 */
+  .overview-top-bar {
+    padding: 12px 18px;
+    gap: 10px;
+    background-color: var(--m3-surface-container-low);
+  }
+  [data-theme-variant="dark"] .overview-top-bar {
+    background-color: var(--m3-surface-container);
+  }
+  .overview-top-main {
     display: flex;
-    flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    background:
-      radial-gradient(
-        115% 150% at 90% 15%,
-        color-mix(in srgb, var(--m3-primary-container) 72%, transparent) 0%,
-        transparent 62%
-      ),
-      radial-gradient(
-        85% 130% at 8% 100%,
-        color-mix(in srgb, var(--m3-tertiary-container) 44%, transparent) 0%,
-        transparent 58%
-      ),
-      var(--m3-surface-container-low);
-  }
-  [data-theme-variant="dark"] .page-hero {
-    background:
-      radial-gradient(
-        115% 150% at 90% 15%,
-        color-mix(in srgb, var(--m3-primary) 26%, transparent) 0%,
-        transparent 62%
-      ),
-      radial-gradient(
-        85% 130% at 8% 100%,
-        color-mix(in srgb, var(--m3-tertiary) 18%, transparent) 0%,
-        transparent 58%
-      ),
-      var(--m3-surface-container);
-  }
-  .hero-copy {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
     gap: 12px;
-    min-width: 0;
-    max-width: 720px;
-  }
-  .hero-intro {
-    font-size: 16px;
-    font-weight: 500;
-    color: var(--m3-on-surface);
-    line-height: 1.6;
-  }
-  .hero-path-row {
-    display: flex;
     flex-wrap: wrap;
+  }
+  .overview-top-meta {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    margin-top: 4px;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 320px;
+    flex-wrap: wrap;
+  }
+  .overview-top-stats {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--m3-on-surface-variant);
+    white-space: nowrap;
+  }
+  .overview-stat-num {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--m3-on-surface);
+    margin-inline-end: 2px;
+  }
+  .overview-top-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .overview-analytics-drawer {
+    display: grid;
+    gap: 16px;
+    padding-top: 2px;
   }
   .hero-path-slot {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    max-width: 100%;
-    min-height: 36px;
-    padding: 0 14px;
+    gap: 6px;
+    max-width: min(100%, 300px);
+    min-height: 28px;
+    padding: 0 10px;
     border-radius: var(--m3-shape-md);
-    background-color: var(--m3-surface-container);
-    color: var(--m3-on-surface);
+    background-color: color-mix(in srgb, var(--m3-surface-container-high) 65%, transparent);
+    color: var(--m3-on-surface-variant);
     font-family: var(--m3-font-mono);
-    font-size: 13px;
+    font-size: 12px;
     overflow: hidden;
   }
   [data-theme-variant="dark"] .hero-path-slot {
@@ -79,27 +70,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .hero-artwork {
-    position: absolute;
-    inset-inline-end: 16px;
-    inset-block-end: -4px;
-    width: 320px;
-    height: 160px;
-    pointer-events: none;
-    z-index: 1;
-    opacity: 0.9;
-  }
-  .hero-art-orbit {
-    stroke: color-mix(in srgb, var(--m3-primary) 26%, transparent);
-    stroke-width: 1.25;
-  }
-  .hero-art-orbit--dashed {
-    stroke-dasharray: 5 5;
-    stroke: color-mix(in srgb, var(--m3-tertiary) 32%, transparent);
-  }
-  .hero-art-node {
-    fill: color-mix(in srgb, var(--m3-primary) 55%, transparent);
   }
 
   /* 区块标题与网格 */
@@ -189,8 +159,6 @@
   .token-split-seg {
     height: 100%;
     min-width: 3px;
-    transition: width var(--m3-motion-spatial-default-duration)
-      var(--m3-motion-spatial-default);
   }
   .token-split-seg--user {
     background-color: var(--m3-secondary);
@@ -327,6 +295,10 @@
     align-items: center;
     gap: 8px;
   }
+  .filter-chips .md3e-chip:not(.is-active) {
+    border-color: transparent;
+    background-color: var(--m3-surface-container);
+  }
   .filter-controls {
     display: flex;
     align-items: center;
@@ -420,22 +392,22 @@
   .conversation-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
+    gap: 16px;
   }
   .conversation-card {
     height: 100%;
-    padding: 20px 24px;
-    gap: 16px;
+    padding: 18px 20px;
+    gap: 12px;
     text-decoration: none;
     color: inherit;
     justify-content: space-between;
     content-visibility: auto;
-    contain-intrinsic-size: auto 230px;
+    contain-intrinsic-size: auto 190px;
   }
   .conversation-card-top {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
   .conversation-card-head {
     display: flex;
@@ -447,42 +419,42 @@
     margin: -6px -8px 0 0;
     flex-shrink: 0;
   }
-  .conversation-card-bottom {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: auto;
-  }
   .conversation-card-title {
     margin: 0;
-    font-size: 1.1875rem;
-    line-height: 1.35;
+    font-size: 16.5px;
+    font-weight: 600;
+    line-height: 1.4;
     color: var(--m3-on-surface);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
   .conversation-card-preview {
-    font-size: 14px;
-    line-height: 1.65;
+    font-size: 13.5px;
+    line-height: 1.6;
     color: var(--m3-on-surface-variant);
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
   }
   .conversation-card-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
   .conversation-card-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding-top: 12px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
-    font-size: 13px;
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 45%, transparent);
+    font-size: 12.5px;
     color: var(--m3-on-surface-variant);
   }
 
@@ -534,9 +506,6 @@
     }
     .conversation-grid {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .hero-artwork {
-      display: none;
     }
   }
 }

@@ -286,7 +286,7 @@ function submitSelection() {
     </div>
 
     <template #actions>
-      <span style="margin-inline-end: auto; font-size: 13px; color: var(--m3-on-surface-variant)">
+      <span class="md3e-tabular" style="margin-inline-end: auto; font-size: 13px; color: var(--m3-on-surface-variant)">
         已选 {{ totalSelectedTurns }} 个轮次
       </span>
       <button type="button" class="md3e-btn md3e-btn--outlined md3e-btn--sm" @click="emit('close')">

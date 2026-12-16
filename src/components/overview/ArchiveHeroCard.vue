@@ -7,6 +7,11 @@ import AppIcon from "../AppIcon.vue";
 const props = defineProps<{
   plugin: SourcePluginSummary;
   archiveDir: string;
+  activeCount: number;
+  totalTurns: number;
+  totalTokens: number;
+  hasAnalytics: boolean;
+  analyticsOpen: boolean;
   refreshing?: boolean;
   importNotice?: string;
 }>();
@@ -16,6 +21,7 @@ const emit = defineEmits<{
   openLink: [];
   refresh: [];
   importFiles: [files: FileList];
+  toggleAnalytics: [];
 }>();
 
 const pathCopied = ref(false);
@@ -43,47 +49,65 @@ function onFileSelected(event: Event) {
   }
   input.value = "";
 }
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  return tokens.toLocaleString();
+}
 </script>
 
 <template>
-  <section class="md3e-card md3e-card--shape-xl page-hero">
-    <div class="hero-copy">
-      <p class="hero-intro">{{ plugin.description }}</p>
+  <section class="md3e-card md3e-card--shape-lg overview-top-bar">
+    <div class="overview-top-main">
+      <div class="overview-top-meta">
+        <div
+          v-if="activeCount > 0 || totalTurns > 0"
+          class="overview-top-stats md3e-tabular"
+        >
+          <span><strong class="overview-stat-num">{{ activeCount.toLocaleString() }}</strong> 个会话</span>
+          <span class="reader-meta-divider" />
+          <span><strong class="overview-stat-num">{{ totalTurns.toLocaleString() }}</strong> 轮</span>
+          <template v-if="totalTokens > 0">
+            <span class="reader-meta-divider" />
+            <span><strong class="overview-stat-num">{{ formatCompactTokens(totalTokens) }}</strong> Token</span>
+          </template>
+        </div>
 
-      <div class="hero-path-row">
         <div
           class="hero-path-slot"
           role="button"
           tabindex="0"
-          :title="pathCopied ? '已复制路径' : '点击复制目录路径'"
+          :title="(archiveDir || plugin.rootDir) ? (pathCopied ? '已复制路径' : '点击复制目录路径') : '点击指定本地会话文件夹'"
           style="cursor: pointer"
-          @click="copyPath"
-          @keydown.enter="copyPath"
+          @click="(archiveDir || plugin.rootDir) ? copyPath() : emit('openDir')"
+          @keydown.enter="(archiveDir || plugin.rootDir) ? copyPath() : emit('openDir')"
         >
-          <AppIcon name="folder" :size="16" />
+          <AppIcon name="folder" :size="14" />
           <span class="hero-path-text">
-            {{ archiveDir || plugin.rootDir || "正在连接本地目录..." }}
+            {{ archiveDir || plugin.rootDir || (refreshing ? "正在读取本地目录..." : "尚未指定本地会话文件夹") }}
           </span>
-          <AppIcon :name="pathCopied ? 'check' : 'copy'" :size="15" />
+          <AppIcon v-if="archiveDir || plugin.rootDir" :name="pathCopied ? 'check' : 'copy'" :size="13" />
         </div>
+      </div>
 
+      <div class="overview-top-actions">
         <button
           type="button"
-          class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+          class="reader-text-trigger"
           @click="emit('openDir')"
         >
-          <AppIcon name="tune" :size="16" />
-          切换目录
+          <AppIcon name="tune" :size="15" />
+          <span>切换目录</span>
         </button>
 
         <template v-if="plugin.capabilities.supportsClientFileImport">
           <button
             type="button"
-            class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+            class="reader-text-trigger"
             @click="triggerFileImport"
           >
-            <AppIcon name="upload" :size="16" />
-            临时载入文件
+            <AppIcon name="upload" :size="15" />
+            <span>临时载入文件</span>
           </button>
           <input
             ref="fileInputRef"
@@ -97,61 +121,44 @@ function onFileSelected(event: Event) {
         <button
           v-if="plugin.capabilities.supportsDeepLink"
           type="button"
-          class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+          class="reader-text-trigger"
           @click="emit('openLink')"
         >
-          <AppIcon name="link" :size="16" />
-          链接直达
+          <AppIcon name="link" :size="15" />
+          <span>链接直达</span>
         </button>
 
         <button
           type="button"
-          class="md3e-btn md3e-btn--text md3e-btn--tone-neutral md3e-btn--sm"
+          class="reader-text-trigger"
           :disabled="refreshing"
           @click="emit('refresh')"
         >
-          <AppIcon name="refresh" :size="16" />
-          {{ refreshing ? "扫描中..." : "刷新" }}
+          <AppIcon name="refresh" :size="15" />
+          <span>{{ refreshing ? "扫描中..." : "刷新" }}</span>
         </button>
-      </div>
 
-      <div v-if="importNotice" class="md3e-alert md3e-alert--info">
-        {{ importNotice }}
+        <button
+          v-if="hasAnalytics"
+          type="button"
+          class="reader-text-trigger"
+          :aria-expanded="analyticsOpen"
+          style="color: var(--m3-primary)"
+          @click="emit('toggleAnalytics')"
+        >
+          <span>{{ analyticsOpen ? "收起统计" : "统计分布" }}</span>
+          <AppIcon
+            name="chevron-down"
+            :size="15"
+            class="md3e-disclosure-chevron"
+            :style="analyticsOpen ? 'transform: rotate(180deg)' : ''"
+          />
+        </button>
       </div>
     </div>
 
-    <svg
-      class="hero-artwork"
-      viewBox="0 0 320 160"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="210" cy="84" r="68" class="hero-art-orbit" />
-      <circle
-        v-if="!plugin.capabilities.supportsCollaboration"
-        cx="210"
-        cy="84"
-        r="46"
-        class="hero-art-orbit hero-art-orbit--dashed"
-      />
-      <rect
-        v-else
-        x="166"
-        y="40"
-        width="88"
-        height="88"
-        rx="20"
-        class="hero-art-orbit hero-art-orbit--dashed"
-      />
-      <polygon
-        v-if="!plugin.capabilities.supportsCollaboration"
-        points="210,36 252,60 252,108 210,132 168,108 168,60"
-        class="hero-art-orbit"
-      />
-      <circle v-else cx="210" cy="84" r="24" class="hero-art-orbit" />
-      <circle cx="210" cy="36" r="4" class="hero-art-node" />
-      <circle cx="252" cy="108" r="4" class="hero-art-node" />
-      <circle cx="168" cy="108" r="4" class="hero-art-node" />
-    </svg>
+    <div v-if="importNotice" class="md3e-alert md3e-alert--info">
+      {{ importNotice }}
+    </div>
   </section>
 </template>

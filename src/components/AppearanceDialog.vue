@@ -354,13 +354,6 @@ onBeforeUnmount(() => {
       >
         恢复默认设置
       </button>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--filled"
-        @click="emit('close')"
-      >
-        完成
-      </button>
     </template>
   </AppDialog>
 </template>

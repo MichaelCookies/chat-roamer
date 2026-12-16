@@ -3,6 +3,7 @@
     height: 100dvh;
     overflow: hidden;
     background-color: var(--m3-background);
+    font-family: var(--app-font);
     color-scheme: light;
   }
   html[data-theme-variant="dark"] {
@@ -25,6 +26,7 @@
     overflow: hidden;
     background-color: transparent;
     color: var(--m3-on-background);
+    font-family: var(--app-font);
   }
   @media print {
     html,
@@ -89,7 +91,6 @@
   }
   .md3e-tabular {
     font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1;
   }
   .md3e-emphasis-display {
     font-family: var(--m3-font-display);

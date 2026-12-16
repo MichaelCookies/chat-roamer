@@ -144,11 +144,5 @@ watch(
         </template>
       </section>
     </div>
-
-    <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="emit('close')">
-        关闭
-      </button>
-    </template>
   </AppDialog>
 </template>

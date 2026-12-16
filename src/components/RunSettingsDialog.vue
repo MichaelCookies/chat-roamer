@@ -72,6 +72,7 @@ async function saveMeta() {
             v-for="item in detail.environmentInfo"
             :key="item.label"
             class="settings-kv-item"
+            :style="item.value.length > 34 ? 'grid-column: 1 / -1' : undefined"
           >
             <div class="settings-kv-label">{{ item.label }}</div>
             <div
@@ -92,13 +93,13 @@ async function saveMeta() {
       </section>
 
       <section>
-        <h3 style="margin: 0 0 12px; font-size: 15px">
+        <h3 class="md3e-tabular" style="margin: 0 0 12px; font-size: 15px">
           Token 消耗分布（总计 {{ detail.stats.totalTokens.toLocaleString() }}）
         </h3>
         <div style="display: grid; gap: 10px">
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span>用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
+              <span class="md3e-tabular">用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ userPct }}%</span>
             </div>
             <div class="md3e-progress md3e-progress--tone-secondary">
@@ -109,7 +110,7 @@ async function saveMeta() {
 
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span>模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
+              <span class="md3e-tabular">模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ modelPct }}%</span>
             </div>
             <div class="md3e-progress">
@@ -120,7 +121,7 @@ async function saveMeta() {
 
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span>思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
+              <span class="md3e-tabular">思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ thoughtPct }}%</span>
             </div>
             <div class="md3e-progress md3e-progress--tone-tertiary">
@@ -139,7 +140,7 @@ async function saveMeta() {
       </section>
 
       <section v-if="detail.citations && detail.citations.length > 0">
-        <h3 style="margin: 0 0 12px; font-size: 15px">引用来源 (Citations)</h3>
+        <h3 style="margin: 0 0 12px; font-size: 15px">参考引用来源</h3>
         <div style="display: grid; gap: 6px">
           <a
             v-for="uri in detail.citations"

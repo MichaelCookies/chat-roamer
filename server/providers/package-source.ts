@@ -67,7 +67,15 @@ export class PackageSource implements ArchiveSourceInstance {
       item.meta = this.meta(item, all);
     }
     list.items.sort((a, b) => Number(b.meta.starred) - Number(a.meta.starred) || (b.endedAt || b.updatedAt).localeCompare(a.endedAt || a.updatedAt));
-    return { ...list, source: this.sourceId, archiveDir: this.root };
+    let dirExists = list.dirExists;
+    if (typeof dirExists !== "boolean") {
+      try {
+        dirExists = Boolean(this.root) && fs.statSync(this.root).isDirectory();
+      } catch {
+        dirExists = false;
+      }
+    }
+    return { ...list, source: this.sourceId, archiveDir: this.root, dirExists };
   }
   async getConversation(id: string, options: { live?: boolean } = {}) {
     const detail = await this.host.invoke<ConversationDetail | null>(this.sourceId, "readDetail", id, options);

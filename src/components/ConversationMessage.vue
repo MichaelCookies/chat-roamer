@@ -498,7 +498,7 @@ function toggleToolBlock(blockKey: string) {
           @click="toggleThought"
         >
           <div class="md3e-disclosure-summary-title">
-            <AppIcon name="brain" :size="18" />
+            <AppIcon name="brain" :size="16" />
             <span>思考过程</span>
             <span class="md3e-badge md3e-badge--tone-tertiary md3e-badge--mono md3e-badge--shape-soft">
               {{ message.thought.tokenCount.toLocaleString() }} tok
@@ -507,7 +507,7 @@ function toggleToolBlock(blockKey: string) {
               <span class="md3e-badge md3e-badge--tone-neutral md3e-tabular md3e-badge--shape-soft">
                 {{ message.thought.steps.length }} 步
               </span>
-              <span style="font-size: 12.5px; color: var(--m3-on-surface-variant); font-weight: 400">
+              <span class="md3e-disclosure-sub">
                 {{ message.thought.steps[0] }}
               </span>
             </template>
@@ -555,7 +555,7 @@ function toggleToolBlock(blockKey: string) {
           @click="toggleTools"
         >
           <div class="md3e-disclosure-summary-title">
-            <AppIcon name="terminal" :size="17" />
+            <AppIcon name="terminal" :size="16" />
             <span>工具操作</span>
             <span class="md3e-badge md3e-badge--tone-primary md3e-tabular md3e-badge--shape-soft">
               {{ message.toolCalls.length }} 步

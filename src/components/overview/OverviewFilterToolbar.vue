@@ -19,6 +19,10 @@ defineProps<{
   quickQuery: string;
   sortMode: string;
   sortOptions: SelectMenuOption[];
+  sortOrder: string;
+  sortOrderOptions: SelectMenuOption[];
+  displayLimit: string;
+  limitOptions: SelectMenuOption[];
 }>();
 
 const emit = defineEmits<{
@@ -26,6 +30,8 @@ const emit = defineEmits<{
   "update:includeCli": [val: boolean];
   "update:quickQuery": [val: string];
   "update:sortMode": [mode: string];
+  "update:sortOrder": [order: string];
+  "update:displayLimit": [val: string];
   quickEnter: [];
 }>();
 </script>
@@ -118,10 +124,27 @@ const emit = defineEmits<{
       <AppSelectMenu
         :model-value="sortMode"
         :options="sortOptions"
-        variant="pill"
+        variant="plain"
         align="right"
         label="排序方式"
         @update:model-value="emit('update:sortMode', String($event))"
+      />
+      <AppSelectMenu
+        :model-value="sortOrder"
+        :options="sortOrderOptions"
+        variant="plain"
+        align="right"
+        label="新旧与升降序"
+        @update:model-value="emit('update:sortOrder', String($event))"
+      />
+      <span class="reader-meta-divider" aria-hidden="true" />
+      <AppSelectMenu
+        :model-value="displayLimit"
+        :options="limitOptions"
+        variant="plain"
+        align="right"
+        label="显示记录数量"
+        @update:model-value="emit('update:displayLimit', String($event))"
       />
     </div>
   </div>

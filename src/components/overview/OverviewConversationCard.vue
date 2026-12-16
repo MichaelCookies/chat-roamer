@@ -14,12 +14,6 @@ const emit = defineEmits<{
   toggleStar: [source: string, id: string];
 }>();
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function formatCompactTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
   return tokens.toLocaleString();
@@ -27,23 +21,7 @@ function formatCompactTokens(tokens: number): string {
 
 function formatCwdShort(cwd?: string): string {
   if (!cwd) return "";
-  return cwd.length <= 56 ? cwd : `…${cwd.slice(-54)}`;
-}
-
-function tokenSplitWidths(item: ConversationSummary) {
-  const total = Math.max(1, item.stats.totalTokens);
-  return {
-    userPct: (item.stats.userTokens / total) * 100,
-    modelPct: (item.stats.modelTokens / total) * 100,
-    thoughtPct: (item.stats.thoughtTokens / total) * 100,
-  };
-}
-
-function hasSplitTokens(item: ConversationSummary): boolean {
-  return (
-    item.stats.tokenBreakdownAvailable !== false &&
-    (item.stats.userTokens > 0 || item.stats.thoughtTokens > 0)
-  );
+  return cwd.length <= 44 ? cwd : `…${cwd.slice(-42)}`;
 }
 </script>
 
@@ -64,80 +42,61 @@ function hasSplitTokens(item: ConversationSummary): boolean {
         >
           <AppIcon
             :name="item.meta.starred ? 'star' : 'star-outline'"
-            :size="19"
-            :style="item.meta.starred ? { color: 'var(--m3-primary)' } : undefined"
+            :size="18"
+            :style="item.meta.starred ? { color: 'var(--m3-primary)' } : { opacity: 0.72 }"
           />
         </button>
       </div>
 
-      <div class="conversation-card-meta">
-        <span v-if="item.clientChannel === 'cli'" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
-          <AppIcon name="terminal" :size="13" />
-          {{ item.clientChannelLabel || "CLI" }}
-        </span>
-        <span v-if="item.archived" class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft">
-          <AppIcon name="archive" :size="13" />
-          已归档
-        </span>
-        <span v-if="item.threadKind && item.threadKind !== 'user'" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
-          {{ item.threadKindLabel || (item.threadKind === "guardian" ? "Guardian 审查" : "子代理") }}
-        </span>
-        <span class="md3e-badge md3e-badge--tone-neutral md3e-tabular md3e-badge--shape-soft">
-          {{ item.stats.turnCount }} 轮
-        </span>
-        <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft">
-          {{ formatCompactTokens(item.stats.totalTokens) }} tok
-        </span>
-        <span v-if="(item.stats.toolCallCount ?? 0) > 0" class="md3e-badge md3e-badge--tone-primary md3e-badge--shape-soft">
-          <AppIcon name="terminal" :size="13" />
-          {{ item.stats.toolCallCount }} 步工具
-        </span>
-        <span v-if="item.stats.thoughtCount > 0" class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft">
-          <AppIcon name="brain" :size="13" />
-          思考 {{ item.stats.thoughtCount }}/{{ item.stats.modelMessageCount }}
-        </span>
-        <span v-if="item.stats.groundingCount > 0" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
-          <AppIcon name="web" :size="13" />
-          联网 {{ item.stats.groundingCount }}
-        </span>
-        <span v-if="item.stats.attachmentCount > 0" class="md3e-badge md3e-badge--tone-primary md3e-badge--shape-soft">
-          <AppIcon name="image" :size="13" />
-          附件 {{ item.stats.attachmentCount }}
-        </span>
-        <span v-if="item.gitBranch" class="md3e-badge md3e-badge--tone-secondary md3e-badge--mono md3e-badge--shape-soft">
-          <AppIcon name="branch" :size="13" />
-          {{ item.gitBranch }}
-        </span>
-        <span v-if="progress" class="md3e-badge md3e-badge--tone-primary md3e-badge--shape-soft md3e-tabular">
-          读至第 {{ progress.turnNumber }} 轮
-        </span>
-        <span v-for="tag in item.meta.tags" :key="tag" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
-          #{{ tag }}
-        </span>
-      </div>
-
-      <div v-if="item.cwd" class="codex-cwd-line" :title="item.cwd">
-        <AppIcon name="folder" :size="14" />
-        <span>{{ formatCwdShort(item.cwd) }}</span>
+      <div v-if="item.cwd || item.gitBranch" class="codex-cwd-line" :title="item.cwd || item.gitBranch">
+        <template v-if="item.cwd">
+          <AppIcon name="folder" :size="14" style="flex-shrink: 0" />
+          <span>{{ formatCwdShort(item.cwd) }}</span>
+        </template>
+        <template v-if="item.gitBranch">
+          <span v-if="item.cwd" class="reader-meta-divider" />
+          <AppIcon name="branch" :size="13" style="flex-shrink: 0" />
+          <span style="flex-shrink: 0">{{ item.gitBranch }}</span>
+        </template>
       </div>
 
       <p v-if="item.preview" class="conversation-card-preview">{{ item.preview }}</p>
-    </div>
 
-    <div class="conversation-card-bottom">
-      <div v-if="hasSplitTokens(item)" class="token-split-bar">
-        <span v-if="item.stats.userTokens > 0" class="token-split-seg token-split-seg--user" :style="{ width: `${tokenSplitWidths(item).userPct}%` }" />
-        <span v-if="item.stats.modelTokens > 0" class="token-split-seg token-split-seg--model" :style="{ width: `${tokenSplitWidths(item).modelPct}%` }" />
-        <span v-if="item.stats.thoughtTokens > 0" class="token-split-seg token-split-seg--thought" :style="{ width: `${tokenSplitWidths(item).thoughtPct}%` }" />
-      </div>
-
-      <footer class="conversation-card-footer md3e-tabular">
-        <span>{{ formatDateRange(item.startedAt, item.endedAt, item.updatedAt).text }}</span>
-        <span style="display: inline-flex; align-items: center; gap: 8px">
-          <span v-if="item.segmentCount && item.segmentCount > 1">{{ item.segmentCount }} 段</span>
-          <span>{{ formatSize(item.sizeBytes) }}</span>
+      <div
+        v-if="item.archived || (item.threadKind && item.threadKind !== 'user') || item.meta.tags.length > 0"
+        class="conversation-card-meta"
+      >
+        <span v-if="item.archived" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
+          已归档
         </span>
-      </footer>
+        <span v-if="item.threadKind && item.threadKind !== 'user'" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
+          {{ item.threadKindLabel || (item.threadKind === "guardian" ? "Guardian 审查" : "子代理") }}
+        </span>
+        <span
+          v-for="tag in item.meta.tags.slice(0, 3)"
+          :key="tag"
+          class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+        >
+          #{{ tag }}
+        </span>
+      </div>
     </div>
+
+    <footer class="conversation-card-footer md3e-tabular">
+      <span style="display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap">
+        <span>{{ formatDateRange(item.startedAt, item.endedAt, item.updatedAt).text }}</span>
+        <template v-if="progress">
+          <span class="reader-meta-divider" />
+          <span style="font-weight: 600; color: var(--m3-primary)">上次读到 {{ progress.turnNumber }} 轮</span>
+        </template>
+      </span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
+        <span>{{ item.stats.turnCount.toLocaleString() }} 轮</span>
+        <template v-if="item.stats.totalTokens > 0">
+          <span class="reader-meta-divider" />
+          <span>{{ formatCompactTokens(item.stats.totalTokens) }} Token</span>
+        </template>
+      </span>
+    </footer>
   </RouterLink>
 </template>

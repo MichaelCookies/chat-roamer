@@ -5,7 +5,7 @@ import { PRODUCT } from "../../shared/product";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
-import AppSelectMenu, { type SelectMenuOption } from "../components/AppSelectMenu.vue";
+import type { SelectMenuOption } from "../components/AppSelectMenu.vue";
 import ArchiveHeroCard from "../components/overview/ArchiveHeroCard.vue";
 import ConversationBreakdownCard from "../components/overview/ConversationBreakdownCard.vue";
 import MetricBentoGrid from "../components/overview/MetricBentoGrid.vue";
@@ -27,6 +27,7 @@ const DISPLAY_LIMIT_STORAGE_KEY = "chat-roamer.overviewLimit";
 
 type FilterMode = "all" | "starred" | "thought" | "grounding" | "attachment" | "noted" | "archived" | "internal" | `tag:${string}`;
 type SortMode = "recent" | "tokens" | "turns" | "title" | "cwd";
+type SortOrder = "desc" | "asc";
 type DisplayLimit = "5" | "10" | "all";
 
 function loadInitialDisplayLimit(): DisplayLimit {
@@ -58,6 +59,7 @@ const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
 const filterMode = ref<FilterMode>("all");
 const sortMode = ref<SortMode>("recent");
+const sortOrder = ref<SortOrder>("desc");
 const displayLimit = ref<DisplayLimit>(loadInitialDisplayLimit());
 const readingProgress = ref(getAllReadingProgress());
 const quickQuery = ref("");
@@ -70,6 +72,7 @@ const linkDialogOpen = ref(false);
 const linkInput = ref("");
 const linkError = ref("");
 const linkResolving = ref(false);
+const analyticsOpen = ref(false);
 const isPageActive = ref(true);
 const lastActiveSourceId = ref("");
 
@@ -112,6 +115,11 @@ async function ensureActiveSourceLoaded() {
 function setIncludeCli(next: boolean): void {
   includeCli.value = next;
   if (activeSourceId.value) saveCliScopePreference(activeSourceId.value, next);
+}
+
+function setSortMode(next: SortMode): void {
+  sortMode.value = next;
+  sortOrder.value = next === "title" || next === "cwd" ? "asc" : "desc";
 }
 
 const cliCount = computed(() => bucket.value.items.filter((it) => (!it.threadKind || it.threadKind === "user") && it.clientChannel === "cli").length);
@@ -162,6 +170,7 @@ onActivated(() => {
     savedScrollSourceId = currentSource;
     filterMode.value = "all";
     sortMode.value = "recent";
+    sortOrder.value = "desc";
     quickQuery.value = "";
     renderedCount.value = INITIAL_CARD_BATCH;
     includeCli.value = loadCliScopePreference(currentSource);
@@ -191,6 +200,7 @@ watch(() => [activeSourceId.value, sources.enabledPlugins.value.map((p) => p.id)
     savedScrollSourceId = nextSource;
     filterMode.value = "all";
     sortMode.value = "recent";
+    sortOrder.value = "desc";
     quickQuery.value = "";
     renderedCount.value = INITIAL_CARD_BATCH;
     scrollAppTo({ top: 0, behavior: "auto" });
@@ -207,6 +217,20 @@ const activeUserItems = computed(() =>
     return true;
   }),
 );
+
+const activeTotals = computed(() => {
+  let turns = 0;
+  let tokens = 0;
+  for (const item of activeUserItems.value) {
+    turns += item.stats.turnCount;
+    tokens += item.stats.totalTokens;
+  }
+  return {
+    conversations: activeUserItems.value.length,
+    turns,
+    tokens,
+  };
+});
 
 const hasAnyThoughts = computed(() => activeUserItems.value.some((it) => it.stats.thoughtCount > 0));
 const hasAnyGrounding = computed(() => Boolean(activePlugin.value?.capabilities.supportsGrounding) && activeUserItems.value.some((it) => it.stats.groundingCount > 0));
@@ -246,11 +270,12 @@ const filteredItems = computed(() => {
     return true;
   });
   const sorted = [...list];
-  if (sortMode.value === "tokens") sorted.sort((a, b) => b.stats.totalTokens - a.stats.totalTokens);
-  else if (sortMode.value === "turns") sorted.sort((a, b) => b.stats.turnCount - a.stats.turnCount);
-  else if (sortMode.value === "title") sorted.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
-  else if (sortMode.value === "cwd") sorted.sort((a, b) => (a.cwd || "zzz").localeCompare(b.cwd || "zzz", "zh-CN"));
-  else sorted.sort((a, b) => (a.meta.starred !== b.meta.starred ? (a.meta.starred ? -1 : 1) : (b.endedAt || b.updatedAt).localeCompare(a.endedAt || a.updatedAt)));
+  const dir = sortOrder.value === "asc" ? 1 : -1;
+  if (sortMode.value === "tokens") sorted.sort((a, b) => (a.stats.totalTokens - b.stats.totalTokens) * dir);
+  else if (sortMode.value === "turns") sorted.sort((a, b) => (a.stats.turnCount - b.stats.turnCount) * dir);
+  else if (sortMode.value === "title") sorted.sort((a, b) => a.title.localeCompare(b.title, "zh-CN") * dir);
+  else if (sortMode.value === "cwd") sorted.sort((a, b) => (a.cwd || "zzz").localeCompare(b.cwd || "zzz", "zh-CN") * dir);
+  else sorted.sort((a, b) => (a.endedAt || a.updatedAt).localeCompare(b.endedAt || b.updatedAt) * dir);
   return sorted;
 });
 
@@ -276,7 +301,7 @@ function scheduleCardBatch() {
   });
 }
 
-watch(() => [filterMode.value, sortMode.value, quickQuery.value, includeCli.value, displayLimit.value], () => {
+watch(() => [filterMode.value, sortMode.value, sortOrder.value, quickQuery.value, includeCli.value, displayLimit.value], () => {
   renderedCount.value = INITIAL_CARD_BATCH;
   scheduleCardBatch();
 });
@@ -290,19 +315,38 @@ watch(() => displayedItems.value.length, (total) => {
 
 const limitOptions = computed<SelectMenuOption[]>(() => [
   { value: "all", label: `全部 (${filteredItems.value.length})` },
-  { value: "10", label: "最近 10 条" },
-  { value: "5", label: "最近 5 条" },
+  { value: "10", label: "前 10 条" },
+  { value: "5", label: "前 5 条" },
 ]);
 
 const sortOptions = computed<SelectMenuOption[]>(() => {
   const opts: SelectMenuOption[] = [
-    { value: "recent", label: "按收藏与时间" },
-    { value: "tokens", label: "按 Token 最多" },
-    { value: "turns", label: "按轮次最多" },
-    { value: "title", label: "按标题拼音" },
+    { value: "recent", label: "按时间排序" },
+    { value: "tokens", label: "按 Token 排序" },
+    { value: "turns", label: "按轮次排序" },
+    { value: "title", label: "按标题排序" },
   ];
-  if (activePlugin.value?.capabilities.supportsWorkspaceCwd) opts.push({ value: "cwd", label: "按工作目录" });
+  if (activePlugin.value?.capabilities.supportsWorkspaceCwd) opts.push({ value: "cwd", label: "按目录排序" });
   return opts;
+});
+
+const sortOrderOptions = computed<SelectMenuOption[]>(() => {
+  if (sortMode.value === "recent") {
+    return [
+      { value: "desc", label: "由新到旧" },
+      { value: "asc", label: "由旧到新" },
+    ];
+  }
+  if (sortMode.value === "tokens" || sortMode.value === "turns") {
+    return [
+      { value: "desc", label: "由多到少" },
+      { value: "asc", label: "由少到多" },
+    ];
+  }
+  return [
+    { value: "asc", label: "正序排列" },
+    { value: "desc", label: "倒序排列" },
+  ];
 });
 
 function openDirDialog() {
@@ -380,28 +424,34 @@ function progressEntry(item: ConversationSummary) {
     <ArchiveHeroCard
       :plugin="activePlugin"
       :archive-dir="bucket.archiveDir"
+      :active-count="activeTotals.conversations"
+      :total-turns="activeTotals.turns"
+      :total-tokens="activeTotals.tokens"
+      :has-analytics="activeUserItems.length > 0"
+      :analytics-open="analyticsOpen"
       :refreshing="bucket.loadingList"
       :import-notice="importNotice"
       @open-dir="openDirDialog"
       @open-link="linkInput = ''; linkError = ''; linkDialogOpen = true"
       @refresh="sources.loadList(activeSourceId, true)"
       @import-files="handleImportFiles"
+      @toggle-analytics="analyticsOpen = !analyticsOpen"
     />
 
-    <section>
-      <div class="section-title"><h2>{{ activePlugin.name }} 概览</h2></div>
-      <MetricBentoGrid :plugin="activePlugin" :bucket="bucket" :active-items="activeUserItems" />
-      <ConversationBreakdownCard :plugin="activePlugin" :items="activeUserItems" />
-    </section>
-
-    <section>
-      <div class="section-title">
-        <div class="section-heading-group">
-          <h2>对话记录</h2>
-          <AppSelectMenu :model-value="displayLimit" :options="limitOptions" variant="plain" label="显示记录数量" @update:model-value="(v) => (displayLimit = v as DisplayLimit)" />
+    <div
+      v-if="activeUserItems.length > 0"
+      class="md3e-collapse"
+      :class="{ 'is-open': analyticsOpen }"
+    >
+      <div class="md3e-collapse-inner">
+        <div class="overview-analytics-drawer">
+          <MetricBentoGrid :plugin="activePlugin" :bucket="bucket" :active-items="activeUserItems" />
+          <ConversationBreakdownCard :plugin="activePlugin" :items="activeUserItems" />
         </div>
       </div>
+    </div>
 
+    <section>
       <OverviewFilterToolbar
         :plugin="activePlugin"
         :filter-mode="filterMode"
@@ -418,10 +468,16 @@ function progressEntry(item: ConversationSummary) {
         :quick-query="quickQuery"
         :sort-mode="sortMode"
         :sort-options="sortOptions"
+        :sort-order="sortOrder"
+        :sort-order-options="sortOrderOptions"
+        :display-limit="displayLimit"
+        :limit-options="limitOptions"
         @update:filter-mode="filterMode = $event as FilterMode"
         @update:include-cli="setIncludeCli"
         @update:quick-query="quickQuery = $event"
-        @update:sort-mode="sortMode = $event as SortMode"
+        @update:sort-mode="setSortMode($event as SortMode)"
+        @update:sort-order="sortOrder = $event as SortOrder"
+        @update:display-limit="displayLimit = $event as DisplayLimit"
         @quick-enter="parsedQuickDeepLink && void openByDeepLink(quickQuery)"
       />
 
@@ -441,7 +497,14 @@ function progressEntry(item: ConversationSummary) {
       </div>
 
       <div v-else-if="!bucket.dirExists && bucket.items.length === 0" class="md3e-alert">
-        <span>当前数据源目录不存在（<code>{{ bucket.archiveDir }}</code>），可点击「切换目录」或打开右上角插件管理调整。</span>
+        <span>
+          <template v-if="bucket.archiveDir">
+            当前数据源目录不存在（<code>{{ bucket.archiveDir }}</code>），可点击「切换目录」或打开右上角插件管理调整。
+          </template>
+          <template v-else>
+            当前数据源尚未指定本地会话文件夹，可点击右侧「切换目录」或在插件管理中配置路径。
+          </template>
+        </span>
         <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="openDirDialog">切换目录</button>
       </div>
 

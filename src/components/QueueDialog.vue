@@ -5,6 +5,7 @@ import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import type { ContextMail, MailReference, StandbySessionInfo } from "../../shared/types";
 import { resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
+import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
@@ -179,9 +180,39 @@ const historyItems = computed(() =>
 );
 
 function sourceLabel(item: ContextMail): string {
-  if (item.originLabel) return item.originLabel;
-  return item.origin === "mcp" ? "外部 AI 派发" : "手动追加";
+  return formatMailOriginLabel(item, sources.state.plugins);
 }
+
+function preloadQueueSourceTitles() {
+  if (!props.open) return;
+  const needed = new Set<string>();
+  for (const s of standbySessions.value) {
+    if (s.conversationId) needed.add(s.source);
+  }
+  for (const item of allItems.value) {
+    if (
+      item.targetConversationId &&
+      (!item.targetTitle || item.targetTitle.toLowerCase() === item.targetConversationId.toLowerCase())
+    ) {
+      needed.add(item.targetSource);
+    }
+  }
+  for (const sourceId of needed) {
+    if (!sources.enabledPlugins.value.some((p) => p.id === sourceId)) continue;
+    const bucket = sources.getBucket(sourceId);
+    if (bucket.items.length === 0 && !bucket.loadingList) {
+      void sources.loadList(sourceId);
+    }
+  }
+}
+
+watch(
+  [() => props.open, allItems, standbySessions],
+  ([isOpen]) => {
+    if (isOpen) preloadQueueSourceTitles();
+  },
+  { immediate: true },
+);
 
 function isItemRunning(item: ContextMail): boolean {
   return item.status === "running" || runningIds.value.has(item.id);
@@ -203,7 +234,7 @@ function itemHintText(item: ContextMail): string {
   if (item.status === "queued" && !canRunNow(item)) {
     const cannotWake = sources.getCannotWakeHint(item.targetSource, item.targetClientChannel);
     if (cannotWake) return cannotWake;
-    return "未检测到本地运行入口，切回原会话发任意消息或复制收件口令即可自动带入";
+    return "未检测到本地运行入口，切回原会话发任意消息或复制拉取指令即可自动带入";
   }
   return "";
 }
@@ -224,7 +255,7 @@ async function copyPullPrompt(item: ContextMail) {
   clearFeedback();
   try {
     await writeClipboard(buildPullPromptText(item));
-    noticeMsg.value = "已复制收件口令，粘贴到原窗口即可拉取执行。";
+    noticeMsg.value = "已复制拉取指令，粘贴到原窗口即可拉取执行。";
   } catch {
     errorMsg.value = "无法访问剪贴板，请打开详情手动复制。";
   }
@@ -245,7 +276,7 @@ function openPreview(item: ContextMail, refs = item.references ?? [], text = ite
   previewState.value = {
     open: true,
     title: refs.length && !text ? "参考对话内容预览" : "跨助手发送详情",
-    subtitle: `${sourceLabel(item)} → ${item.targetTitle || item.targetConversationId || item.targetCwd || item.targetSource}`,
+    subtitle: `${sourceLabel(item)} → ${resolveMailTargetTitle(item, (sourceId) => sources.getBucket(sourceId).items)}`,
     instructionText: text,
     references: refs,
   };
@@ -332,7 +363,7 @@ async function cancelItem(item: ContextMail) {
             type="button"
             role="tab"
             :aria-selected="tab === 'pending'"
-            class="md3e-connected-item md3e-connected-item--sm"
+            class="md3e-connected-item md3e-connected-item--sm md3e-tabular"
             :class="{ 'is-active': tab === 'pending' }"
             @click="tab = 'pending'"
           >
@@ -342,16 +373,13 @@ async function cancelItem(item: ContextMail) {
             type="button"
             role="tab"
             :aria-selected="tab === 'history'"
-            class="md3e-connected-item md3e-connected-item--sm"
+            class="md3e-connected-item md3e-connected-item--sm md3e-tabular"
             :class="{ 'is-active': tab === 'history' }"
             @click="tab = 'history'"
           >
             历史记录 ({{ historyItems.length }})
           </button>
         </div>
-        <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-          展示全部对话的待命监听与跨助手任务；单条操作仅影响对应条目，不会中断其他运行中的任务
-        </span>
       </div>
 
       <div
@@ -372,7 +400,11 @@ async function cancelItem(item: ContextMail) {
       </div>
 
       <Transition name="md3e-tab-panel" mode="out-in">
-        <div v-if="tab === 'pending'" key="pending" style="display: grid; gap: 12px">
+        <div
+          v-if="tab === 'pending'"
+          key="pending"
+          :style="activeCount > 0 ? 'display: grid; gap: 12px; align-content: start; min-height: 244px' : 'display: grid; gap: 12px'"
+        >
           <div
             v-if="activeCount === 0"
             style="padding: 28px 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
@@ -382,7 +414,7 @@ async function cancelItem(item: ContextMail) {
 
           <section v-if="standbySessions.length > 0" style="display: grid; gap: 8px">
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap">
-              <strong style="font-size: 13px; color: var(--m3-on-surface)">
+              <strong class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface)">
                 待命中的会话 ({{ standbySessions.length }})
               </strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
@@ -392,7 +424,7 @@ async function cancelItem(item: ContextMail) {
             <div
               v-for="session in standbySessions"
               :key="standbyKey(session)"
-              style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
+              style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
             >
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; flex-wrap: wrap">
                 <PluginIcon :plugin-id="session.source" :size="15" />
@@ -445,8 +477,11 @@ async function cancelItem(item: ContextMail) {
           </section>
 
           <section v-if="pendingItems.length > 0" style="display: grid; gap: 8px">
-            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap">
-              <strong style="font-size: 13px; color: var(--m3-on-surface)">
+            <div
+              v-if="standbySessions.length > 0"
+              style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap"
+            >
+              <strong class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface)">
                 待发送与运行中任务 ({{ pendingItems.length }})
               </strong>
             </div>
@@ -475,7 +510,11 @@ async function cancelItem(item: ContextMail) {
           </section>
         </div>
 
-        <div v-else key="history" style="display: grid; gap: 12px">
+        <div
+          v-else
+          key="history"
+          :style="historyItems.length > 0 ? 'display: grid; gap: 12px; align-content: start; min-height: 244px' : 'display: grid; gap: 12px'"
+        >
           <div
             v-if="historyItems.length === 0"
             style="padding: 28px 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"

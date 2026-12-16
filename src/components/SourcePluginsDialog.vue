@@ -27,6 +27,8 @@ const localInstallDir = ref("");
 const localInstallMode = ref<"copy" | "link">("copy");
 const githubRepoInput = ref("");
 const installBusy = ref(false);
+const installError = ref("");
+const dismissedErrorIds = reactive<Record<string, boolean>>({});
 const globalError = ref("");
 const globalNotice = ref("");
 
@@ -62,9 +64,11 @@ function syncDrafts(pkgs: PluginPackageSummary[], overwrite = false) {
 watch(() => props.open, (isOpen) => {
   if (!isOpen) return;
   storageError.value = "";
+  installError.value = "";
   globalError.value = "";
   globalNotice.value = "";
   confirmRemoveId.value = "";
+  for (const k of Object.keys(dismissedErrorIds)) delete dismissedErrorIds[k];
   syncDrafts(sources.state.packages, true);
   void sources.loadPackages().then(() => syncDrafts(sources.state.packages, true));
   void refreshStorageInfo();
@@ -119,6 +123,15 @@ async function saveRootDir(pluginId: string) {
   } finally { busyIds[pluginId] = false; }
 }
 
+const visiblePackageErrors = computed(() =>
+  sources.state.packageErrors
+    .filter((item) => !dismissedErrorIds[item.id])
+    .map((item) => ({
+      ...item,
+      cleanMessage: item.error.replace(/^(?:Error|TypeError|SyntaxError):\s*/i, ""),
+    })),
+);
+
 async function handleReload(pluginId: string) {
   busyIds[pluginId] = true;
   errorById[pluginId] = "";
@@ -127,12 +140,13 @@ async function handleReload(pluginId: string) {
   try {
     const updated = await sources.reloadPackage(pluginId);
     if (updated?.kind === "source") dirDrafts[pluginId] = updated.rootDir ?? dirDrafts[pluginId] ?? "";
+    delete dismissedErrorIds[pluginId];
     reloadedHintId.value = pluginId;
     setTimeout(() => { if (reloadedHintId.value === pluginId) reloadedHintId.value = ""; }, 2200);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "热重载失败";
+    const msg = (err instanceof Error ? err.message : "热重载失败").replace(/^(?:Error|TypeError|SyntaxError):\s*/i, "");
     errorById[pluginId] = msg;
-    globalError.value = `插件 ${pluginId} 热重载失败：${msg}`;
+    globalError.value = `插件 ${pluginId} 重载失败：${msg}`;
   } finally { busyIds[pluginId] = false; }
 }
 
@@ -163,8 +177,9 @@ async function finishInstall(installed: PluginPackageSummary, modeWord: string) 
 
 async function handleLocalInstall() {
   const dirPath = localInstallDir.value.trim();
-  if (!dirPath) { globalError.value = "请输入包含清单与入口文件的本地插件文件夹路径"; return; }
+  if (!dirPath) { installError.value = "请输入或选择本地插件文件夹路径"; return; }
   installBusy.value = true;
+  installError.value = "";
   globalError.value = "";
   globalNotice.value = "";
   try {
@@ -172,14 +187,15 @@ async function handleLocalInstall() {
     localInstallDir.value = "";
     await finishInstall(installed, installed.installMode === "link" ? "已链接开发" : "已导入");
   } catch (err) {
-    globalError.value = err instanceof Error ? err.message : "本地导入插件失败";
+    installError.value = (err instanceof Error ? err.message : "本地导入插件失败").replace(/^(?:Error|TypeError|SyntaxError):\s*/i, "");
   } finally { installBusy.value = false; }
 }
 
 async function handleGithubInstall() {
   const spec = githubRepoInput.value.trim();
-  if (!spec) { globalError.value = "请输入 GitHub 仓库短写或链接，如 owner/repo"; return; }
+  if (!spec) { installError.value = "请输入 GitHub 仓库地址或 owner/repo 短写"; return; }
   installBusy.value = true;
+  installError.value = "";
   globalError.value = "";
   globalNotice.value = "";
   try {
@@ -187,7 +203,7 @@ async function handleGithubInstall() {
     githubRepoInput.value = "";
     await finishInstall(installed, "已从 GitHub 安装");
   } catch (err) {
-    globalError.value = err instanceof Error ? err.message : "从 GitHub 安装插件失败";
+    installError.value = (err instanceof Error ? err.message : "从 GitHub 安装插件失败").replace(/^(?:Error|TypeError|SyntaxError):\s*/i, "");
   } finally { installBusy.value = false; }
 }
 
@@ -236,7 +252,7 @@ async function runConfirmedStorageChange() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="插件中心与存储管理" @close="emit('close')">
+  <AppDialog :open="open" :title="hasDesktopStorage ? '插件中心与存储管理' : '插件中心'" @close="emit('close')">
     <div style="display: grid; gap: 16px">
       <div class="md3e-connected-group" role="tablist" aria-label="插件与存储分类">
         <button type="button" role="tab" :aria-selected="activeTab === 'sources'" class="md3e-connected-item md3e-tabular" :class="{ 'is-active': activeTab === 'sources' }" @click="activeTab = 'sources'">
@@ -246,7 +262,7 @@ async function runConfirmedStorageChange() {
           导出格式 ({{ exporterPackages.length }})
         </button>
         <button type="button" role="tab" :aria-selected="activeTab === 'install'" class="md3e-connected-item" :class="{ 'is-active': activeTab === 'install' }" @click="activeTab = 'install'">
-          安装与存储
+          {{ hasDesktopStorage ? "安装与存储" : "安装插件" }}
         </button>
       </div>
 
@@ -257,12 +273,17 @@ async function runConfirmedStorageChange() {
         </button>
       </div>
 
-      <div v-for="pkgErr in sources.state.packageErrors" :key="pkgErr.id" class="md3e-alert md3e-alert--warning">
-        <span class="md3e-alert-text">插件 {{ pkgErr.id }} 未就绪：{{ pkgErr.error }}</span>
-        <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" :disabled="busyIds[pkgErr.id]" @click="handleReload(pkgErr.id)">
-          <AppIcon name="refresh" :size="14" />
-          <span>重新加载</span>
-        </button>
+      <div v-for="pkgErr in visiblePackageErrors" :key="pkgErr.id" class="md3e-alert md3e-alert--error">
+        <span class="md3e-alert-text">插件 {{ pkgErr.id }} 未就绪：{{ pkgErr.cleanMessage }}</span>
+        <div style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0">
+          <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: inherit" :disabled="busyIds[pkgErr.id]" @click="handleReload(pkgErr.id)">
+            <AppIcon name="refresh" :size="14" />
+            <span>重新加载</span>
+          </button>
+          <button type="button" class="md3e-alert-close" aria-label="忽略错误提示" @click="dismissedErrorIds[pkgErr.id] = true">
+            <AppIcon name="close" :size="15" />
+          </button>
+        </div>
       </div>
 
       <Transition name="md3e-tab-panel" mode="out-in">
@@ -276,7 +297,9 @@ async function runConfirmedStorageChange() {
           </p>
 
           <div v-if="currentList.length === 0" class="md3e-card md3e-card--shape-lg md3e-card--elevation-low plugin-manage-card">
-            <p style="font-size: 13.5px; color: var(--m3-on-surface-variant)">暂无此类别插件，可前往「安装与存储」导入本地插件或从 GitHub 拉取。</p>
+            <p style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
+              暂无此类别插件，可前往「{{ hasDesktopStorage ? "安装与存储" : "安装插件" }}」导入本地插件或从 GitHub 拉取。
+            </p>
           </div>
 
           <PluginPackageCard
@@ -309,6 +332,7 @@ async function runConfirmedStorageChange() {
           :local-install-mode="localInstallMode"
           :github-repo-input="githubRepoInput"
           :install-busy="installBusy"
+          :install-error="installError"
           :can-pick-directory="canPickDirectory"
           :has-desktop-storage="hasDesktopStorage"
           :storage-info="storageInfo"
@@ -317,6 +341,7 @@ async function runConfirmedStorageChange() {
           @update:local-install-dir="localInstallDir = $event"
           @update:local-install-mode="localInstallMode = $event"
           @update:github-repo-input="githubRepoInput = $event"
+          @clear-install-error="installError = ''"
           @choose-local-dir="chooseLocalPluginDir"
           @install-local="handleLocalInstall"
           @install-github="handleGithubInstall"
@@ -326,10 +351,6 @@ async function runConfirmedStorageChange() {
         />
       </Transition>
     </div>
-
-    <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--filled" @click="emit('close')">完成</button>
-    </template>
 
     <RestartConfirmDialog :open="confirmState.open" :action-label="confirmState.actionLabel" :probe="confirmState.probe" @cancel="confirmState.open = false; confirmState.run = null" @confirm="runConfirmedStorageChange" />
   </AppDialog>

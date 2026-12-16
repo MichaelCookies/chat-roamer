@@ -574,7 +574,7 @@ export async function probeConversationActivityForMcp(
   scope: McpExecutionScope,
   target: Harness,
   conversationId: string,
-): Promise<TargetActivityProbeResult & { clientChannel?: "desktop" | "cli" }> {
+): Promise<TargetActivityProbeResult & { clientChannel?: "desktop" | "cli"; title?: string }> {
   try {
     const detail = await readConversationForMcp(scope, {
       source: target,
@@ -588,12 +588,14 @@ export async function probeConversationActivityForMcp(
         status: "busy",
         activityState: detail.activityState,
         ...(detail.clientChannel ? { clientChannel: detail.clientChannel } : {}),
+        ...(detail.title ? { title: detail.title } : {}),
       };
     }
     return {
       status: "idle",
       activityState: "idle",
       ...(detail.clientChannel ? { clientChannel: detail.clientChannel } : {}),
+      ...(detail.title ? { title: detail.title } : {}),
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

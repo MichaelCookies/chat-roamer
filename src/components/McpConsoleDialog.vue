@@ -8,6 +8,7 @@ import type {
   SourceId,
 } from "../../shared/types";
 import { fetchActiveTasks } from "../lib/api";
+import { formatPluginClientName } from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
@@ -119,6 +120,16 @@ const config = computed(() => status.value?.config);
 const isEnabled = computed(() => Boolean(config.value?.enabled));
 const effectiveSources = computed(() => status.value?.effectiveSources ?? []);
 const clients = computed(() => sources.state.clientConnections?.clients);
+const hasTelemetryActivity = computed(() => {
+  const t = status.value?.telemetry;
+  return Boolean(
+    t &&
+      (t.recentCalls.length > 0 ||
+        t.sessions.length > 0 ||
+        t.totalCalls > 0 ||
+        t.blockedCalls > 0),
+  );
+});
 
 const endpointUrl = computed(
   () => status.value?.endpoint || `${window.location.origin}/mcp`,
@@ -318,6 +329,23 @@ const sendModeOptions: Array<{ id: SendModePreference; label: string }> = [
   { id: "next", label: "下次提问时附上" },
 ];
 
+const TOOL_LABELS: Record<McpToolName, { title: string; desc: string }> = {
+  archive_list_sources: { title: "查看可用对话来源", desc: "列出当前已授权访问的对话数据源与目录状态" },
+  archive_list_conversations: { title: "检索历史对话列表", desc: "按来源、关键字或工作区筛选近期对话记录" },
+  archive_read_conversation: { title: "读取对话正文与状态", desc: "按轮次或游标读取完整正文及本地助手实时动态" },
+  archive_search: { title: "跨源全文检索", desc: "跨已授权来源搜索标题、正文与思考过程片段" },
+  archive_project_progress: { title: "汇总项目目录进展", desc: "聚合同一工作区下的历史会话进展摘要" },
+  archive_enqueue_context: { title: "发送跨助手后续消息", desc: "向目标对话排队派发追问任务或唤醒空闲会话" },
+  archive_pull_context: { title: "拉取待处理消息", desc: "供外部助手主动检查并认领发往该会话的任务" },
+  archive_wait_for_context: { title: "原地待命实时接收", desc: "挂起等待新任务到来后立即唤醒继续协作" },
+};
+
+function formatDurationMs(ms: number): string {
+  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)}m`;
+  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${ms}ms`;
+}
+
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -386,8 +414,8 @@ function formatShortTime(iso: string): string {
           <code class="mcp-endpoint-url">{{ endpointUrl }}</code>
           <button
             type="button"
-            class="md3e-btn md3e-btn--outlined md3e-btn--sm"
-            style="min-height: 30px; padding: 0 12px"
+            class="md3e-btn md3e-btn--text md3e-btn--sm"
+            style="min-height: 30px; padding: 0 10px"
             @click="copyValue('endpoint', endpointUrl, 'MCP 服务地址')"
           >
             {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
@@ -535,20 +563,14 @@ function formatShortTime(iso: string): string {
               <span>{{ item.name }}</span>
             </div>
             <div class="assistant-connect-actions">
-              <span
-                class="assistant-status-slot"
-                :class="{ 'is-on': clients?.[item.id]?.connected }"
-              >
-                {{ clients?.[item.id]?.connected ? "已连接" : "未连接" }}
-              </span>
               <button
                 type="button"
                 class="md3e-btn md3e-btn--sm assistant-btn-slot"
-                :class="clients?.[item.id]?.connected ? 'md3e-btn--outlined' : 'md3e-btn--filled'"
+                :class="clients?.[item.id]?.connected ? 'md3e-btn--text md3e-btn--tone-neutral' : 'md3e-btn--filled'"
                 :disabled="saving"
                 @click="handleClientToggle(item.id, item.name)"
               >
-                {{ clients?.[item.id]?.connected ? "断开" : "一键连接" }}
+                {{ clients?.[item.id]?.connected ? "断开连接" : "一键连接" }}
               </button>
             </div>
           </div>
@@ -670,7 +692,7 @@ function formatShortTime(iso: string): string {
           </div>
 
           <div style="display: grid; gap: 8px">
-            <strong style="font-size: 13px">MCP 工具接口权限（已开放 {{ status.effectiveTools.length }} / {{ status.availableTools.length }}）</strong>
+            <strong style="font-size: 13px">MCP 工具接口权限</strong>
             <div class="mcp-tool-list">
               <button
                 v-for="tool in status.availableTools"
@@ -681,11 +703,14 @@ function formatShortTime(iso: string): string {
                 class="md3e-selectable"
                 :class="{ 'is-selected': status.config.enabledTools.includes(tool.name) }"
                 :disabled="saving"
-                style="padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; gap: 2px"
+                style="padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; gap: 4px"
                 @click="toggleTool(tool.name)"
               >
-                <span class="mcp-tool-name">{{ tool.name }}</span>
-                <span class="mcp-tool-desc">{{ tool.description }}</span>
+                <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap">
+                  <strong style="font-size: 13px">{{ TOOL_LABELS[tool.name]?.title || tool.name }}</strong>
+                  <span style="font-family: var(--m3-font-mono); font-size: 11.5px; color: var(--m3-on-surface-variant)">{{ tool.name }}</span>
+                </div>
+                <span class="mcp-tool-desc">{{ TOOL_LABELS[tool.name]?.desc || tool.description }}</span>
               </button>
             </div>
           </div>
@@ -697,9 +722,7 @@ function formatShortTime(iso: string): string {
 
           <div class="mcp-code-wrap">
             <div class="mcp-code-head">
-              <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono">
-                Stdio 转发桥（兼容仅支持 stdio 的客户端）
-              </span>
+              <strong style="font-size: 13px">Stdio 转发桥（兼容仅支持 stdio 的客户端）</strong>
               <button
                 type="button"
                 class="md3e-btn md3e-btn--tonal md3e-btn--sm"
@@ -708,14 +731,22 @@ function formatShortTime(iso: string): string {
                 {{ copiedKey === "stdio-json" ? "已复制" : "复制 JSON" }}
               </button>
             </div>
-            <pre class="mcp-code-pre"><code>{{ stdioConfigJson }}</code></pre>
+            <pre class="mcp-code-pre" style="white-space: pre-wrap; word-break: break-all"><code>{{ stdioConfigJson }}</code></pre>
           </div>
 
           <div style="display: grid; gap: 8px">
             <div class="mcp-section-head">
               <strong style="font-size: 13px">最近接口调用记录</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-                会话 {{ status.telemetry.sessions.length }} 累计请求 {{ status.telemetry.totalCalls }} 拦截 {{ status.telemetry.blockedCalls }}
+              <span
+                v-if="hasTelemetryActivity"
+                class="md3e-tabular"
+                style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--m3-on-surface-variant)"
+              >
+                <span>活跃连接 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.sessions.length }}</strong></span>
+                <span class="reader-meta-divider" />
+                <span>累计请求 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.totalCalls }}</strong></span>
+                <span class="reader-meta-divider" />
+                <span>拦截 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.blockedCalls }}</strong></span>
               </span>
             </div>
             <div v-if="status.telemetry.recentCalls.length === 0" class="mcp-empty-telemetry">
@@ -727,17 +758,18 @@ function formatShortTime(iso: string): string {
                 :key="item.id"
                 class="mcp-call-row"
               >
-                <span class="mcp-call-time">{{ formatShortTime(item.timestamp) }}</span>
-                <span class="mcp-call-client">{{ item.clientName }}</span>
+                <span class="mcp-call-time md3e-tabular">{{ formatShortTime(item.timestamp) }}</span>
+                <span class="mcp-call-client" :title="item.clientName">{{ formatPluginClientName(item.clientName, sources.state.plugins) }}</span>
                 <code class="mcp-call-method">{{ item.toolName || item.method }}</code>
                 <span class="mcp-call-args" :title="item.argsSummary || item.errorMessage">
                   {{ item.errorMessage || item.argsSummary || "—" }}
                 </span>
                 <span
-                  class="md3e-badge md3e-badge--shape-soft"
-                  :class="item.ok ? 'md3e-badge--tone-secondary' : 'md3e-badge--tone-error'"
+                  class="md3e-tabular"
+                  style="font-size: 12px; font-weight: 600"
+                  :style="{ color: item.ok ? 'var(--m3-on-surface-variant)' : 'var(--m3-error)' }"
                 >
-                  {{ item.ok ? `${item.durationMs}ms` : item.blocked ? "已拦截" : "失败" }}
+                  {{ item.ok ? formatDurationMs(item.durationMs) : item.blocked ? "已拦截" : "失败" }}
                 </span>
               </div>
               <button
@@ -760,12 +792,6 @@ function formatShortTime(iso: string): string {
         </div>
       </div>
     </div>
-
-    <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--filled" @click="emit('close')">
-        完成
-      </button>
-    </template>
 
     <RestartConfirmDialog
       :open="confirmState.open"

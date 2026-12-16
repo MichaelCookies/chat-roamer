@@ -251,9 +251,9 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     }
     if (item.status === "queued" && item.lastError) return `上次运行失败：${item.lastError}`;
     if (isConversationRunning.value) return "当前正在生成中，本轮结束后将自动接力处理";
-    if (canCliRunNow.value) return "点击右上角「立即运行」直接唤醒继续处理，或复制收件口令到原窗口拉取";
+    if (canCliRunNow.value) return "点击右上角「立即运行」直接唤醒继续处理，或复制拉取指令到原窗口拉取";
     return sources.getCannotWakeHint(item.targetSource, item.targetClientChannel) ||
-      "未检测到本地运行入口，切回原会话发任意消息或复制收件口令即可自动带入";
+      "未检测到本地运行入口，切回原会话发任意消息或复制拉取指令即可自动带入";
   }
 
   async function copyTailItem(item: ContextMail) {
@@ -272,7 +272,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     clearComposerFeedback();
     try {
       await writeClipboard(buildPullPromptText(item));
-      composerNotice.value = "已复制收件口令，粘贴到原窗口即可拉取执行。";
+      composerNotice.value = "已复制拉取指令，粘贴到原窗口即可拉取执行。";
     } catch {
       composerError.value = "无法访问剪贴板，请打开完整内容手动复制。";
     }

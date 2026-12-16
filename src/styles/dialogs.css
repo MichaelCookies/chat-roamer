@@ -144,23 +144,12 @@
     gap: 10px;
     flex-shrink: 0;
   }
-  .assistant-status-slot {
-    width: 56px;
-    font-size: 12.5px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    color: var(--m3-on-surface-variant);
-  }
-  .assistant-status-slot.is-on {
-    color: var(--m3-primary);
-  }
   .assistant-btn-slot {
-    width: 84px;
-    min-height: 30px;
-    height: 30px;
-    padding: 0;
+    min-width: 88px;
+    width: auto;
+    min-height: 32px;
+    height: 32px;
+    padding: 0 12px;
   }
 
   .ref-picker-layout {
@@ -173,7 +162,7 @@
     height: min(460px, calc(100dvh - 250px));
     overflow: hidden;
   }
-  @media (max-width: 720px) {
+  @media (max-width: 860px) {
     .ref-picker-layout {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(140px, 1fr) minmax(160px, 1fr);

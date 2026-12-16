@@ -483,7 +483,7 @@ export class McpGateway {
         toolName === "archive_enqueue_context" ||
         toolName === "archive_pull_context" ||
         toolName === "archive_wait_for_context";
-      const argsSummary = isMail ? "信箱参数已隐藏" : summarizeArgs(args);
+      const argsSummary = isMail ? "消息内容已隐藏" : summarizeArgs(args);
       const denied = toolName === "archive_enqueue_context" && !config.allowInjection;
       if (!config.enabled || denied || !config.enabledTools.includes(toolName as McpToolName)) {
         const msg = !config.enabled ? "MCP 服务已关闭" : denied

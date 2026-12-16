@@ -163,7 +163,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
                 <AppIcon name="sparkles" :size="15" />
                 <span>{{ isCurrentStandby ? "待命接收中" : "自动协作待命" }}</span>
               </button>
-              <button type="button" class="md3e-btn md3e-btn--outlined md3e-btn--sm" style="min-height: 32px; padding: 0 12px" :disabled="composerBusy" @click="emit('openRefPicker')">
+              <button type="button" class="reader-text-trigger" :disabled="composerBusy" @click="emit('openRefPicker')">
                 <AppIcon name="plus" :size="15" />
                 <span>引用历史对话</span>
               </button>
@@ -204,30 +204,29 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           />
 
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
-            <div ref="splitAnchorRef" class="md3e-split-wrap" :class="{ 'is-open': splitMenuOpen }">
-              <div class="md3e-split-btn">
-                <button
-                  type="button"
-                  class="md3e-split-lead"
-                  :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
-                  @click="emit('submit')"
-                >
-                  {{ activeSendOption.label }}
-                </button>
-                <button
-                  type="button"
-                  class="md3e-split-trail"
-                  aria-label="切换发送方式"
-                  :aria-expanded="splitMenuOpen"
-                  aria-haspopup="menu"
-                  :disabled="composerBusy"
-                  @click.stop="emit('update:splitMenuOpen', !splitMenuOpen)"
-                >
-                  <AppIcon name="chevron-down" :size="16" class="md3e-split-chevron" />
-                </button>
-              </div>
+            <div ref="splitAnchorRef" class="md3e-split-wrap">
+              <button
+                type="button"
+                class="md3e-split-leading"
+                :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
+                @click="emit('submit')"
+              >
+                {{ activeSendOption.label }}
+              </button>
+              <button
+                type="button"
+                class="md3e-split-trailing"
+                :class="{ 'is-open': splitMenuOpen }"
+                aria-label="切换发送方式"
+                :aria-expanded="splitMenuOpen"
+                aria-haspopup="menu"
+                :disabled="composerBusy"
+                @click.stop="emit('update:splitMenuOpen', !splitMenuOpen)"
+              >
+                <AppIcon name="chevron-down" :size="16" class="md3e-split-chevron" />
+              </button>
               <Transition name="md3e-menu-up">
-                <div v-if="splitMenuOpen" class="md3e-menu-surface is-up is-vue-transition" style="right: 0; min-width: 256px" role="menu">
+                <div v-if="splitMenuOpen" class="md3e-menu-surface is-up is-vue-transition" style="left: 0; min-width: 256px; transform-origin: bottom left" role="menu">
                   <button
                     v-for="opt in sendOptions"
                     :key="opt.mode"

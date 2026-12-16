@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
       <div class="reader-header-actions">
         <button v-if="isLocalAssistant" type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm reader-composer-trigger" @click="emit('openComposer')">
           <AppIcon name="send" :size="15" />
-          <span>追问</span>
+          <span>继续提问</span>
         </button>
 
         <div ref="exportAnchorRef" class="md3e-menu-anchor">
@@ -397,9 +397,11 @@ onBeforeUnmount(() => {
     <div v-if="detail.systemInstruction" class="md3e-disclosure system-instruction-disclosure" :class="{ 'is-open': sysInstOpen }">
       <button type="button" class="md3e-disclosure-summary" :aria-expanded="sysInstOpen" @click="sysInstOpen = !sysInstOpen">
         <div class="md3e-disclosure-summary-title">
-          <AppIcon name="info" :size="17" />
-          <span>系统提示词</span>
-          <span style="font-size: 12.5px; color: var(--m3-on-surface-variant); font-weight: 400">{{ detail.systemInstruction.length }} 字符</span>
+          <AppIcon name="info" :size="16" />
+          <span class="md3e-disclosure-text-pair">
+            <span>系统提示词</span>
+            <span class="md3e-disclosure-sub md3e-tabular">{{ detail.systemInstruction.length }} 字符</span>
+          </span>
         </div>
         <AppIcon name="chevron-down" :size="18" class="md3e-disclosure-chevron" />
       </button>

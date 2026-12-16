@@ -119,22 +119,13 @@ async function openDataDir() {
           </div>
         </template>
       </div>
-    </div>
 
-    <template #actions>
       <span
         class="md3e-tabular"
-        style="margin-right: auto; font-size: 12.5px; color: var(--m3-on-surface-variant)"
+        style="font-size: 12.5px; color: var(--m3-on-surface-variant)"
       >
         {{ formatProductCopyright() }}
       </span>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--filled"
-        @click="emit('close')"
-      >
-        关闭
-      </button>
-    </template>
+    </div>
   </AppDialog>
 </template>

@@ -125,7 +125,7 @@ const sources = useSourcesStore();
       <a v-if="guideMasterSide.sourceUri" :href="guideMasterSide.sourceUri" class="reader-text-trigger" style="text-decoration: none">打开主控会话</a>
       <button type="button" class="reader-text-trigger" @click="emit('copyMasterPull')">
         <AppIcon :name="masterCopiedFlag ? 'check' : 'copy'" :size="14" />
-        <span>{{ masterCopiedFlag ? "已复制主控收件口令" : "复制主控收件口令（备用）" }}</span>
+        <span>{{ masterCopiedFlag ? "已复制主控拉取指令" : "复制主控拉取指令（备用）" }}</span>
       </button>
     </div>
   </div>

@@ -164,9 +164,8 @@ export interface Md3eThemePackage {
 }
 
 const spatialFastPreset: MotionPreset = {
-  duration: 320,
-  easing:
-    "linear(0, 0.012 1%, 0.165 6%, 0.48 14%, 0.775 23%, 0.962 33%, 1.031 44%, 1.033 52%, 1.015 65%, 1.003 80%, 1)",
+  duration: 200,
+  easing: "cubic-bezier(0.2, 0, 0, 1)",
   standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
   distance: 8,
   scale: 0.98,
@@ -174,9 +173,8 @@ const spatialFastPreset: MotionPreset = {
 };
 
 const spatialDefaultPreset: MotionPreset = {
-  duration: 460,
-  easing:
-    "linear(0, 0.009 1%, 0.125 6%, 0.39 14%, 0.695 23%, 0.92 33%, 1.028 44%, 1.045 53%, 1.024 66%, 1.005 81%, 0.999 92%, 1)",
+  duration: 240,
+  easing: "cubic-bezier(0.2, 0, 0, 1)",
   standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
   distance: 12,
   scale: 1,
@@ -184,9 +182,8 @@ const spatialDefaultPreset: MotionPreset = {
 };
 
 const spatialSlowPreset: MotionPreset = {
-  duration: 580,
-  easing:
-    "linear(0, 0.006 1%, 0.095 6%, 0.32 15%, 0.62 26%, 0.865 38%, 0.99 50%, 1.022 61%, 1.014 74%, 1.003 88%, 1)",
+  duration: 300,
+  easing: "cubic-bezier(0.2, 0, 0, 1)",
   standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
   distance: 16,
   scale: 0.98,
@@ -247,7 +244,7 @@ export const DEFAULT_TYPOGRAPHY_TOKENS: Md3TypographyTokens = {
   sans: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, sans-serif',
   display:
     '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, sans-serif',
-  mono: '"JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei UI", "PingFang SC", monospace',
+  mono: '"JetBrains Mono", "Cascadia Code", "Consolas", "SFMono-Regular", "Menlo", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", ui-monospace, monospace',
   bodySizePx: 16,
   headingWeight: 600,
   displayWeight: 750,

@@ -171,7 +171,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 
     <button v-if="isLocalAssistant" type="button" class="reader-floating-fab reader-composer-trigger" :class="{ 'is-active': composerOpen }" @click="emit('toggleComposer')">
       <AppIcon name="send" :size="16" />
-      <span>追问</span>
+      <span>继续提问</span>
       <span v-if="tailPendingCount > 0" class="reader-fab-badge">{{ tailPendingCount }}</span>
     </button>
   </div>

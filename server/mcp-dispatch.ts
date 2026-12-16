@@ -13,6 +13,37 @@ interface DispatchServices {
   canWakeSource(id: Harness): boolean;
 }
 
+function resolveClientDisplayName(
+  clientName: string,
+  plugins: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  const trimmed = clientName.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  const normalized = lower
+    .replace(/(?:-mcp)?-client$/i, "")
+    .replace(/[-_.\s]+/g, "");
+  for (const plugin of plugins) {
+    const idLower = plugin.id.toLowerCase();
+    const idCompact = idLower.replace(/[-_.\s]+/g, "");
+    const nameLower = plugin.name.toLowerCase();
+    const nameCompact = nameLower.replace(/[-_.\s]+/g, "");
+    if (
+      lower === idLower ||
+      lower === nameLower ||
+      normalized === idCompact ||
+      normalized === nameCompact ||
+      lower.startsWith(`${idLower}-`) ||
+      lower.startsWith(`${idLower}_`) ||
+      lower.includes(idLower) ||
+      lower.includes(nameLower)
+    ) {
+      return plugin.name;
+    }
+  }
+  return trimmed;
+}
+
 /** 只处理已通过网关授权的工具调用。长轮询认领前再次检查当前权限。 */
 export async function dispatchTool(deps: DispatchServices, scope: McpExecutionScope, config: McpConfig,
   toolName: string, args: Record<string, unknown>, clientName: string, isMail: boolean, signal?: AbortSignal) {
@@ -70,10 +101,19 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
         requestedMode === "wake_on_stop" || (requestedMode === "run_now" && targetBusy)
           ? "wake_on_stop"
           : "next_prompt";
+      const displayClient = resolveClientDisplayName(
+        clientName,
+        scope.registry.listPlugins(),
+      );
+      const resolvedTitle =
+        typeof args.targetTitle === "string" && args.targetTitle.trim()
+          ? args.targetTitle
+          : probe?.title;
       const enqueuePayload = {
         ...args,
         deliveryMode: storedMode,
-        originLabel: args.originLabel ?? `来自 ${clientName}`,
+        originLabel: args.originLabel ?? `来自 ${displayClient || clientName}`,
+        ...(resolvedTitle ? { targetTitle: resolvedTitle } : {}),
         ...(targetClientChannel ? { targetClientChannel } : {}),
         maxHops: effectiveMaxHops,
       };

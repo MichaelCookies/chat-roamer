@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { builtinHost } from "../core/plugin-host";
 import { DEFAULT_PLUGIN_ICON } from "../core/plugin-manifest";
+import { builtinThemes, compileThemeCss } from "../shared/theme";
 
 const ROOT = process.cwd();
 
@@ -55,7 +56,7 @@ function extractBalancedBlock(text: string, openBraceIndex: number): { body: str
 }
 
 const BANNED_UI_PATTERN =
-  /·|停笔|收信|信箱|邮箱|投递上下文|加入信箱|寻址方式|唤醒链上限|下轮发话捎带|CLI 后台续跑|链路 0 \/ 3|能力查询 API/;
+  /·|停笔|收信|信箱|邮箱|投递上下文|加入信箱|寻址方式|唤醒链上限|下轮发话捎带|CLI 后台续跑|链路 0 \/ 3|能力查询 API|复制收件口令|静态 3 件套|默认英文目录|引用来源 \(Citations\)|信箱参数已隐藏/;
 
 test("UI 模板文案不含中间点与淘汰后端术语", () => {
   const vueFiles = [
@@ -75,6 +76,8 @@ test("UI 模板文案不含中间点与淘汰后端术语", () => {
   }
   const formatSrc = fs.readFileSync(path.join(ROOT, "src/lib/format.ts"), "utf8");
   assert.ok(!formatSrc.includes("·"), "src/lib/format.ts 不得包含违禁中间点 ·");
+  const gatewaySrc = fs.readFileSync(path.join(ROOT, "server/mcp-gateway.ts"), "utf8");
+  assert.ok(!gatewaySrc.includes("信箱参数已隐藏"), "server/mcp-gateway.ts 不得包含后端黑话：信箱参数已隐藏");
 });
 
 test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
@@ -237,6 +240,83 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
   );
   assert.ok(!appearanceVue.includes("Expressive 弹性"), "AppearanceDialog 不应再保留已淘汰的动效方案开关");
   assert.ok(!appearanceVue.includes("交互动效方案"), "AppearanceDialog 不应再展示冗余动效方案分组");
+
+  // 分体按钮类名完整性守卫，防止模板重组时写入旧死类名
+  const vueFiles = [
+    path.join(ROOT, "src/App.vue"),
+    ...listFiles("src/components", ".vue"),
+    ...listFiles("src/pages", ".vue"),
+  ];
+  for (const file of vueFiles) {
+    const template = extractTemplate(fs.readFileSync(file, "utf8"));
+    const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+    for (const deadCls of ["md3e-split-btn", "md3e-split-lead", "md3e-split-trail"]) {
+      assert.ok(
+        !new RegExp(`\\b${deadCls}\\b`).test(template),
+        `${rel} 不得使用已废弃的分体按钮类名 ${deadCls}`,
+      );
+    }
+    if (template.includes("md3e-split-wrap")) {
+      assert.ok(
+        template.includes("md3e-split-leading") && template.includes("md3e-split-trailing"),
+        `${rel} 使用 md3e-split-wrap 时必须同时包含 md3e-split-leading 与 md3e-split-trailing`,
+      );
+    }
+  }
+
+  // 动效零过冲与零重排守卫：主题无 >1 linear() 过冲，开关/进度条不动画 width/height/flex-basis，步进器不用等宽字体
+  for (const theme of builtinThemes) {
+    const compiled = compileThemeCss(theme);
+    const linearCalls = compiled.match(/linear\([^)]*\)/g) ?? [];
+    for (const expr of linearCalls) {
+      const nums = expr.match(/\b1\.\d+\b/g) ?? [];
+      for (const n of nums) {
+        assert.ok(Number(n) <= 1, `主题 ${theme.id} 包含 >1 过冲弹簧关键点：${n}`);
+      }
+    }
+  }
+
+  const switchAfterIdx = componentsCss.indexOf(".md3e-switch-input::after {");
+  assert.ok(switchAfterIdx >= 0);
+  const { body: switchAfterBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", switchAfterIdx));
+  assert.ok(
+    !/transition\s*:[^;]*(?:\bwidth\b|\bheight\b)/i.test(switchAfterBody),
+    ".md3e-switch-input::after 不得直接过渡 width/height（请使用 GPU transform: scale）",
+  );
+
+  const progressFillIdx = componentsCss.indexOf(".md3e-progress-fill {");
+  assert.ok(progressFillIdx >= 0);
+  const { body: progressFillBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", progressFillIdx));
+  assert.ok(!/flex-basis/i.test(progressFillBody), ".md3e-progress-fill 不得过渡布局属性 flex-basis");
+
+  const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
+  const tokenSegIdx = overviewCss.indexOf(".token-split-seg {");
+  assert.ok(tokenSegIdx >= 0);
+  const { body: tokenSegBody } = extractBalancedBlock(overviewCss, overviewCss.indexOf("{", tokenSegIdx));
+  assert.ok(!/transition\s*:[^;]*\bwidth\b/i.test(tokenSegBody), ".token-split-seg 不得过渡布局属性 width");
+
+  const stepperValIdx = componentsCss.indexOf(".md3e-stepper-val {");
+  assert.ok(stepperValIdx >= 0);
+  const { body: stepperValBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", stepperValIdx));
+  assert.ok(!/--m3-font-mono/.test(stepperValBody), ".md3e-stepper-val 不得强套等宽字体以防中文混排基线错位");
+
+  for (const selector of [".md3e-seg-pending {", ".md3e-seg-composer {"]) {
+    const idx = componentsCss.indexOf(selector);
+    assert.ok(idx >= 0);
+    const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
+    assert.ok(!/\bease\s*;/.test(body), `${selector} 不得使用裸 ease 曲线`);
+  }
+  const layoutCssMotion = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  const headerTipIdx = layoutCssMotion.indexOf(".header-tooltip {");
+  assert.ok(headerTipIdx >= 0);
+  const { body: headerTipBody } = extractBalancedBlock(layoutCssMotion, layoutCssMotion.indexOf("{", headerTipIdx));
+  assert.ok(!/\bease\b/.test(headerTipBody), ".header-tooltip 不得使用裸 ease 曲线");
+
+  const chatCssMotion = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
+  const dockTipIdx = chatCssMotion.indexOf(".reader-toolbar-tooltip {");
+  assert.ok(dockTipIdx >= 0);
+  const { body: dockTipBody } = extractBalancedBlock(chatCssMotion, chatCssMotion.indexOf("{", dockTipIdx));
+  assert.ok(!/\bease\b/.test(dockTipBody), ".reader-toolbar-tooltip 不得使用裸 ease 曲线");
 });
 
 test("Markdown 表格容器保持标准 table 布局（禁止 display: block 破坏列宽）", () => {
@@ -461,6 +541,50 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
     assert.ok(src.includes("PendingMailCard"), `${relPath} 必须复用共享组件 PendingMailCard`);
+  }
+
+  const btnIdx = componentsCss.indexOf(".md3e-btn {");
+  assert.ok(btnIdx >= 0, "components.css 缺少 .md3e-btn");
+  const { body: btnBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", btnIdx));
+  assert.ok(
+    /flex-shrink\s*:\s*0\b/i.test(btnBody),
+    "components.css 中 .md3e-btn 须设置 flex-shrink: 0 防止 Flex 压缩裁剪按钮文字",
+  );
+
+  const mcpConsoleSrc = fs.readFileSync(path.join(ROOT, "src/components/McpConsoleDialog.vue"), "utf8");
+  assert.ok(
+    !mcpConsoleSrc.includes("md3e-btn--outlined"),
+    "McpConsoleDialog.vue 不得使用带线框胶囊按钮 md3e-btn--outlined",
+  );
+  assert.ok(
+    !mcpConsoleSrc.includes("assistant-status-slot"),
+    "McpConsoleDialog.vue 不得在操作按钮前叠加冗余状态槽 assistant-status-slot",
+  );
+
+  const overviewCardSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/overview/OverviewConversationCard.vue"),
+    "utf8",
+  );
+  assert.ok(
+    !overviewCardSrc.includes("token-split-bar") && !overviewCardSrc.includes("formatSize("),
+    "OverviewConversationCard.vue 须保持三层克制阅读流，不得堆叠三色进度条或磁盘文件大小",
+  );
+
+  const overviewPageSrc = fs.readFileSync(path.join(ROOT, "src/pages/SourceOverviewPage.vue"), "utf8");
+  assert.ok(
+    overviewPageSrc.includes("按时间排序") && !overviewPageSrc.includes("按收藏与时间"),
+    "SourceOverviewPage.vue 排序须解绑收藏并使用按时间排序",
+  );
+
+  for (const relPath of [
+    "src/components/reader/ReaderFloatingDock.vue",
+    "src/components/reader/ReaderHeaderCard.vue",
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
+    assert.ok(
+      src.includes("继续提问") && !src.includes("<span>追问</span>"),
+      `${relPath} 触发按钮文案须统一为「继续提问」`,
+    );
   }
 });
 

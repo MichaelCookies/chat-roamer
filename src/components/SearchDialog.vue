@@ -172,42 +172,16 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
 <template>
   <AppDialog :open="open" title="全局搜索对话历史" @close="emit('close')">
     <div style="display: grid; gap: 16px">
-      <div style="display: flex; gap: 10px; align-items: center">
+      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
         <input
           ref="inputRef"
           v-model="query"
           type="search"
           class="md3e-input"
+          style="flex: 1 1 280px"
           placeholder="输入关键词搜索对话..."
         />
-      </div>
-
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
-        <div class="md3e-connected-group" role="group" aria-label="筛选检索来源">
-          <button
-            v-if="sources.enabledPlugins.value.length > 1"
-            type="button"
-            class="md3e-connected-item"
-            :class="{ 'is-active': searchSource === 'all' }"
-            :aria-pressed="searchSource === 'all'"
-            @click="searchSource = 'all'"
-          >
-            全部已启用
-          </button>
-          <button
-            v-for="plugin in sources.enabledPlugins.value"
-            :key="plugin.id"
-            type="button"
-            class="md3e-connected-item"
-            :class="{ 'is-active': searchSource === plugin.id }"
-            :aria-pressed="searchSource === plugin.id"
-            @click="searchSource = plugin.id"
-          >
-            {{ plugin.name }}
-          </button>
-        </div>
-
-        <label class="md3e-switch">
+        <label class="md3e-switch" style="flex-shrink: 0">
           <input
             v-model="includeThoughts"
             type="checkbox"
@@ -215,6 +189,30 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
           />
           <span>含思考过程</span>
         </label>
+      </div>
+
+      <div class="md3e-connected-group" role="group" aria-label="筛选检索来源">
+        <button
+          v-if="sources.enabledPlugins.value.length > 1"
+          type="button"
+          class="md3e-connected-item md3e-connected-item--sm"
+          :class="{ 'is-active': searchSource === 'all' }"
+          :aria-pressed="searchSource === 'all'"
+          @click="searchSource = 'all'"
+        >
+          全部已启用
+        </button>
+        <button
+          v-for="plugin in sources.enabledPlugins.value"
+          :key="plugin.id"
+          type="button"
+          class="md3e-connected-item md3e-connected-item--sm"
+          :class="{ 'is-active': searchSource === plugin.id }"
+          :aria-pressed="searchSource === plugin.id"
+          @click="searchSource = plugin.id"
+        >
+          {{ plugin.name }}
+        </button>
       </div>
 
       <div v-if="detectedDeepLink" class="md3e-alert md3e-alert--info">
@@ -256,13 +254,13 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               </span>
               <span
                 v-if="hit.clientChannel === 'cli'"
-                class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft"
+                style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)"
               >
                 {{ hit.clientChannelLabel || "CLI" }}
               </span>
               <span
                 v-if="hit.archived"
-                class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft"
+                style="font-size: 12px; font-weight: 500; color: var(--m3-tertiary)"
               >
                 已归档
               </span>
@@ -280,12 +278,13 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               class="search-match-btn"
               @click="jumpToMatch(hit, m.turnNumber, m.messageId)"
             >
-              <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.8">
-                <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
+              <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--m3-on-surface-variant)">
+                <span class="md3e-tabular" style="font-weight: 600; color: var(--m3-primary)">
                   第 {{ m.turnNumber }} 轮
                 </span>
-                <span class="md3e-badge md3e-badge--shape-soft" :class="m.role === 'user' ? 'md3e-badge--tone-secondary' : 'md3e-badge--tone-neutral'">
-                  {{ m.role === 'user' ? '你' : m.inThought ? '思考' : 'AI' }}
+                <span class="reader-meta-divider" style="height: 11px" />
+                <span>
+                  {{ m.role === 'user' ? '提问' : m.inThought ? '思考过程' : '回复' }}
                 </span>
               </div>
               <!-- eslint-disable-next-line vue/no-v-html -->

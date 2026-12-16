@@ -453,8 +453,8 @@ async function handleStopStandby() {
           <span class="md3e-alert-text" style="font-size: 13px">
             {{
               connectionIssues.missingAutoWake
-                ? "开启免切窗口结对需启用 MCP 服务、消息注入、空闲自动唤醒及所需助手一键连接。"
-                : "使用自动协作需开启 MCP 服务、消息注入权限及所需接口，并完成参与助手的一键连接。"
+                ? "开启免切窗口结对需允许本地助手互联、开启空闲自动唤醒并完成一键连接。"
+                : "开启自动协作需允许本地助手互联，并完成参与助手的一键连接。"
             }}
           </span>
           <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" style="flex-shrink: 0" :disabled="busy" @click="fixConnectionsWithProbe">
@@ -483,7 +483,7 @@ async function handleStopStandby() {
               @click="mode = 'paired'"
             >
               <strong style="font-size: 13.5px">双对话结对往返</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">绑定另一个本地助手对话，自动互换地址实现多轮派活与回传验收</span>
+              <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">绑定另一个本地助手对话，自动往返派发任务与回传结果</span>
             </button>
           </div>
         </section>

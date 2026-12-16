@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { PluginInstallMode, PluginPackageSummary, PluginPermission } from "../../../shared/types";
 import AppIcon from "../AppIcon.vue";
 import PluginIcon from "../PluginIcon.vue";
@@ -17,14 +17,13 @@ const PERMISSION_META: Record<PluginPermission, PermissionMeta> = {
   edit_client_config: { label: "写入客户端连接配置", desc: "在客户端配置文件中自动写入或移除连接与触发器", elevated: true },
 };
 
-const INSTALL_MODE_LABELS: Record<PluginInstallMode, { label: string; tone: string }> = {
-  builtin: { label: "内置", tone: "md3e-badge--tone-neutral" },
+const EXTERNAL_MODE_LABELS: Partial<Record<PluginInstallMode, { label: string; tone: string }>> = {
   copy: { label: "本地导入", tone: "md3e-badge--tone-secondary" },
   link: { label: "开发链接", tone: "md3e-badge--tone-tertiary" },
-  github: { label: "GitHub 第三方", tone: "md3e-badge--tone-secondary" },
+  github: { label: "GitHub 扩展", tone: "md3e-badge--tone-secondary" },
 };
 
-defineProps<{
+const props = defineProps<{
   pkg: PluginPackageSummary;
   dirDraft: string;
   busy: boolean;
@@ -49,13 +48,8 @@ const emit = defineEmits<{
 
 const permOpen = ref(false);
 
-function formatPackageBadges(pkg: PluginPackageSummary): string[] {
-  if (pkg.kind === "exporter") {
-    const list: string[] = [];
-    if (pkg.exporterSpec?.fileExtension) list.push(`文件后缀 ${pkg.exporterSpec.fileExtension}`);
-    for (const opt of pkg.exporterSpec?.options ?? []) list.push(opt.label);
-    return list;
-  }
+function formatSourceCapabilities(pkg: PluginPackageSummary): string[] {
+  if (pkg.kind !== "source") return [];
   const caps = pkg.sourceCapabilities ?? {};
   const list: string[] = [];
   if (caps.supportsToolCalls) list.push("工具步骤折叠");
@@ -68,20 +62,31 @@ function formatPackageBadges(pkg: PluginPackageSummary): string[] {
   return list;
 }
 
-function formatStatusLabel(pkg: PluginPackageSummary): { text: string; tone: "muted" | "ok" | "error" | "warn" } {
-  if (!pkg.enabled) return { text: "已停用", tone: "muted" };
-  if (pkg.kind === "exporter") return { text: "已启用", tone: "ok" };
-  if (!pkg.grantedPermissions.includes("read_sessions")) return { text: "读取权限已关闭", tone: "warn" };
-  if (!pkg.rootDir) return { text: "待选择会话文件夹", tone: "warn" };
-  return pkg.dirExists ? { text: "目录就绪", tone: "ok" } : { text: "目录不存在", tone: "error" };
-}
+const capabilityBadges = computed(() => formatSourceCapabilities(props.pkg));
+const externalModeBadge = computed(() =>
+  props.pkg.origin === "external" ? EXTERNAL_MODE_LABELS[props.pkg.installMode] : undefined,
+);
 
-function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
-  if (tone === "ok") return "var(--m3-primary)";
-  if (tone === "error") return "var(--m3-error)";
-  if (tone === "warn") return "var(--m3-tertiary)";
-  return "var(--m3-on-surface-variant)";
-}
+const dirIssue = computed<{ text: string; tone: "error" | "warn" } | null>(() => {
+  if (props.pkg.kind !== "source") return null;
+  if (props.errorText) return { text: props.errorText, tone: "error" };
+  if (!props.pkg.enabled) return null;
+  if (!props.pkg.rootDir) {
+    return { text: "尚未指定会话文件夹，请输入或选择本地路径后点击应用目录", tone: "warn" };
+  }
+  if (props.pkg.dirExists === false) {
+    return { text: "当前文件夹路径不存在或无法访问，请核对后重新应用", tone: "error" };
+  }
+  return null;
+});
+
+const readPermDisabled = computed(
+  () =>
+    props.pkg.kind === "source" &&
+    props.pkg.enabled &&
+    props.pkg.permissions.includes("read_sessions") &&
+    !props.pkg.grantedPermissions.includes("read_sessions"),
+);
 </script>
 
 <template>
@@ -95,66 +100,107 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
           <PluginIcon :plugin-id="pkg.id" :size="18" />
         </span>
         <strong style="font-size: 15px">{{ pkg.name }}</strong>
-        <span class="md3e-tabular" style="font-size: 12.5px; color: var(--m3-on-surface-variant)">v{{ pkg.version }}</span>
-        <span class="md3e-badge md3e-badge--shape-soft" :class="INSTALL_MODE_LABELS[pkg.installMode].tone">
-          {{ INSTALL_MODE_LABELS[pkg.installMode].label }}
-        </span>
+        <template v-if="pkg.origin === 'external'">
+          <span class="md3e-tabular" style="font-size: 12.5px; color: var(--m3-on-surface-variant)">
+            v{{ pkg.version }}
+          </span>
+          <span
+            v-if="externalModeBadge"
+            class="md3e-badge md3e-badge--shape-soft"
+            :class="externalModeBadge.tone"
+          >
+            {{ externalModeBadge.label }}
+          </span>
+        </template>
       </div>
 
-      <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0">
-        <span style="font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap" :style="{ color: statusColor(formatStatusLabel(pkg).tone) }">
-          {{ formatStatusLabel(pkg).text }}
-        </span>
-        <label class="md3e-switch">
-          <input type="checkbox" class="md3e-switch-input" :checked="pkg.enabled" :disabled="busy" :aria-label="`启用 ${pkg.name} 插件`" @change="emit('toggleEnabled')" />
-        </label>
-      </div>
+      <label class="md3e-switch" style="flex-shrink: 0">
+        <input
+          type="checkbox"
+          class="md3e-switch-input"
+          :checked="pkg.enabled"
+          :disabled="busy"
+          :aria-label="`启用 ${pkg.name} 插件`"
+          @change="emit('toggleEnabled')"
+        />
+      </label>
     </div>
 
     <div v-if="pkg.installMode === 'github'" class="md3e-alert md3e-alert--warning" style="padding: 9px 12px; font-size: 12.5px">
       <span class="md3e-alert-text">
-        来自 GitHub 的第三方插件，高权限能力已默认关闭
-        <template v-if="pkg.sourceSpec">（来源 {{ pkg.sourceSpec }}）</template>
+        来自 GitHub 的扩展插件，高权限能力已默认关闭
+        <template v-if="pkg.sourceSpec">（{{ pkg.sourceSpec }}）</template>
       </span>
     </div>
 
-    <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">{{ pkg.description }}</p>
+    <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
+      {{ pkg.description }}
+    </p>
 
     <p v-if="pkg.installMode === 'link' && pkg.localDir" style="font-size: 12.5px; color: var(--m3-on-surface-variant); word-break: break-all">
       开发目录：{{ pkg.localDir }}
     </p>
 
-    <div class="conversation-card-meta">
-      <span v-for="cap in formatPackageBadges(pkg)" :key="cap" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">{{ cap }}</span>
+    <div v-if="capabilityBadges.length > 0" class="conversation-card-meta">
+      <span
+        v-for="cap in capabilityBadges"
+        :key="cap"
+        class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+      >
+        {{ cap }}
+      </span>
     </div>
 
-    <div v-if="pkg.kind === 'source'" class="plugin-dir-row">
-      <input
-        :value="dirDraft"
-        type="text"
-        class="md3e-input"
-        :placeholder="pkg.origin === 'external' ? '请输入授权该插件读取的本地会话文件夹路径' : `默认：${pkg.defaultDirHint || ''}`"
-        :disabled="busy"
-        @input="emit('update:dirDraft', ($event.target as HTMLInputElement).value)"
-        @keydown.enter="emit('saveRootDir')"
-      />
-      <button v-if="canPickDirectory" type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-on-surface)" :disabled="busy" @click="emit('chooseDir')">
-        <AppIcon name="folder" :size="15" />
-        选择文件夹
-      </button>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--sm"
-        :class="pkg.origin === 'external' && !pkg.rootDir ? 'md3e-btn--tonal' : 'md3e-btn--text'"
-        :disabled="busy"
-        @click="emit('saveRootDir')"
+    <div v-if="pkg.kind === 'source'" style="display: grid; gap: 6px">
+      <div class="plugin-dir-row">
+        <input
+          :value="dirDraft"
+          type="text"
+          class="md3e-input"
+          :style="
+            dirIssue
+              ? { borderColor: dirIssue.tone === 'error' ? 'var(--m3-error)' : 'var(--m3-tertiary)' }
+              : undefined
+          "
+          :placeholder="pkg.origin === 'external' ? '输入或选择授权读取的本地会话文件夹路径' : `默认：${pkg.defaultDirHint || ''}`"
+          :disabled="busy"
+          @input="emit('update:dirDraft', ($event.target as HTMLInputElement).value)"
+          @keydown.enter="emit('saveRootDir')"
+        />
+        <button
+          v-if="canPickDirectory"
+          type="button"
+          class="md3e-btn md3e-btn--text md3e-btn--sm"
+          style="color: var(--m3-on-surface)"
+          :disabled="busy"
+          @click="emit('chooseDir')"
+        >
+          <AppIcon name="folder" :size="15" />
+          选择文件夹
+        </button>
+        <button
+          type="button"
+          class="md3e-btn md3e-btn--text md3e-btn--sm"
+          :disabled="busy || !dirDraft.trim()"
+          @click="emit('saveRootDir')"
+        >
+          <AppIcon v-if="savedHint" name="check" :size="15" />
+          {{ savedHint ? "已保存" : "应用目录" }}
+        </button>
+      </div>
+      <p
+        v-if="dirIssue"
+        style="font-size: 12.5px; line-height: 1.45"
+        :style="{ color: dirIssue.tone === 'error' ? 'var(--m3-error)' : 'var(--m3-tertiary)' }"
       >
-        <AppIcon v-if="savedHint" name="check" :size="15" />
-        {{ savedHint ? "已保存" : "应用目录" }}
-      </button>
+        {{ dirIssue.text }}
+      </p>
     </div>
 
     <template v-if="pkg.permissions.length > 0">
+      <p v-if="readPermDisabled" style="font-size: 12.5px; color: var(--m3-tertiary); line-height: 1.45">
+        已关闭「读取本地会话记录」权限，重新开启后方可读取该来源的对话列表。
+      </p>
       <div v-if="pkg.origin === 'external'" class="plugin-perm-grid">
         <button
           v-for="perm in pkg.permissions"
@@ -169,7 +215,12 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
         >
           <div class="plugin-perm-head">
             <span>{{ PERMISSION_META[perm].label }}</span>
-            <span v-if="PERMISSION_META[perm].elevated" class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft" style="font-size: 11px; height: 20px; padding: 0 7px">高权限</span>
+            <span
+              v-if="PERMISSION_META[perm].elevated"
+              style="font-size: 11.5px; font-weight: 600; color: var(--m3-tertiary); line-height: 1; flex-shrink: 0"
+            >
+              高权限
+            </span>
           </div>
           <span class="plugin-perm-desc">{{ PERMISSION_META[perm].desc }}</span>
         </button>
@@ -177,7 +228,7 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
 
       <div v-else class="mcp-details md3e-disclosure" :class="{ 'is-open': permOpen }">
         <button type="button" class="mcp-details-summary" :aria-expanded="permOpen" @click="permOpen = !permOpen">
-          <span class="md3e-tabular">权限授权（已开启 {{ pkg.grantedPermissions.length }} / {{ pkg.permissions.length }} 项）</span>
+          <span>权限授权</span>
           <AppIcon name="chevron-down" :size="17" class="md3e-disclosure-chevron" />
         </button>
         <div class="md3e-collapse" :class="{ 'is-open': permOpen }">
@@ -196,7 +247,12 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
               >
                 <div class="plugin-perm-head">
                   <span>{{ PERMISSION_META[perm].label }}</span>
-                  <span v-if="PERMISSION_META[perm].elevated" class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft" style="font-size: 11px; height: 20px; padding: 0 7px">高权限</span>
+                  <span
+                    v-if="PERMISSION_META[perm].elevated"
+                    style="font-size: 11.5px; font-weight: 600; color: var(--m3-tertiary); line-height: 1; flex-shrink: 0"
+                  >
+                    高权限
+                  </span>
                 </div>
                 <span class="plugin-perm-desc">{{ PERMISSION_META[perm].desc }}</span>
               </button>
@@ -206,15 +262,15 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
       </div>
     </template>
 
-    <div class="plugin-card-actions">
+    <div v-if="pkg.origin === 'external'" class="plugin-card-actions">
       <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-        {{ pkg.author ? `作者 ${pkg.author}` : `标识 ${pkg.id}` }}
+        {{ pkg.author ? `作者 ${pkg.author}` : (pkg.sourceSpec || "外部扩展插件") }}
       </span>
       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
         <button
+          v-if="pkg.installMode === 'link'"
           type="button"
-          class="md3e-btn md3e-btn--sm"
-          :class="pkg.installMode === 'link' ? 'md3e-btn--tonal' : 'md3e-btn--text'"
+          class="md3e-btn md3e-btn--text md3e-btn--sm"
           :disabled="busy"
           @click="emit('reload')"
         >
@@ -222,21 +278,19 @@ function statusColor(tone: "muted" | "ok" | "error" | "warn"): string {
           <span>{{ reloadedHint ? "已热重载" : "热重载" }}</span>
         </button>
 
-        <template v-if="pkg.origin === 'external'">
-          <template v-if="confirmingRemove">
-            <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-error)" :disabled="busy" @click="emit('confirmRemove')">
-              {{ pkg.installMode === "link" ? "确认解除链接" : "确认卸载" }}
-            </button>
-            <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" :disabled="busy" @click="emit('cancelRemove')">取消</button>
-          </template>
-          <button v-else type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-error)" :disabled="busy" @click="emit('requestRemove')">
-            <AppIcon name="close" :size="15" />
-            <span>{{ pkg.installMode === "link" ? "解除开发链接" : "卸载插件" }}</span>
+        <template v-if="confirmingRemove">
+          <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-error)" :disabled="busy" @click="emit('confirmRemove')">
+            {{ pkg.installMode === "link" ? "确认解除链接" : "确认卸载" }}
           </button>
+          <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" :disabled="busy" @click="emit('cancelRemove')">取消</button>
         </template>
+        <button v-else type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-error)" :disabled="busy" @click="emit('requestRemove')">
+          <AppIcon name="close" :size="15" />
+          <span>{{ pkg.installMode === "link" ? "解除开发链接" : "卸载插件" }}</span>
+        </button>
       </div>
     </div>
 
-    <div v-if="errorText" class="md3e-alert md3e-alert--error">{{ errorText }}</div>
+    <div v-if="pkg.kind !== 'source' && errorText" class="md3e-alert md3e-alert--error">{{ errorText }}</div>
   </div>
 </template>
