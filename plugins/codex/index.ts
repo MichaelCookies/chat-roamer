@@ -3,6 +3,7 @@ import { tomlFormat } from "./config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
 import { CodexArchiveInstance } from "./reader";
+import { discoverCodexModels } from "./models";
 
 let reader: CodexArchiveInstance;
 function source(ctx: PluginContext) { return reader ??= new CodexArchiveInstance(new ReaderIO(ctx)); }
@@ -33,9 +34,44 @@ export function resolveAttachment(ctx: PluginContext, file: string, temp: string
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks(tomlFormat);
 
-export function buildWakePlan(ctx: PluginContext, mail: { targetConversationId: string; text: string }) {
+export function discoverModels(ctx: PluginContext) {
+  return discoverCodexModels(ctx);
+}
+
+function buildCodexModelArgs(input: { targetModel?: string; targetEffort?: string; targetServiceTier?: string }): string[] {
+  const args: string[] = [];
+  if (input.targetModel) args.push("-m", input.targetModel);
+  if (input.targetEffort) args.push("-c", `model_reasoning_effort=${input.targetEffort}`);
+  if (input.targetServiceTier) args.push("-c", `service_tier=${input.targetServiceTier}`);
+  return args;
+}
+
+export function buildWakePlan(
+  ctx: PluginContext,
+  mail: { targetConversationId: string; text: string; targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+) {
   const { targetConversationId: id, text } = mail;
   if (!id) return null;
-  return { commandKey: ctx.manifest.cli!.commandKey, args: ["exec", "resume", "--skip-git-repo-check", id, "-"], stdinText: text,
-    errors: ctx.manifest.cli!.errors ?? [] };
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: ["exec", "resume", "--skip-git-repo-check", ...buildCodexModelArgs(mail), id, "-"],
+    stdinText: text,
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
+}
+
+export function buildCreatePlan(
+  ctx: PluginContext,
+  input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+) {
+  const args = ["exec", "--json", "--skip-git-repo-check"];
+  if (input.cwd) args.push("-C", input.cwd);
+  args.push(...buildCodexModelArgs(input), "-");
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args,
+    stdinText: input.text,
+    parseConversationIdMode: "codex_jsonl" as const,
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
 }

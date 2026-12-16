@@ -99,7 +99,9 @@ async function togglePermission(pkg: PluginPackageSummary, perm: PluginPermissio
 
 async function chooseDirInDesktop(pluginId: string) {
   const picked = await window.archiveDesktop?.pickDirectory?.(dirDrafts[pluginId]);
-  if (picked) dirDrafts[pluginId] = picked;
+  if (!picked) return;
+  dirDrafts[pluginId] = picked;
+  await saveRootDir(pluginId);
 }
 
 async function chooseLocalPluginDir() {

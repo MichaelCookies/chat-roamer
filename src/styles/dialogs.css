@@ -112,6 +112,26 @@
     background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
     color: var(--m3-on-surface);
   }
+  .reader-text-trigger.is-primary {
+    color: var(--m3-primary);
+    font-weight: 600;
+  }
+  .reader-text-trigger.is-primary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--m3-primary) 10%, transparent);
+    color: var(--m3-primary);
+  }
+  .reader-text-trigger.is-danger {
+    color: var(--m3-error);
+    font-weight: 600;
+  }
+  .reader-text-trigger.is-danger:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--m3-error) 10%, transparent);
+    color: var(--m3-error);
+  }
+  .reader-text-trigger:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 
   .assistant-connect-list {
     display: grid;

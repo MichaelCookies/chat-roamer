@@ -17,6 +17,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  openCreate: [];
   openDir: [];
   openLink: [];
   refresh: [];
@@ -91,6 +92,16 @@ function formatCompactTokens(tokens: number): string {
       </div>
 
       <div class="overview-top-actions">
+        <button
+          v-if="plugin.capabilities.supportsCreateConversation"
+          type="button"
+          class="reader-text-trigger is-primary"
+          @click="emit('openCreate')"
+        >
+          <AppIcon name="plus" :size="15" />
+          <span>新建对话</span>
+        </button>
+
         <button
           type="button"
           class="reader-text-trigger"

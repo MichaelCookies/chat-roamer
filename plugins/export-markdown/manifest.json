@@ -3,7 +3,7 @@
   "id": "export-markdown",
   "name": "Markdown 导出",
   "title": "导出为标准 Markdown 文档",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "将标准对话详情转换为保留标题结构、思考过程与联网引用的 Markdown 文本。",
   "author": "Michael Cookies",
   "kind": "exporter",

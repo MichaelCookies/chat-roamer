@@ -7,6 +7,7 @@ import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
 import type { SelectMenuOption } from "../components/AppSelectMenu.vue";
 import ArchiveHeroCard from "../components/overview/ArchiveHeroCard.vue";
+import CreateConversationDialog from "../components/CreateConversationDialog.vue";
 import ConversationBreakdownCard from "../components/overview/ConversationBreakdownCard.vue";
 import MetricBentoGrid from "../components/overview/MetricBentoGrid.vue";
 import OverviewConversationCard from "../components/overview/OverviewConversationCard.vue";
@@ -73,6 +74,7 @@ const linkInput = ref("");
 const linkError = ref("");
 const linkResolving = ref(false);
 const analyticsOpen = ref(false);
+const createDialogOpen = ref(false);
 const isPageActive = ref(true);
 const lastActiveSourceId = ref("");
 
@@ -402,6 +404,16 @@ function progressEntry(item: ConversationSummary) {
   const entry = getReadingProgressForSource(item.source, item.id, readingProgress.value);
   return entry && entry.turnNumber > 2 ? entry : null;
 }
+
+function onConversationCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {
+  createDialogOpen.value = false;
+  if (payload.openAfter && payload.conversationId) {
+    void router.push({
+      path: `/read/${encodeURIComponent(payload.sourceId)}/${encodeURIComponent(payload.conversationId)}`,
+      query: { creating: "1" },
+    });
+  }
+}
 </script>
 
 <template>
@@ -431,6 +443,7 @@ function progressEntry(item: ConversationSummary) {
       :analytics-open="analyticsOpen"
       :refreshing="bucket.loadingList"
       :import-notice="importNotice"
+      @open-create="createDialogOpen = true"
       @open-dir="openDirDialog"
       @open-link="linkInput = ''; linkError = ''; linkDialogOpen = true"
       @refresh="sources.loadList(activeSourceId, true)"
@@ -539,6 +552,14 @@ function progressEntry(item: ConversationSummary) {
       @update:link-dialog-open="linkDialogOpen = $event"
       @update:link-input="linkInput = $event"
       @submit-link="openByDeepLink(linkInput)"
+    />
+
+    <CreateConversationDialog
+      :open="createDialogOpen"
+      mode="direct"
+      :initial-source-id="activeSourceId"
+      @close="createDialogOpen = false"
+      @created="onConversationCreated"
     />
   </div>
 </template>

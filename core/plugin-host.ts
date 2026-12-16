@@ -181,7 +181,11 @@ export class PluginHost {
 
   private effectiveCapabilities(entry?: PluginEntry) {
     const caps = structuredClone(entry?.manifest.sourceCapabilities ?? {});
-    if (!entry?.grants.has("spawn_cli") && caps.wakeableChannels) caps.wakeableChannels = [];
+    if (!entry?.grants.has("spawn_cli") && caps.wakeableChannels) {
+      caps.wakeableChannels = [];
+      caps.supportsCreateConversation = false;
+      caps.supportsModelSelection = false;
+    }
     if (!entry?.grants.has("edit_client_config")) delete caps.hookProtocol;
     if (!entry?.grants.has("read_sessions")) {
       delete caps.siblingDirs;

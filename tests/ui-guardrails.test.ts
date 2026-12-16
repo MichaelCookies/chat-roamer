@@ -528,6 +528,7 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "src/components/overview/ConversationBreakdownCard.vue",
     "src/components/ReferencePickerDialog.vue",
     "src/components/collab/CollabPartnerPicker.vue",
+    "src/components/CreateConversationDialog.vue",
     "src/components/QueueDialog.vue",
     "src/components/SourcePluginsDialog.vue",
   ]) {
@@ -553,12 +554,27 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
 
   const mcpConsoleSrc = fs.readFileSync(path.join(ROOT, "src/components/McpConsoleDialog.vue"), "utf8");
   assert.ok(
-    !mcpConsoleSrc.includes("md3e-btn--outlined"),
-    "McpConsoleDialog.vue 不得使用带线框胶囊按钮 md3e-btn--outlined",
+    !mcpConsoleSrc.includes("md3e-btn--outlined") &&
+      !mcpConsoleSrc.includes("md3e-btn--filled") &&
+      !mcpConsoleSrc.includes("md3e-btn--tonal"),
+    "McpConsoleDialog.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器 .reader-text-trigger",
+  );
+  assert.ok(
+    mcpConsoleSrc.includes("'is-danger' : 'is-primary'"),
+    "McpConsoleDialog.vue 客户端连接状态操作须使用主题色「一键连接」与红色「断开连接」文字触发器",
   );
   assert.ok(
     !mcpConsoleSrc.includes("assistant-status-slot"),
     "McpConsoleDialog.vue 不得在操作按钮前叠加冗余状态槽 assistant-status-slot",
+  );
+
+  const pluginCardSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/plugins/PluginPackageCard.vue"),
+    "utf8",
+  );
+  assert.ok(
+    pluginCardSrc.includes("plugin-path-input-wrap") && pluginCardSrc.includes("isDirDirty"),
+    "PluginPackageCard.vue 须内嵌文件夹选择器并仅在路径修改后显示「应用目录」文字动作",
   );
 
   const overviewCardSrc = fs.readFileSync(
@@ -576,16 +592,40 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "SourceOverviewPage.vue 排序须解绑收藏并使用按时间排序",
   );
 
-  for (const relPath of [
-    "src/components/reader/ReaderFloatingDock.vue",
-    "src/components/reader/ReaderHeaderCard.vue",
-  ]) {
-    const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
-    assert.ok(
-      src.includes("继续提问") && !src.includes("<span>追问</span>"),
-      `${relPath} 触发按钮文案须统一为「继续提问」`,
-    );
-  }
+  const readerDock = fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderFloatingDock.vue"), "utf8");
+  assert.ok(
+    readerDock.includes("继续提问") && !readerDock.includes("<span>追问</span>"),
+    "ReaderFloatingDock.vue 触发按钮文案须统一为「继续提问」",
+  );
+
+  const readerHeader = fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"), "utf8");
+  assert.ok(
+    !readerHeader.includes("继续提问") && !readerHeader.includes("reader-composer-trigger"),
+    "ReaderHeaderCard.vue 不得在顶部重复堆叠「继续提问」按钮（底部悬浮按钮已常驻提供该入口）",
+  );
+  assert.ok(
+    readerHeader.includes('class="reader-text-trigger is-primary"') && readerHeader.includes("引用并新建对话"),
+    "ReaderHeaderCard.vue 导出须为无边框主题色文字按钮且提供「引用并新建对话」入口",
+  );
+  const readerPage = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
+  assert.ok(
+    readerPage.includes("reader-float-pill-group") && !readerPage.includes("resume-reading-bar"),
+    "ReaderPage.vue 须使用底部 .reader-float-pill-group 替代顶部 .resume-reading-bar",
+  );
+  const cwdPicker = fs.readFileSync(path.join(ROOT, "src/components/collab/WorkspaceCwdPicker.vue"), "utf8");
+  assert.ok(
+    cwdPicker.includes("folder-plus") && cwdPicker.includes("选择其他目录"),
+    "WorkspaceCwdPicker.vue 须使用无边框「选择其他目录」文字动作",
+  );
+
+  const chatCss = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
+  const fabIdx = chatCss.indexOf(".reader-floating-fab {");
+  const fabActiveIdx = chatCss.indexOf(".reader-floating-fab.is-active {");
+  assert.ok(fabIdx >= 0 && fabActiveIdx >= 0, "chat.css 缺少 .reader-floating-fab 及其展开态");
+  const { body: fabBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", fabIdx));
+  const { body: fabActiveBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", fabActiveIdx));
+  assert.ok(/border-radius\s*:\s*25px\b/i.test(fabBody), ".reader-floating-fab 默认态须为 25px 胶囊圆角");
+  assert.ok(/border-radius\s*:\s*16px\b/i.test(fabActiveBody), ".reader-floating-fab.is-active 须形变为 16px 圆角");
 });
 
 test("前后端核心模块（core / server / src）零硬编码具体数据源或助手 ID，且内置图标全部通过净化", () => {

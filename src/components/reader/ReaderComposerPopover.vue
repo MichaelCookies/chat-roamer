@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ContextMail, MailReference, SendModePreference } from "../../../shared/types";
 import { useSourcesStore } from "../../stores/sources";
 import AppIcon from "../AppIcon.vue";
+import ModelConfigPicker from "../collab/ModelConfigPicker.vue";
 import PendingMailCard from "../PendingMailCard.vue";
 import PluginIcon from "../PluginIcon.vue";
 
@@ -22,17 +23,20 @@ const props = defineProps<{
   isCurrentStandby: boolean;
   clientConnected: boolean;
   canCliRunNow: boolean;
+  canSelectModel: boolean;
+  modelId: string;
+  planner: string;
+  effort: string;
+  serviceTier: string;
   composerInput: string;
   composerRefs: MailReference[];
   composerBusy: boolean;
   composerError: string;
   composerNotice: string;
-  splitMenuOpen: boolean;
   openTailMenuId: string | null;
   tailPendingItems: ContextMail[];
   visibleTailPendingItems: ContextMail[];
   hiddenTailPendingCount: number;
-  sendOptions: SendOptionItem[];
   activeSendOption: SendOptionItem;
   isTailItemRunning: (item: ContextMail) => boolean;
   tailHintFor: (item: ContextMail) => string;
@@ -41,10 +45,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "update:composerInput": [val: string];
-  "update:splitMenuOpen": [val: boolean];
   "update:openTailMenuId": [val: string | null];
-  selectSendMode: [mode: SendModePreference];
-  submit: [mode?: SendModePreference];
+  "update:modelId": [val: string];
+  "update:planner": [val: string];
+  "update:effort": [val: string];
+  "update:serviceTier": [val: string];
+  submit: [launchParams?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string }];
   openAutoCollab: [];
   openRefPicker: [];
   removeRef: [refItem: MailReference];
@@ -60,7 +66,7 @@ const emit = defineEmits<{
 
 const sources = useSourcesStore();
 const composerTextareaRef = ref<HTMLTextAreaElement | null>(null);
-const splitAnchorRef = ref<HTMLElement | null>(null);
+const modelPickerRef = ref<InstanceType<typeof ModelConfigPicker> | null>(null);
 
 function syncComposerTextareaHeight() {
   const el = composerTextareaRef.value;
@@ -73,12 +79,13 @@ function syncComposerTextareaHeight() {
 
 function onPointerDown(event: PointerEvent) {
   const target = event.target as Node | null;
-  if (props.splitMenuOpen && splitAnchorRef.value && target && !splitAnchorRef.value.contains(target)) {
-    emit("update:splitMenuOpen", false);
-  }
   if (props.openTailMenuId && target instanceof Element && !target.closest(".tail-card-menu-wrap")) {
     emit("update:openTailMenuId", null);
   }
+}
+
+function submitCurrent() {
+  emit("submit", props.canSelectModel ? modelPickerRef.value?.getLaunchParams() : undefined);
 }
 
 watch(() => props.composerInput, () => { void nextTick(syncComposerTextareaHeight); });
@@ -151,7 +158,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
         <div
           class="md3e-seg-composer"
           :class="isCurrentStandby || tailPendingItems.length > 0 ? 'md3e-seg-last' : 'md3e-seg-single'"
-          style="padding: 18px 20px; display: grid; gap: 12px"
+          style="padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px"
         >
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
             <div style="display: inline-flex; align-items: center; gap: 8px">
@@ -175,7 +182,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 
           <div v-if="!clientConnected" class="md3e-alert md3e-alert--error">
             <span>当前对话所属助手尚未连接自动接收</span>
-            <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" :disabled="composerBusy" @click="emit('connectClient')">一键连接</button>
+            <button type="button" class="reader-text-trigger is-primary" style="flex-shrink: 0" :disabled="composerBusy" @click="emit('connectClient')">一键连接</button>
           </div>
           <div v-else-if="composerError" class="md3e-alert md3e-alert--error">{{ composerError }}</div>
           <div v-else-if="composerNotice" class="md3e-alert md3e-alert--info">{{ composerNotice }}</div>
@@ -200,52 +207,36 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
             style="min-height: 80px; resize: none; overflow-y: hidden"
             placeholder="输入希望当前助手继续执行的指令，或结合上方参考对话交代下一步任务..."
             @input="emit('update:composerInput', ($event.target as HTMLTextAreaElement).value)"
-            @keydown.ctrl.enter.prevent="emit('submit')"
+            @keydown.ctrl.enter.prevent="submitCurrent"
           />
 
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
-            <div ref="splitAnchorRef" class="md3e-split-wrap">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
               <button
                 type="button"
-                class="md3e-split-leading"
+                class="md3e-btn md3e-btn--filled md3e-btn--sm"
                 :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
-                @click="emit('submit')"
+                @click="submitCurrent"
               >
                 {{ activeSendOption.label }}
               </button>
-              <button
-                type="button"
-                class="md3e-split-trailing"
-                :class="{ 'is-open': splitMenuOpen }"
-                aria-label="切换发送方式"
-                :aria-expanded="splitMenuOpen"
-                aria-haspopup="menu"
-                :disabled="composerBusy"
-                @click.stop="emit('update:splitMenuOpen', !splitMenuOpen)"
-              >
-                <AppIcon name="chevron-down" :size="16" class="md3e-split-chevron" />
-              </button>
-              <Transition name="md3e-menu-up">
-                <div v-if="splitMenuOpen" class="md3e-menu-surface is-up is-vue-transition" style="left: 0; min-width: 256px; transform-origin: bottom left" role="menu">
-                  <button
-                    v-for="opt in sendOptions"
-                    :key="opt.mode"
-                    type="button"
-                    class="md3e-menu-item"
-                    role="menuitemradio"
-                    :aria-checked="activeSendOption.mode === opt.mode"
-                    :disabled="opt.disabled"
-                    style="align-items: flex-start; padding: 10px 12px"
-                    @click="emit('selectSendMode', opt.mode); emit('update:splitMenuOpen', false)"
-                  >
-                    <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
-                      <div style="font-size: 13px; font-weight: 600">{{ opt.label }}</div>
-                      <div style="font-size: 12px; color: var(--m3-on-surface-variant)">{{ opt.note }}</div>
-                    </div>
-                    <AppIcon v-if="activeSendOption.mode === opt.mode" name="check" :size="16" style="color: var(--m3-primary)" />
-                  </button>
-                </div>
-              </Transition>
+
+              <template v-if="canSelectModel">
+                <span class="reader-meta-divider" />
+                <ModelConfigPicker
+                  ref="modelPickerRef"
+                  :source-id="sourceId"
+                  :model-id="modelId"
+                  :planner="planner"
+                  :effort="effort"
+                  :service-tier="serviceTier"
+                  :disabled="composerBusy"
+                  @update:model-id="emit('update:modelId', $event)"
+                  @update:planner="emit('update:planner', $event)"
+                  @update:effort="emit('update:effort', $event)"
+                  @update:service-tier="emit('update:serviceTier', $event)"
+                />
+              </template>
             </div>
 
             <button

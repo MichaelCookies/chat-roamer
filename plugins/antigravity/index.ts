@@ -2,6 +2,7 @@ import { configHooks } from "../lib/config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
 import { AntigravityArchiveInstance } from "./reader";
+import { discoverAntigravityModels, resolveAgyModelArg } from "./models";
 
 let reader: AntigravityArchiveInstance;
 function source(ctx: PluginContext) { return reader ??= new AntigravityArchiveInstance(new ReaderIO(ctx)); }
@@ -17,9 +18,36 @@ export function searchConversations(ctx: PluginContext, query: string, options?:
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks({ flat: true });
 
-export function buildWakePlan(ctx: PluginContext, mail: { targetConversationId: string; text: string }) {
+export function discoverModels(ctx: PluginContext) {
+  return discoverAntigravityModels(ctx);
+}
+
+function buildAgyModelArgs(input: { targetModel?: string; targetEffort?: string }): string[] {
+  const model = resolveAgyModelArg(input.targetModel, input.targetEffort);
+  return model ? ["-m", model] : [];
+}
+
+export function buildWakePlan(
+  ctx: PluginContext,
+  mail: { targetConversationId: string; text: string; targetModel?: string; targetEffort?: string },
+) {
   const { targetConversationId: id, text } = mail;
   if (!id) return null;
-  return { commandKey: ctx.manifest.cli!.commandKey, args: ["--conversation", id, "-p", text],
-    errors: ctx.manifest.cli!.errors ?? [] };
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: ["--conversation", id, ...buildAgyModelArgs(mail), "-p", text],
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
+}
+
+export function buildCreatePlan(
+  ctx: PluginContext,
+  input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string },
+) {
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: [...buildAgyModelArgs(input), "-p", input.text],
+    parseConversationIdMode: "agy_stdout" as const,
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
 }

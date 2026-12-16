@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
 import AutoCollabDialog from "../components/AutoCollabDialog.vue";
 import ConversationMessage from "../components/ConversationMessage.vue";
+import CreateConversationDialog from "../components/CreateConversationDialog.vue";
 import MessagePreviewDialog from "../components/MessagePreviewDialog.vue";
 import ReaderComposerPopover from "../components/reader/ReaderComposerPopover.vue";
 import ReaderFloatingDock, { type TocTurnItem } from "../components/reader/ReaderFloatingDock.vue";
@@ -20,16 +21,19 @@ import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 
 const route = useRoute();
+const router = useRouter();
 const sources = useSourcesStore();
 const theme = useTheme();
 const openGlobalQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
 const detail = ref<ConversationDetail | null>(null);
 const loading = ref(true);
+const creatingWait = ref(false);
 const error = ref("");
 const composerOpen = ref(false);
 const settingsOpen = ref(false);
 const autoCollabOpen = ref(false);
+const quoteCreateOpen = ref(false);
 const refPickerOpen = ref(false);
 const manualRefreshing = ref(false);
 const forceThoughtExpanded = ref<boolean | null>(null);
@@ -57,6 +61,29 @@ const conversationId = computed(() => (typeof route.params.id === "string" ? rou
 const activePlugin = computed(() => sources.getPlugin(sourceId.value));
 const backRoute = computed(() => `/source/${sourceId.value}`);
 const isLocalAssistant = computed(() => Boolean(activePlugin.value?.capabilities.supportsCollaboration));
+const canCreateAny = computed(() =>
+  sources.enabledPlugins.value.some((p) => p.capabilities.supportsCreateConversation),
+);
+const preferredCreateSource = computed(() =>
+  activePlugin.value?.capabilities.supportsCreateConversation
+    ? sourceId.value
+    : (sources.enabledPlugins.value.find((p) => p.capabilities.supportsCreateConversation)?.id ?? ""),
+);
+const initialQuoteRefs = computed<MailReference[]>(() => {
+  if (!detail.value) return [];
+  const turn = Math.max(1, viewport.activeTurn.value || 1);
+  const msg = detail.value.messages.find((m) => m.turnNumber === turn);
+  const summary = msg?.text?.replace(/\s+/g, " ").trim().slice(0, 240);
+  return [
+    {
+      source: detail.value.source,
+      conversationId: detail.value.id,
+      title: detail.value.title,
+      turns: [turn],
+      ...(summary ? { summary } : {}),
+    },
+  ];
+});
 const progressKey = computed(() => resolveProgressKey(sourceId.value, conversationId.value));
 
 const userTurns = computed<TocTurnItem[]>(() => {
@@ -145,6 +172,21 @@ function openReferencePreview(title: string, subtitle: string, instructionText: 
   previewState.value = { open: true, title, subtitle, instructionText, references };
 }
 
+function openQuoteCreateDialog() {
+  if (!detail.value || !canCreateAny.value) return;
+  quoteCreateOpen.value = true;
+}
+
+function onQuoteCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {
+  quoteCreateOpen.value = false;
+  if (payload.openAfter && payload.conversationId) {
+    void router.push({
+      path: `/read/${encodeURIComponent(payload.sourceId)}/${encodeURIComponent(payload.conversationId)}`,
+      query: { creating: "1" },
+    });
+  }
+}
+
 async function loadConversation() {
   const id = conversationId.value;
   if (!id) return;
@@ -160,6 +202,7 @@ async function loadConversation() {
   detailAbortController = controller;
 
   loading.value = true;
+  creatingWait.value = route.query.creating === "1";
   error.value = "";
   viewport.tocOpen.value = false;
   composerOpen.value = false;
@@ -172,18 +215,41 @@ async function loadConversation() {
     await sources.loadStatus();
     if (isLocalAssistant.value) void sources.loadMailbox();
     if (unmounted || reqSeq !== loadSeq) return;
-    const loaded = await sources.loadDetail(sourceId.value, id, false, controller.signal);
-    if (unmounted || reqSeq !== loadSeq) return;
+
+    const isCreating = route.query.creating === "1";
+    const deadline = isCreating ? Date.now() + 25_000 : Date.now();
+    let loaded: ConversationDetail | null = null;
+    while (!unmounted && reqSeq === loadSeq && !controller.signal.aborted) {
+      try {
+        loaded = await sources.loadDetail(sourceId.value, id, isCreating, controller.signal);
+        break;
+      } catch (err) {
+        if (!isCreating || controller.signal.aborted || Date.now() >= deadline) throw err;
+        await new Promise((r) => setTimeout(r, 900));
+      }
+    }
+    if (!loaded || unmounted || reqSeq !== loadSeq) return;
+
+    creatingWait.value = false;
     detail.value = loaded;
     viewport.activeTurn.value = loaded.messages[0]?.turnNumber ?? 1;
     viewport.unlockManualScroll();
     document.title = `${loaded.title} ${activePlugin.value?.title || PRODUCT.productName}`;
     await viewport.applyLoadedPosition(loaded, () => !unmounted && reqSeq === loadSeq);
+    if (route.query.creating === "1") {
+      const nextQuery = { ...route.query };
+      delete nextQuery.creating;
+      void router.replace({ query: nextQuery });
+    }
   } catch (err) {
     if (unmounted || controller.signal.aborted || reqSeq !== loadSeq) return;
+    creatingWait.value = false;
     error.value = err instanceof Error ? err.message : "读取对话详情失败";
   } finally {
-    if (!unmounted && reqSeq === loadSeq) loading.value = false;
+    if (!unmounted && reqSeq === loadSeq) {
+      loading.value = false;
+      creatingWait.value = false;
+    }
   }
 }
 
@@ -212,7 +278,8 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (viewport.tocOpen.value && floatingRef.value && target && !floatingRef.value.contains(target)) {
     viewport.tocOpen.value = false;
   }
-  const hasChildDialog = refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
+  const hasChildDialog =
+    quoteCreateOpen.value || refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
   if (
     composerOpen.value &&
     !hasChildDialog &&
@@ -228,9 +295,9 @@ function onDocumentPointerDown(event: PointerEvent) {
 function onKeyDown(event: KeyboardEvent) {
   if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) viewport.unlockManualScroll();
   if (event.key !== "Escape") return;
-  const hasChildDialog = refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
+  const hasChildDialog =
+    quoteCreateOpen.value || refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
   if (hasChildDialog) return;
-  if (collab.splitMenuOpen.value) { collab.splitMenuOpen.value = false; return; }
   if (viewport.viewMenuOpen.value) { viewport.viewMenuOpen.value = false; return; }
   if (composerOpen.value) { composerOpen.value = false; return; }
   if (viewport.tocOpen.value) viewport.tocOpen.value = false;
@@ -262,7 +329,7 @@ onBeforeUnmount(() => {
     <main class="reader-main">
       <div v-if="loading && !detail" class="loading-state">
         <div class="md3e-spinner" role="status" aria-label="加载对话" />
-        <span>正在加载对话正文与公式排版...</span>
+        <span>{{ creatingWait ? "正在初始化新对话并等待首轮响应…" : "正在加载对话正文与公式排版..." }}</span>
       </div>
 
       <div v-else-if="error && !detail" class="md3e-alert md3e-alert--error">
@@ -282,27 +349,18 @@ onBeforeUnmount(() => {
           :source-id="sourceId"
           :active-plugin="activePlugin"
           :is-local-assistant="isLocalAssistant"
+          :can-create-any="canCreateAny"
           :is-conversation-running="collab.isConversationRunning.value"
           :is-current-standby="collab.isCurrentStandby.value"
           :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
           :status-label="collab.statusLabel.value"
           :composer-busy="collab.composerBusy.value"
-          @open-composer="openFloatingComposer"
+          @open-create-from-ref="openQuoteCreateDialog"
           @open-settings="settingsOpen = true"
           @open-auto-collab="autoCollabOpen = true"
           @stop-standby="collab.stopCurrentStandby"
           @print="printConversation"
         />
-
-        <div v-if="viewport.resumePrompt.value" class="md3e-alert md3e-alert--info resume-reading-bar">
-          <span>上次阅读到第 {{ viewport.resumePrompt.value.turnNumber }} 轮</span>
-          <div style="display: inline-flex; align-items: center; gap: 6px">
-            <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="viewport.scrollToTurn(viewport.resumePrompt.value!.messageId, viewport.resumePrompt.value!.turnNumber)">继续阅读</button>
-            <button type="button" class="md3e-btn md3e-btn--icon md3e-btn--sm" aria-label="忽略提示" @click="viewport.resumePrompt.value = null">
-              <AppIcon name="close" :size="16" />
-            </button>
-          </div>
-        </div>
 
         <div class="reader-stream">
           <div v-if="viewport.hiddenEarlierCount.value > 0" class="window-boundary-bar">
@@ -343,7 +401,38 @@ onBeforeUnmount(() => {
           @focusin="viewport.dockFocused.value = true"
           @focusout="viewport.onDockFocusOut(floatingRef, $event)"
         >
-          <button v-if="viewport.hasUpdates.value" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="viewport.jumpToEnd">有新消息或工具更新，查看末尾</button>
+          <div
+            v-if="!composerOpen && !viewport.tocOpen.value && !viewport.viewMenuOpen.value && (viewport.resumePrompt.value || viewport.hasUpdates.value)"
+            class="reader-float-pill-group"
+            :class="{ 'has-both': Boolean(viewport.resumePrompt.value && viewport.hasUpdates.value) }"
+          >
+            <div v-if="viewport.resumePrompt.value" class="reader-float-pill reader-float-pill--tonal">
+              <button
+                type="button"
+                class="reader-float-pill-action"
+                @click="viewport.scrollToTurn(viewport.resumePrompt.value!.messageId, viewport.resumePrompt.value!.turnNumber)"
+              >
+                <span class="md3e-tabular">回到上次读的第 {{ viewport.resumePrompt.value.turnNumber }} 轮</span>
+              </button>
+              <button
+                type="button"
+                class="reader-float-pill-dismiss"
+                aria-label="忽略续读提示"
+                @click="viewport.dismissResumePrompt()"
+              >
+                <AppIcon name="close" :size="14" />
+              </button>
+            </div>
+
+            <button
+              v-if="viewport.hasUpdates.value"
+              type="button"
+              class="reader-float-pill reader-float-pill--primary"
+              @click="viewport.jumpToEnd"
+            >
+              <span>有新消息，查看末尾</span>
+            </button>
+          </div>
 
           <ReaderComposerPopover
             :open="composerOpen"
@@ -354,25 +443,30 @@ onBeforeUnmount(() => {
             :is-current-standby="collab.isCurrentStandby.value"
             :client-connected="collab.clientConnected.value"
             :can-cli-run-now="collab.canCliRunNow.value"
+            :can-select-model="collab.canSelectModel.value"
+            :model-id="collab.selectedModelId.value"
+            :planner="collab.selectedPlanner.value"
+            :effort="collab.selectedEffort.value"
+            :service-tier="collab.selectedServiceTier.value"
             :composer-input="collab.composerInput.value"
             :composer-refs="collab.composerRefs.value"
             :composer-busy="collab.composerBusy.value"
             :composer-error="collab.composerError.value"
             :composer-notice="collab.composerNotice.value"
-            :split-menu-open="collab.splitMenuOpen.value"
             :open-tail-menu-id="collab.openTailMenuId.value"
             :tail-pending-items="collab.tailPendingItems.value"
             :visible-tail-pending-items="collab.visibleTailPendingItems.value"
             :hidden-tail-pending-count="collab.hiddenTailPendingCount.value"
-            :send-options="collab.sendOptions.value"
             :active-send-option="collab.activeSendOption.value"
             :is-tail-item-running="collab.isTailItemRunning"
             :tail-hint-for="collab.tailHintFor"
             @close="composerOpen = false; collab.userPickedSendMode.value = false"
             @update:composer-input="collab.composerInput.value = $event"
-            @update:split-menu-open="collab.splitMenuOpen.value = $event"
             @update:open-tail-menu-id="collab.openTailMenuId.value = $event"
-            @select-send-mode="collab.selectedSendMode.value = $event; collab.userPickedSendMode.value = true"
+            @update:model-id="collab.updateModelSelection({ modelId: $event })"
+            @update:planner="collab.updateModelSelection({ planner: $event })"
+            @update:effort="collab.updateModelSelection({ effort: $event })"
+            @update:service-tier="collab.updateModelSelection({ serviceTier: $event })"
             @submit="collab.submitComposer"
             @open-auto-collab="autoCollabOpen = true"
             @open-ref-picker="refPickerOpen = true"
@@ -421,6 +515,17 @@ onBeforeUnmount(() => {
         <RestartConfirmDialog :open="collab.restartConfirm.value.open" :action-label="collab.restartConfirm.value.actionLabel" :probe="collab.restartConfirm.value.probe" @cancel="collab.restartConfirm.value.open = false; collab.restartConfirm.value.run = null" @confirm="collab.confirmRestartAction" />
         <RunSettingsDialog :open="settingsOpen" :detail="detail" @close="settingsOpen = false" />
         <AutoCollabDialog v-if="isLocalAssistant" :open="autoCollabOpen" :current-source="(sourceId as Harness)" :current-conversation-id="detail.id" :current-title="detail.title" :current-cwd="detail.cwd" :current-source-uri="detail.sourceUri" :current-client-channel="detail.clientChannel" :current-running="collab.isConversationRunning.value" @close="autoCollabOpen = false" @started="void sources.loadMailbox()" />
+        <CreateConversationDialog
+          :open="quoteCreateOpen"
+          mode="quote"
+          :initial-source-id="preferredCreateSource"
+          :initial-cwd="detail.cwd"
+          :initial-references="initialQuoteRefs"
+          :exclude-source="detail.source"
+          :exclude-id="detail.id"
+          @close="quoteCreateOpen = false"
+          @created="onQuoteCreated"
+        />
       </template>
     </main>
   </div>

@@ -47,8 +47,34 @@ export interface WakeCliPlan {
   errors?: Array<{ contains: string; message: string }>;
 }
 
+export interface CreateCliPlan {
+  commandKey: string;
+  args: string[];
+  stdinText?: string;
+  preallocatedConversationId?: string;
+  parseConversationIdMode?: "codex_jsonl" | "claude_stream_json" | "agy_stdout";
+  errors?: Array<{ contains: string; message: string }>;
+}
+
+export interface CliQueryRequest {
+  commandKey: string;
+  args: string[];
+  stdinMessages?: string[];
+  stopOnJsonId?: number | string;
+  timeoutMs?: number;
+}
+
+export interface CliQueryResult {
+  ok: boolean;
+  exitCode?: number | null;
+  stdout: string;
+  stderr: string;
+  error?: string;
+}
+
 export interface SandboxedCliApi {
   probeAvailable(commandKey: string): Promise<{ available: boolean; hint?: string }>;
+  queryCli?(request: CliQueryRequest): Promise<CliQueryResult>;
 }
 
 export interface ConfigPatchIntent {

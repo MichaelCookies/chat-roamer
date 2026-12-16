@@ -22,7 +22,7 @@ export function afterCursor(messages: ChatMessage[], cursor: string): number {
 }
 
 export function liveUpdate(detail: ConversationDetail, cursor: string): LiveUpdate {
-  const { messages, stats, updatedAt, endedAt, sizeBytes, segmentCount, model, modelLabel, title } = detail;
+  const { messages, stats, updatedAt, endedAt, sizeBytes, segmentCount, model, modelLabel, reasoningEffort, serviceTier, title } = detail;
   const update: LiveUpdate = {
     activityState: detail.activityState ?? "idle", lastActivityAt: detail.lastActivityAt ?? updatedAt,
     cursor: messageCursor(messages.at(-1)),
@@ -30,7 +30,7 @@ export function liveUpdate(detail: ConversationDetail, cursor: string): LiveUpda
   if (cursor !== update.cursor) {
     const replaceFrom = afterCursor(messages, cursor);
     update.replaceFrom = replaceFrom;
-    update.patch = { messages: messages.slice(replaceFrom), stats, updatedAt, endedAt, sizeBytes, segmentCount, model, modelLabel, title };
+    update.patch = { messages: messages.slice(replaceFrom), stats, updatedAt, endedAt, sizeBytes, segmentCount, model, modelLabel, reasoningEffort, serviceTier, title };
   }
   return update;
 }

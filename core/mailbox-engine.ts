@@ -8,7 +8,7 @@ import { DAY, MailboxRuns, isPidAlive, isRunRecordStillActive } from "./mailbox-
 export { ExecutionInterrupted, isPidAlive } from "./mailbox-runs";
 import { builtinHost, type PluginHost } from "./plugin-host";
 
-import { identifier, mailTarget, normalizeCwd, normalizeReferences, shortTextField } from "./mail-address";
+import { identifier, mailTarget, normalizeCwd, normalizeMailLaunchFields, normalizeReferences, shortTextField } from "./mail-address";
 export * from "./mail-address";
 
 const STANDBY_GRACE_MS = 20_000;
@@ -161,10 +161,10 @@ export class MailboxEngine extends MailboxRuns {
     const references = normalizeReferences(input.references);
     const originLabel = shortTextField(input.originLabel, 80);
     const targetTitle = shortTextField(input.targetTitle, 200);
-    const targetClientChannel =
-      input.targetClientChannel === "desktop" || input.targetClientChannel === "cli"
-        ? input.targetClientChannel
-        : undefined;
+    const targetClientChannel = input.targetClientChannel === "desktop" || input.targetClientChannel === "cli"
+      ? input.targetClientChannel : undefined;
+    const launchFields = normalizeMailLaunchFields(input);
+    const isNewConversation = input.isNewConversation === true;
     const limit = input.maxHops ?? 3;
     const hop = origin === "web" ? 0 : input.hopCount ?? 1;
     if (
@@ -254,6 +254,8 @@ export class MailboxEngine extends MailboxRuns {
       ...(targetClientChannel ? { targetClientChannel } : {}),
       ...(collabKind ? { collabKind } : {}),
       ...(references ? { references } : {}),
+      ...launchFields,
+      ...(isNewConversation ? { isNewConversation: true } : {}),
       createdAt: new Date().toISOString(),
       expiresAt: new Date(expires).toISOString(),
       status: "queued",

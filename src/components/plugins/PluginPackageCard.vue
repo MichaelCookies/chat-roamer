@@ -67,12 +67,16 @@ const externalModeBadge = computed(() =>
   props.pkg.origin === "external" ? EXTERNAL_MODE_LABELS[props.pkg.installMode] : undefined,
 );
 
+const isDirDirty = computed(
+  () => props.dirDraft.trim() !== (props.pkg.rootDir ?? "").trim(),
+);
+
 const dirIssue = computed<{ text: string; tone: "error" | "warn" } | null>(() => {
   if (props.pkg.kind !== "source") return null;
   if (props.errorText) return { text: props.errorText, tone: "error" };
   if (!props.pkg.enabled) return null;
   if (!props.pkg.rootDir) {
-    return { text: "尚未指定会话文件夹，请输入或选择本地路径后点击应用目录", tone: "warn" };
+    return { text: "尚未指定会话文件夹，请选择或输入本地路径", tone: "warn" };
   }
   if (props.pkg.dirExists === false) {
     return { text: "当前文件夹路径不存在或无法访问，请核对后重新应用", tone: "error" };
@@ -153,39 +157,52 @@ const readPermDisabled = computed(
 
     <div v-if="pkg.kind === 'source'" style="display: grid; gap: 6px">
       <div class="plugin-dir-row">
-        <input
-          :value="dirDraft"
-          type="text"
-          class="md3e-input"
-          :style="
-            dirIssue
-              ? { borderColor: dirIssue.tone === 'error' ? 'var(--m3-error)' : 'var(--m3-tertiary)' }
-              : undefined
-          "
-          :placeholder="pkg.origin === 'external' ? '输入或选择授权读取的本地会话文件夹路径' : `默认：${pkg.defaultDirHint || ''}`"
-          :disabled="busy"
-          @input="emit('update:dirDraft', ($event.target as HTMLInputElement).value)"
-          @keydown.enter="emit('saveRootDir')"
-        />
-        <button
-          v-if="canPickDirectory"
-          type="button"
-          class="md3e-btn md3e-btn--text md3e-btn--sm"
-          style="color: var(--m3-on-surface)"
-          :disabled="busy"
-          @click="emit('chooseDir')"
+        <div
+          class="plugin-path-input-wrap"
+          :class="{
+            'is-error': dirIssue?.tone === 'error',
+            'is-warn': dirIssue?.tone === 'warn',
+          }"
         >
-          <AppIcon name="folder" :size="15" />
-          选择文件夹
-        </button>
+          <input
+            :value="dirDraft"
+            type="text"
+            class="plugin-path-input-native"
+            :placeholder="pkg.origin === 'external' ? '输入或选择授权读取的本地会话文件夹路径' : `默认：${pkg.defaultDirHint || ''}`"
+            :disabled="busy"
+            @input="emit('update:dirDraft', ($event.target as HTMLInputElement).value)"
+            @keydown.enter="isDirDirty && dirDraft.trim() ? emit('saveRootDir') : undefined"
+            @keydown.esc="isDirDirty ? emit('update:dirDraft', pkg.rootDir ?? '') : undefined"
+          />
+          <span
+            v-if="savedHint && !isDirDirty"
+            style="display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--m3-primary); white-space: nowrap; flex-shrink: 0"
+          >
+            <AppIcon name="check" :size="14" />
+            已保存
+          </span>
+          <button
+            v-if="canPickDirectory"
+            type="button"
+            class="md3e-icon-trigger"
+            style="width: 30px; height: 30px; flex-shrink: 0"
+            title="选择文件夹"
+            aria-label="选择文件夹"
+            :disabled="busy"
+            @click="emit('chooseDir')"
+          >
+            <AppIcon name="folder" :size="15" />
+          </button>
+        </div>
         <button
+          v-if="isDirDirty"
           type="button"
-          class="md3e-btn md3e-btn--text md3e-btn--sm"
+          class="reader-text-trigger is-primary"
+          style="flex-shrink: 0"
           :disabled="busy || !dirDraft.trim()"
           @click="emit('saveRootDir')"
         >
-          <AppIcon v-if="savedHint" name="check" :size="15" />
-          {{ savedHint ? "已保存" : "应用目录" }}
+          应用目录
         </button>
       </div>
       <p

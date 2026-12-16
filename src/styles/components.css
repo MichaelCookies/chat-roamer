@@ -461,6 +461,9 @@
   .md3e-dialog-surface {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     max-height: calc(100dvh - 32px);
   }
   .md3e-dialog-header {
@@ -482,7 +485,9 @@
   }
   .md3e-dialog-body {
     padding: 8px 24px 24px;
+    width: 100%;
     min-width: 0;
+    box-sizing: border-box;
     overflow-y: auto;
     overflow-x: hidden;
   }
@@ -1105,9 +1110,16 @@
     .md3e-overlay-scrollbar-thumb,
     .md3e-connected-item,
     .md3e-switch-input::after,
+    .md3e-switch-input.model-switch-sm::after,
+    .model-group-card--upper,
+    .model-group-card--lower,
+    .model-seam-divider,
+    .model-chevron-rot,
+    .reader-float-pill,
     .md3e-tab-panel-enter-active,
     .md3e-tab-panel-leave-active,
     .reader-floating-dock,
+    .reader-floating-fab,
     .reader-toolbar-icon-btn.is-spinning .reader-refresh-icon {
       animation: none;
       transition-duration: 0.01ms;
@@ -1280,5 +1292,173 @@
   }
   .md3e-tab-panel-leave-to {
     opacity: 0;
+  }
+  @media (min-height: 560px) {
+    .md3e-dialog.is-overflow-visible,
+    .md3e-dialog.is-overflow-visible .md3e-dialog-body {
+      overflow: visible;
+    }
+  }
+
+  /* 分组双卡片模型/参数浮层（关闭态零内阴影一体成型；开启态下卡原地、上卡抬升 6px 且右展） */
+  .md3e-model-grouped-menu {
+    --model-card-base-w: 260px;
+    left: 0;
+    right: auto;
+    top: auto;
+    bottom: calc(100% + 8px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: max-content;
+    min-width: var(--model-card-base-w);
+    max-width: min(520px, calc(100vw - 24px));
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    background: transparent;
+    box-shadow: var(--m3-elevation-3, 0 12px 32px rgb(0 0 0 / 0.18));
+    overflow: visible;
+    gap: 0;
+    transform-origin: bottom left;
+  }
+  [data-theme-variant="dark"] .md3e-model-grouped-menu {
+    background: transparent;
+  }
+  .md3e-model-grouped-menu.is-compact {
+    --model-card-base-w: 216px;
+  }
+  .md3e-model-grouped-menu.is-down {
+    top: calc(100% + 10px);
+    bottom: auto;
+    transform-origin: top left;
+    animation: md3eMenuPop 0.16s cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  .md3e-model-grouped-menu.is-separated {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .model-group-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid var(--m3-outline-variant);
+    background-color: var(--m3-surface-container-low);
+  }
+  [data-theme-variant="dark"] .model-group-card {
+    background-color: var(--m3-surface-container-high);
+  }
+  .model-group-card--upper {
+    width: var(--model-card-base-w);
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding-bottom: 9px;
+    box-shadow: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    transform: translateY(0);
+    transition:
+      transform 0.18s cubic-bezier(0.2, 0, 0, 1),
+      border-radius 0.18s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .model-group-card--upper > button {
+    width: auto;
+    align-self: stretch;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .md3e-model-grouped-menu:not(.is-separated) .model-group-card--upper .model-item-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .model-group-card--lower {
+    position: relative;
+    z-index: 1;
+    width: var(--model-card-base-w);
+    margin-top: 0;
+    padding-top: 7px;
+    border-radius: 0 0 20px 20px;
+    border-top: 0;
+    box-shadow: none;
+    gap: 6px;
+    transition: border-radius 0.18s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .model-seam-divider {
+    height: 1px;
+    margin: 0 8px 2px;
+    background-color: var(--m3-outline-variant);
+    opacity: 1;
+    transition: opacity 0.14s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .md3e-model-grouped-menu.is-separated .model-group-card--upper {
+    width: max-content;
+    min-width: var(--model-card-base-w);
+    max-width: min(520px, calc(100vw - 24px));
+    border-bottom: 1px solid var(--m3-outline-variant);
+    padding-bottom: 8px;
+    border-radius: 20px 20px 12px 12px;
+    box-shadow: 0 10px 22px -4px rgb(0 0 0 / 0.18);
+    transform: translateY(-6px);
+  }
+  .md3e-model-grouped-menu.is-separated .model-group-card--lower {
+    border-top: 1px solid var(--m3-outline-variant);
+    padding-top: 6px;
+    border-radius: 12px 12px 20px 20px;
+    box-shadow: 0 10px 18px -4px rgb(0 0 0 / 0.18);
+  }
+  .md3e-model-grouped-menu.is-separated .model-seam-divider {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .model-raw-id {
+    margin-inline-start: auto;
+    text-align: right;
+    font-family: var(--m3-font-mono);
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--m3-on-surface-variant);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .model-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 10px;
+    cursor: default;
+    user-select: none;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m3-on-surface-variant);
+  }
+  .md3e-switch-input.model-switch-sm {
+    width: 38px;
+    height: 22px;
+  }
+  .md3e-switch-input.model-switch-sm::after {
+    width: 14px;
+    height: 14px;
+    inset-inline-start: 2px;
+  }
+  .md3e-switch-input.model-switch-sm:checked::after {
+    transform: translate(16px, -50%) scale(1);
+  }
+  .model-custom-input-wrap {
+    padding: 0 4px 2px;
+  }
+  .model-custom-input {
+    padding: 6px 10px;
+    font-size: 12.5px;
+    border-radius: 12px;
+  }
+  .model-chevron-rot {
+    transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .is-open .model-chevron-rot {
+    transform: rotate(180deg);
   }
 }

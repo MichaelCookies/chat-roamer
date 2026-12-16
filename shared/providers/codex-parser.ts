@@ -725,6 +725,7 @@ export function parseCodexRolloutEvents(
 
   let currentModel = seed.model || "";
   let currentEffort = seed.reasoningEffort || "";
+  let currentServiceTier = "";
   let latestCwd = seed.cwd || "";
   let gitBranch = seed.gitBranch;
   let threadSourceObj = seed.source;
@@ -944,8 +945,15 @@ export function parseCodexRolloutEvents(
               : typeof settings?.reasoning_effort === "string"
                 ? settings.reasoning_effort
                 : undefined;
+          const tierVal =
+            typeof pl.service_tier === "string"
+              ? pl.service_tier.trim()
+              : typeof settings?.service_tier === "string"
+                ? settings.service_tier.trim()
+                : undefined;
           if (modelVal) currentModel = modelVal;
           if (effortVal) currentEffort = effortVal;
+          if (tierVal) currentServiceTier = tierVal;
           if (pending) {
             if (modelVal) pending.model = modelVal;
             if (effortVal) pending.reasoningEffort = effortVal;
@@ -1414,8 +1422,12 @@ export function parseCodexRolloutEvents(
     source: "codex",
     filename: `${seed.id}.jsonl`,
     title: resolvedTitle,
-    model: currentModel || "gpt-6-sol",
+    model: currentModel || seed.model || "gpt-6-sol",
     modelLabel,
+    ...((currentEffort || seed.reasoningEffort)
+      ? { reasoningEffort: (currentEffort || seed.reasoningEffort)!.trim() }
+      : {}),
+    ...(currentServiceTier ? { serviceTier: currentServiceTier } : {}),
     sizeBytes: totalSizeBytes,
     updatedAt: endedAt || new Date().toISOString(),
     startedAt,

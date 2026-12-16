@@ -63,7 +63,7 @@ function relative(value: unknown, key: string) {
 function validateCapabilities(value: unknown) {
   const booleans = ["supportsCollaboration", "supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
     "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd",
-    "supportsToolCalls", "supportsGrounding"];
+    "supportsToolCalls", "supportsGrounding", "supportsCreateConversation", "supportsModelSelection"];
   const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint", "hookSetupHint", "clipboardPrefix"];
   const lists = ["deepLinkPrefixes", "wakeableChannels", "siblingDirs", "attachmentDirs"];
   const caps = record(value, [...booleans, ...labels, ...lists, "promptTrimMode", "hookProtocol", "mcpSnippets"], "sourceCapabilities");

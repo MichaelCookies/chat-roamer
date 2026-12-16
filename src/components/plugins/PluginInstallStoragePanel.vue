@@ -126,34 +126,37 @@ function handleSubmit() {
 
       <div style="display: grid; gap: 6px">
         <div class="plugin-dir-row">
-          <input
-            :value="activeInput"
-            type="text"
-            class="md3e-input"
-            :style="installError ? { borderColor: 'var(--m3-error)' } : undefined"
-            :placeholder="
-              installMode === 'github'
-                ? '例如 owner/repo、owner/repo@v1.0.0 或 GitHub 仓库链接'
-                : '输入或选择本地插件文件夹路径'
-            "
-            :disabled="installBusy"
-            @input="handleInput(($event.target as HTMLInputElement).value)"
-            @keydown.enter="handleSubmit"
-          />
+          <div class="plugin-path-input-wrap" :class="{ 'is-error': Boolean(installError) }">
+            <input
+              :value="activeInput"
+              type="text"
+              class="plugin-path-input-native"
+              :placeholder="
+                installMode === 'github'
+                  ? '例如 owner/repo、owner/repo@v1.0.0 或 GitHub 仓库链接'
+                  : '输入或选择本地插件文件夹路径'
+              "
+              :disabled="installBusy"
+              @input="handleInput(($event.target as HTMLInputElement).value)"
+              @keydown.enter="handleSubmit"
+            />
+            <button
+              v-if="installMode !== 'github' && canPickDirectory"
+              type="button"
+              class="md3e-icon-trigger"
+              style="width: 30px; height: 30px; flex-shrink: 0"
+              title="选择本地插件文件夹"
+              aria-label="选择本地插件文件夹"
+              :disabled="installBusy"
+              @click="emit('chooseLocalDir')"
+            >
+              <AppIcon name="folder" :size="15" />
+            </button>
+          </div>
           <button
-            v-if="installMode !== 'github' && canPickDirectory"
             type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            style="color: var(--m3-on-surface)"
-            :disabled="installBusy"
-            @click="emit('chooseLocalDir')"
-          >
-            <AppIcon name="folder" :size="15" />
-            选择文件夹
-          </button>
-          <button
-            type="button"
-            class="md3e-btn md3e-btn--filled md3e-btn--sm"
+            class="reader-text-trigger is-primary"
+            style="flex-shrink: 0"
             :disabled="installBusy || !activeInput.trim()"
             @click="handleSubmit"
           >
@@ -208,7 +211,8 @@ function handleSubmit() {
           <button
             v-if="!storageInfo.isPortable && storageInfo.isCustom"
             type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
+            class="reader-text-trigger"
+            style="flex-shrink: 0"
             :disabled="storageBusy"
             @click="emit('resetCustomDataDir')"
           >
@@ -217,7 +221,8 @@ function handleSubmit() {
           <button
             v-if="!storageInfo.isPortable"
             type="button"
-            class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+            class="reader-text-trigger is-primary"
+            style="flex-shrink: 0"
             :disabled="storageBusy"
             @click="emit('pickCustomDataDir')"
           >

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type http from "node:http";
 import { isPendingMail } from "../../shared/mail-status";
 import type { ActiveTaskProbe, ContextMail, Harness } from "../../shared/types";
@@ -10,7 +12,7 @@ import {
 } from "../hook-config";
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
-import { harness, mailTarget, mailText, type ContextMailbox } from "../mailbox";
+import { harness, mailTarget, mailText, normalizeCwd, type ContextMailbox } from "../mailbox";
 import type { McpGateway } from "../mcp-gateway";
 import { summaryActivity } from "../providers/activity";
 import type { SourcePluginRegistry } from "../providers/registry";
@@ -32,6 +34,8 @@ export interface CollabRouteContext {
   mailbox: ContextMailbox;
   launch: BridgeLaunch;
   executeCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
+  executeCreateCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
+  hasCustomCreateRunner?: boolean;
 }
 
 async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
@@ -226,6 +230,43 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         ...stopResult,
         standbySessions: mailbox.listStandbySessions(),
       });
+    } else if (pathname === "/api/mailbox/create-conversation") {
+      const targetSource = harness(body.targetSource, registry.pluginHost);
+      const caps = registry.capabilities(targetSource);
+      if (!caps.supportsCreateConversation) {
+        throw new Error("当前选择的助手暂不支持直接新建对话");
+      }
+      if (!ctx.hasCustomCreateRunner && !availableCli(registry.pluginHost)[targetSource]) {
+        throw new Error("本地未检测到可用的命令行助手，请先确认已安装对应客户端");
+      }
+      const rawCwd = typeof body.targetCwd === "string" ? body.targetCwd.trim() : "";
+      if (!rawCwd) throw new Error("请先选择工作目录");
+      normalizeCwd(rawCwd);
+      const resolvedCwd = path.resolve(rawCwd);
+      try {
+        if (!fs.statSync(resolvedCwd).isDirectory()) {
+          throw new Error("所选路径不是有效文件夹");
+        }
+      } catch {
+        throw new Error("目标工作目录不存在，请重新选择");
+      }
+      const result = await mailbox.enqueueAndStartCreate(
+        {
+          ...body,
+          targetSource,
+          targetCwd: resolvedCwd,
+          targetClientChannel: "cli",
+        },
+        "web",
+        async (mail, onConversationId) => {
+          await ctx.executeCreateCli(mail, {
+            cwd: resolvedCwd,
+            host: registry.pluginHost,
+            onConversationId,
+          });
+        },
+      );
+      sendJson(res, 201, result);
     } else if (pathname === "/api/mailbox/enqueue-and-run") {
       if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
       const parsedTarget = mailTarget(body, false, registry.pluginHost);

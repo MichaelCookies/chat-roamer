@@ -7,6 +7,7 @@ const props = defineProps<{
   open: boolean;
   title: string;
   lockBodyScroll?: boolean;
+  overflowVisible?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,21 +46,27 @@ function onBackdropClick(event: MouseEvent) {
   <dialog
     ref="dialogRef"
     class="md3e-dialog"
+    :class="{ 'is-overflow-visible': overflowVisible }"
     :aria-label="title"
     @cancel="onCancel"
     @click="onBackdropClick"
   >
     <div class="md3e-dialog-surface">
       <header class="md3e-dialog-header">
-        <h2 class="md3e-dialog-title">{{ title }}</h2>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--icon md3e-btn--sm md3e-dialog-close"
-          aria-label="关闭弹窗"
-          @click="emit('close')"
-        >
-          <AppIcon name="close" :size="20" />
-        </button>
+        <slot name="title">
+          <h2 class="md3e-dialog-title">{{ title }}</h2>
+        </slot>
+        <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0">
+          <slot name="headerActions" />
+          <button
+            type="button"
+            class="md3e-btn md3e-btn--icon md3e-btn--sm md3e-dialog-close"
+            aria-label="关闭弹窗"
+            @click="emit('close')"
+          >
+            <AppIcon name="close" :size="20" />
+          </button>
+        </div>
       </header>
       <div class="md3e-dialog-body" :class="{ 'is-scroll-locked': lockBodyScroll }">
         <slot />

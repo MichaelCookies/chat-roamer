@@ -414,8 +414,7 @@ function formatShortTime(iso: string): string {
           <code class="mcp-endpoint-url">{{ endpointUrl }}</code>
           <button
             type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
-            style="min-height: 30px; padding: 0 10px"
+            class="reader-text-trigger"
             @click="copyValue('endpoint', endpointUrl, 'MCP 服务地址')"
           >
             {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
@@ -424,8 +423,7 @@ function formatShortTime(iso: string): string {
           <div class="mcp-copy-menu-wrap" style="position: relative">
             <button
               type="button"
-              class="md3e-btn md3e-btn--tonal md3e-btn--sm"
-              style="min-height: 30px; padding: 0 12px"
+              class="reader-text-trigger is-primary"
               :aria-expanded="copyMenuOpen"
               aria-haspopup="menu"
               @click.stop="copyMenuOpen = !copyMenuOpen"
@@ -565,8 +563,8 @@ function formatShortTime(iso: string): string {
             <div class="assistant-connect-actions">
               <button
                 type="button"
-                class="md3e-btn md3e-btn--sm assistant-btn-slot"
-                :class="clients?.[item.id]?.connected ? 'md3e-btn--text md3e-btn--tone-neutral' : 'md3e-btn--filled'"
+                class="reader-text-trigger"
+                :class="clients?.[item.id]?.connected ? 'is-danger' : 'is-primary'"
                 :disabled="saving"
                 @click="handleClientToggle(item.id, item.name)"
               >
@@ -725,7 +723,7 @@ function formatShortTime(iso: string): string {
               <strong style="font-size: 13px">Stdio 转发桥（兼容仅支持 stdio 的客户端）</strong>
               <button
                 type="button"
-                class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+                class="reader-text-trigger is-primary"
                 @click="copyValue('stdio-json', stdioConfigJson, 'Stdio 配置')"
               >
                 {{ copiedKey === "stdio-json" ? "已复制" : "复制 JSON" }}

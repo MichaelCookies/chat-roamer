@@ -7,7 +7,7 @@
   "defaultEnabled": true,
   "defaultDirHint": "~/.codex",
   "schemaVersion": 1,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "source",
   "main": "main.js",
   "permissions": [
@@ -29,6 +29,8 @@
     "supportsInternalScope": true,
     "supportsWorkspaceCwd": true,
     "supportsToolCalls": true,
+    "supportsCreateConversation": true,
+    "supportsModelSelection": true,
     "supportsCollaboration": true,
     "hookProtocol": "claude_hooks",
     "hookSetupHint": "写入后请在 Codex 设置中审核命令，仅受信任的项目目录会加载局部配置。",

@@ -279,6 +279,98 @@ export abstract class MailboxRuns extends MailboxStorage {
     return mail;
   }
 
+  private bindCreatedConversationId(id: string, attemptId: string, conversationId: string) {
+    return this.transaction(({ items }) => {
+      const idx = items.findIndex((m) => m.id === id && m.attemptId === attemptId);
+      if (idx < 0) return null;
+      items[idx] = {
+        ...items[idx],
+        targetConversationId: conversationId,
+      };
+      return items[idx];
+    });
+  }
+
+  /**
+   * 原子入队新建会话任务并立即建立运行租约；等待首个会话 ID 写入后（或达到窗口期）返回给前端跳转。
+   */
+  async enqueueAndStartCreate(
+    input: Record<string, unknown>,
+    origin: ContextMail["origin"],
+    execute: (item: ContextMail, onConversationId: (id: string) => void) => Promise<void>,
+    waitForIdMs = 2200,
+  ): Promise<{ item: ContextMail; conversationId?: string }> {
+    const mail = await this.transaction((state) => {
+      const created = this.buildMailItem(
+        state,
+        {
+          ...input,
+          targetConversationId: undefined,
+          deliveryMode: "wake_on_stop",
+          isNewConversation: true,
+        },
+        origin,
+      );
+      if (!created.targetCwd) {
+        throw new Error("新建对话需要指定目标工作区目录");
+      }
+      const idx = state.items.findIndex((m) => m.id === created.id);
+      const now = Date.now();
+      const attemptId = randomUUID();
+      const running: ContextMail = {
+        ...created,
+        status: "running",
+        ownerId: this.ownerId,
+        ownerPid: process.pid,
+        attemptId,
+        leaseExpiresAt: new Date(now + LEASE_MS).toISOString(),
+      };
+      state.items[idx] = running;
+      return running;
+    });
+
+    let detectedId: string | undefined;
+    let resolveDetected!: (id?: string) => void;
+    let rejectEarly!: (err: unknown) => void;
+    const idPromise = new Promise<string | undefined>((resolve, reject) => {
+      resolveDetected = resolve;
+      rejectEarly = reject;
+    });
+
+    const onId = (conversationId: string) => {
+      if (!conversationId || detectedId) return;
+      detectedId = conversationId;
+      void this.bindCreatedConversationId(mail.id, mail.attemptId!, conversationId)
+        .then(() => {
+          this.notifyChanged();
+          resolveDetected(conversationId);
+        })
+        .catch(() => resolveDetected(conversationId));
+    };
+
+    const task = this.executeAndSettle(mail, (item) => execute(item, onId));
+    this.executions.add(task);
+    void task
+      .then(() => {
+        if (!detectedId) resolveDetected(undefined);
+      })
+      .catch((err) => {
+        if (!detectedId) rejectEarly(err);
+      })
+      .finally(() => {
+        this.executions.delete(task);
+      });
+
+    const conversationId = await Promise.race([
+      idPromise,
+      wait(Math.max(100, waitForIdMs)).then(() => detectedId),
+    ]);
+    return {
+      item: conversationId ? { ...mail, targetConversationId: conversationId } : mail,
+      ...(conversationId ? { conversationId } : {}),
+    };
+  }
+
   /**
    * 进程重启或更新后将已确认退出或租约严重超期的遗留 running 任务转入 needs_review（待核对），并兼容迁移旧版带 interruptedAt 的 queued 条目。
    */

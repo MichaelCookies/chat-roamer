@@ -7,7 +7,7 @@
   "defaultEnabled": true,
   "defaultDirHint": "~/.gemini/antigravity",
   "schemaVersion": 1,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "source",
   "main": "main.js",
   "permissions": [
@@ -30,6 +30,8 @@
     "cliScopeLabel": "包含 CLI 会话",
     "supportsWorkspaceCwd": true,
     "supportsToolCalls": true,
+    "supportsCreateConversation": true,
+    "supportsModelSelection": true,
     "supportsCollaboration": true,
     "hookProtocol": "antigravity_hooks",
     "mcpSnippets": [

@@ -69,6 +69,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   let lastDockScrollTop = 0;
   let dockScrollDelta = 0;
   let isWindowUpdating = false;
+  let progressSaveFrozen = false;
+  let landingScrollAnchor = 0;
   let unmounted = false;
   const pendingRafIds = new Set<number>();
 
@@ -179,6 +181,13 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     if (scrollRafId !== null) return;
     scrollRafId = requestAnimationFrame(() => {
       scrollRafId = null;
+      if (
+        progressSaveFrozen &&
+        !isProgrammaticScroll &&
+        Math.abs(getAppScrollTop() - landingScrollAnchor) >= Math.max(240, getAppViewportHeight() * 1.1)
+      ) {
+        progressSaveFrozen = false;
+      }
       syncScrollEdgeState();
       syncDockVisibility();
       syncActiveTurnFromViewport();
@@ -290,10 +299,20 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     highlightTimer = setTimeout(() => { highlightedMessageId.value = ""; }, 2600);
   }
 
+  function dismissResumePrompt() {
+    resumePrompt.value = null;
+    progressSaveFrozen = false;
+    if (detail.value && activeTurn.value > 2) {
+      const targetMsg = detail.value.messages.find((m) => m.role === "user" && m.turnNumber === activeTurn.value);
+      if (targetMsg) saveReadingProgress(progressKey.value, activeTurn.value, targetMsg.id);
+    }
+  }
+
   async function scrollToTurn(id: string, turnNumber: number) {
     if (!detail.value) return;
     tocOpen.value = false;
     resumePrompt.value = null;
+    progressSaveFrozen = false;
     const idx = detail.value.messages.findIndex((m) => m.id === id);
     const crossedWindow = idx >= 0 && (idx < windowStart.value || idx >= windowEnd.value);
     if (crossedWindow) {
@@ -395,28 +414,47 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
       total > 0 &&
       (entryPosition.value === "bottom" || (entryPosition.value === "smart" && isLocalAssistant.value));
 
+    let landingTurn = 1;
     if (found) {
       windowStart.value = Math.max(0, found.idx - JUMP_BEFORE);
       windowEnd.value = Math.min(total, found.idx + JUMP_AFTER);
+      landingTurn = loaded.messages[found.idx]?.turnNumber ?? 1;
     } else if (openAtBottom) {
       windowStart.value = Math.max(0, total - INITIAL_WINDOW);
       windowEnd.value = total;
       const lastTurn = loaded.messages[total - 1]?.turnNumber ?? loaded.stats.turnCount ?? 1;
-      activeTurn.value = Math.max(1, lastTurn);
+      landingTurn = Math.max(1, lastTurn);
+      activeTurn.value = landingTurn;
     } else {
       windowStart.value = 0;
       windowEnd.value = Math.min(total, INITIAL_WINDOW);
+      landingTurn = Math.max(1, loaded.messages[0]?.turnNumber ?? 1);
       scrollAppTo({ top: 0, behavior: "auto" });
-      const saved = getReadingProgressForSource(sourceId.value, id);
-      if (saved && saved.turnNumber > 2 && saved.turnNumber <= loaded.stats.turnCount) {
-        resumePrompt.value = saved;
+    }
+
+    const saved = !found ? getReadingProgressForSource(sourceId.value, id) : null;
+    if (
+      saved &&
+      saved.turnNumber > 2 &&
+      saved.turnNumber <= loaded.stats.turnCount &&
+      Math.abs(saved.turnNumber - landingTurn) >= 2
+    ) {
+      resumePrompt.value = saved;
+      progressSaveFrozen = true;
+      if (progressTimer) {
+        clearTimeout(progressTimer);
+        progressTimer = null;
       }
+    } else {
+      resumePrompt.value = null;
+      progressSaveFrozen = false;
     }
 
     await refreshObservers();
     if (!isStillCurrent()) return;
     if (found) {
       await scrollToQueryTarget();
+      landingScrollAnchor = getAppScrollTop();
     } else if (openAtBottom) {
       const lastTurn = loaded.messages[total - 1]?.turnNumber ?? loaded.stats.turnCount ?? 1;
       lockProgrammaticTurn(Math.max(1, lastTurn), 220);
@@ -425,10 +463,13 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
         if (!isStillCurrent()) return;
         scrollAppTo({ top: getAppScrollHeight(), behavior: "auto" });
         pinnedScrollY = getAppScrollTop();
+        landingScrollAnchor = pinnedScrollY;
         lastDockScrollTop = pinnedScrollY;
         dockScrollDelta = 0;
         dockHidden.value = false;
       });
+    } else {
+      landingScrollAnchor = getAppScrollTop();
     }
   }
 
@@ -480,7 +521,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   });
 
   watch(activeTurn, (turn) => {
-    if (!detail.value || turn <= 2) return;
+    if (!detail.value || turn <= 2 || progressSaveFrozen) return;
     if (progressTimer) clearTimeout(progressTimer);
     const currentKey = progressKey.value;
     const targetMsg = detail.value.messages.find((m) => m.role === "user" && m.turnNumber === turn);
@@ -516,7 +557,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     windowStart, windowEnd, bottomSentinelRef, totalMessages, visibleMessages,
     hiddenEarlierCount, hiddenLaterCount, onDockFocusOut, unlockManualScroll,
     resetDockVisibility, loadEarlier, loadLater, jumpToStart, jumpToEnd,
-    scrollToTurn, scrollToQueryTarget, handleEdgeJump, applyLoadedPosition,
+    scrollToTurn, dismissResumePrompt, scrollToQueryTarget, handleEdgeJump, applyLoadedPosition,
     expandAllForPrint, isScrolledNearTail, syncWindowAfterReload, handleLivePatch,
   };
 }

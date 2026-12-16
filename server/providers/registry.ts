@@ -1,5 +1,7 @@
 import { packageSource } from "./package-source";
 import { PluginHost, type PluginEvent } from "../../core/plugin-host";
+import type { CliQueryRequest, CliQueryResult, SandboxedCliApi } from "../../core/plugin-toolbox";
+import { executeCliQuery, resolveCliCommand } from "../../core/cli-supervisor";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -37,10 +39,33 @@ export class SourcePluginRegistry {
       configStore?: SourceConfigStore;
       metaStore?: LocalMetaStore;
       env?: NodeJS.ProcessEnv;
+      cliQueryRunner?: (req: CliQueryRequest) => Promise<CliQueryResult>;
     } = {},
   ) {
     this.configStore = options.configStore ?? new SourceConfigStore(options.dataDir ?? options.pluginHost?.dataDir);
-    this.pluginHost = options.pluginHost ?? new PluginHost({ dataDir: this.configStore.dataDir });
+    let createdHost!: PluginHost;
+    const defaultCli: SandboxedCliApi = {
+      probeAvailable: async (commandKey) => {
+        const hostRef = createdHost ?? this.pluginHost;
+        if (options.cliQueryRunner) return { available: true };
+        const plugin = hostRef.collaborators().find(
+          (entry) => entry.cli?.commandKey === commandKey && hostRef.hasPermission(entry.id, "spawn_cli"),
+        );
+        if (!plugin) return { available: false, hint: `未检测到 ${commandKey} 命令` };
+        const available = Boolean(resolveCliCommand(plugin.id, undefined, hostRef));
+        return {
+          available,
+          ...(available ? {} : { hint: `未检测到 ${commandKey} CLI，当前使用预设列表` }),
+        };
+      },
+      queryCli: async (req) => {
+        const hostRef = createdHost ?? this.pluginHost;
+        if (options.cliQueryRunner) return options.cliQueryRunner(req);
+        return executeCliQuery(req, hostRef);
+      },
+    };
+    createdHost = options.pluginHost ?? new PluginHost({ dataDir: this.configStore.dataDir, cli: defaultCli });
+    this.pluginHost = createdHost;
     this.metaStore = options.metaStore ?? new LocalMetaStore(this.configStore.dataDir);
     this.env = options.env ?? process.env;
     for (const plugin of initialPlugins) this.registerPlugin(plugin);

@@ -10,9 +10,11 @@ import type {
   HookPreview,
   LiveUpdate,
   MailboxView,
+  MailReference,
   McpCapabilitiesResponse,
   McpConfigPatch,
   McpStatusResponse,
+  PluginModelCatalogResponse,
   PluginPatch,
   PluginRemoveResponse,
   PluginsListResponse,
@@ -289,6 +291,42 @@ export function runExporterPlugin(
 ): Promise<{ content: string; suggestedFilename: string; mimeType: string }> {
   return post<{ content: string; suggestedFilename: string; mimeType: string }>(
     `/api/exporters/${encodeURIComponent(exporterId)}/run`,
+    body,
+  );
+}
+
+export function fetchSourceModels(
+  sourceId: SourceId,
+  options?: { refresh?: boolean; signal?: AbortSignal },
+): Promise<PluginModelCatalogResponse> {
+  const qs = options?.refresh ? "?refresh=1" : "";
+  return requestJson<PluginModelCatalogResponse>(
+    `/api/sources/${encodeURIComponent(sourceId)}/models${qs}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function addCustomSourceModel(
+  sourceId: SourceId,
+  modelId: string,
+): Promise<PluginModelCatalogResponse> {
+  return post<PluginModelCatalogResponse>(
+    `/api/sources/${encodeURIComponent(sourceId)}/models/custom`,
+    { modelId },
+  );
+}
+
+export function createConversationViaMailbox(body: {
+  targetSource: Harness;
+  targetCwd: string;
+  content: string;
+  targetModel?: string;
+  targetEffort?: string;
+  targetServiceTier?: string;
+  references?: MailReference[];
+}): Promise<{ item: ContextMail; conversationId?: string }> {
+  return post<{ item: ContextMail; conversationId?: string }>(
+    "/api/mailbox/create-conversation",
     body,
   );
 }

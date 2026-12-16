@@ -104,3 +104,31 @@ export function mailText(item: ContextMail): string {
   }
   return lines.join("\n");
 }
+
+const CLI_TOKEN_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/;
+
+export function safeCliToken(raw: unknown, fieldName = "参数"): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw new Error(`${fieldName}格式无效`);
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (!CLI_TOKEN_RE.test(trimmed)) {
+    throw new Error(`${fieldName}包含非法字符或超长`);
+  }
+  return trimmed;
+}
+
+export function normalizeMailLaunchFields(input: Record<string, unknown>): {
+  targetModel?: string;
+  targetEffort?: string;
+  targetServiceTier?: string;
+} {
+  const targetModel = safeCliToken(input.targetModel, "模型 ID");
+  const targetEffort = safeCliToken(input.targetEffort, "推理强度");
+  const targetServiceTier = safeCliToken(input.targetServiceTier, "服务速度挡位");
+  return {
+    ...(targetModel ? { targetModel } : {}),
+    ...(targetEffort ? { targetEffort } : {}),
+    ...(targetServiceTier ? { targetServiceTier } : {}),
+  };
+}

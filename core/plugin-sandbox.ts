@@ -120,6 +120,7 @@ export async function loadSandbox(code: string, options: ToolboxOptions, timeout
     "searchIndex.removeMissingIds": searchIndex?.removeMissingIds.bind(searchIndex),
     "searchIndex.search": searchIndex?.search.bind(searchIndex),
     "cli.probeAvailable": cli?.probeAvailable.bind(cli),
+    "cli.queryCli": cli?.queryCli?.bind(cli),
     "config.inspectUserHomeFile": config?.inspectUserHomeFile.bind(config),
   };
   const routes = new Map<string, Function>();

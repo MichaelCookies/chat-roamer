@@ -34,6 +34,8 @@ export interface SourceCapabilities {
   supportsWorkspaceCwd?: boolean;
   supportsToolCalls?: boolean;
   supportsGrounding?: boolean;
+  supportsCreateConversation?: boolean;
+  supportsModelSelection?: boolean;
 }
 
 export interface SourcePluginSummary {
@@ -375,6 +377,8 @@ export interface ConversationSummary {
   title: string;
   model: string;
   modelLabel: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
   sizeBytes: number;
   updatedAt: string;
   startedAt?: string;
@@ -529,6 +533,10 @@ export interface ContextMail extends MailTarget {
   deliveredAt?: string;
   deliveredBy?: HookEvent | "mcp" | "cli";
   recipientId?: string;
+  targetModel?: string;
+  targetEffort?: string;
+  targetServiceTier?: string;
+  isNewConversation?: boolean;
 }
 
 export interface StandbySessionInfo {
@@ -558,5 +566,56 @@ export interface LiveUpdate {
   cursor: string;
   standbyWaiting?: boolean;
   replaceFrom?: number;
-  patch?: Pick<ConversationDetail, "messages" | "stats" | "updatedAt" | "endedAt" | "sizeBytes" | "segmentCount" | "model" | "modelLabel" | "title">;
+  patch?: Pick<ConversationDetail, "messages" | "stats" | "updatedAt" | "endedAt" | "sizeBytes" | "segmentCount" | "model" | "modelLabel" | "reasoningEffort" | "serviceTier" | "title">;
+}
+
+export interface PluginModelEffortOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface PluginModelPlannerOption {
+  value: string;
+  label: string;
+  model: string;
+  description?: string;
+}
+
+export interface PluginModelOption {
+  id: string;
+  name: string;
+  shortName?: string;
+  description?: string;
+  isDefault?: boolean;
+  isCustom?: boolean;
+  defaultEffort?: string;
+  supportedEfforts?: PluginModelEffortOption[];
+  plannerLabel?: string;
+  plannerOptions?: PluginModelPlannerOption[];
+}
+
+export interface PluginServiceTierOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface PluginModelCatalog {
+  source: SourceId;
+  models: PluginModelOption[];
+  modelAliases?: Record<string, { name: string; shortName?: string }>;
+  defaultModel?: string;
+  defaultEffort?: string;
+  effortOptions?: PluginModelEffortOption[];
+  serviceTiers?: PluginServiceTierOption[];
+  sourceMethod: "cli_live" | "cache" | "builtin" | "scanned";
+  updatedAt: string;
+  cliAvailable?: boolean;
+  lastError?: string;
+}
+
+export interface PluginModelCatalogResponse {
+  catalog: PluginModelCatalog;
+  refreshing?: boolean;
 }

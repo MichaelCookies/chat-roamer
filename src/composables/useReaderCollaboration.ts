@@ -1,6 +1,13 @@
 import { computed, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from "vue";
 import type { ActiveTaskProbe, ContextMail, ConversationDetail, Harness, MailReference, SendModePreference } from "../../shared/types";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
+import {
+  ensureSourceCatalog,
+  getConversationModelPref,
+  inferSelectionFromConversation,
+  saveConversationModelPref,
+  useModelCatalog,
+} from "./useModelCatalog";
 import { enqueueAndRunMailbox, fetchActiveTasks, fetchLiveUpdate, resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
@@ -24,6 +31,7 @@ export interface ReaderCollabOptions {
 export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch } = opts;
   const sources = useSourcesStore();
+  const { entryFor } = useModelCatalog();
 
   const liveStandbyWaiting = ref(false);
   const splitMenuOpen = ref(false);
@@ -35,7 +43,12 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const composerNotice = ref("");
   const selectedSendMode = ref<SendModePreference>("now");
   const userPickedSendMode = ref(false);
+  const selectedModelId = ref("");
+  const selectedPlanner = ref("");
+  const selectedEffort = ref("");
+  const selectedServiceTier = ref("");
   const runningTailIds = ref<Set<string>>(new Set());
+  let userTouchedConvModel = false;
 
   const restartConfirm = ref<{
     open: boolean;
@@ -95,22 +108,27 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     return sources.canPluginWakeChannel(h, detail.value?.clientChannel) && Boolean(sources.state.mailboxView?.cli?.[h]);
   });
 
+  const canSelectModel = computed(
+    () => canCliRunNow.value && Boolean(activePlugin.value?.capabilities.supportsModelSelection),
+  );
+
   const sendOptions = computed(() => [
     {
       mode: "now" as const,
-      label: "立即发送并运行",
+      label: "发送",
       note: canCliRunNow.value
         ? "直接唤醒本地助手继续运行"
         : sources.getCannotWakeHint(sourceId.value, detail.value?.clientChannel) || "未检测到本地运行入口，请安装或重启客户端后重试",
       disabled: !canCliRunNow.value,
     },
-    { mode: "auto" as const, label: "本轮结束后自动发送", note: "等待当前回复完成后注入", disabled: false },
+    { mode: "auto" as const, label: "本轮后自动发送", note: "等待当前回复完成后注入", disabled: false },
     { mode: "next" as const, label: "下次提问时附上", note: "预存并在下次发话时带上", disabled: false },
   ]);
 
   const activeSendOption = computed(() => {
-    const all = sendOptions.value;
-    return all.find((o) => o.mode === selectedSendMode.value && !o.disabled) ?? all.find((o) => !o.disabled) ?? all[0];
+    if (!canCliRunNow.value) return sendOptions.value[2];
+    if (isConversationRunning.value || isCurrentStandby.value) return sendOptions.value[1];
+    return sendOptions.value[0];
   });
 
   function clearComposerFeedback() {
@@ -200,11 +218,15 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     if (fn) await fn();
   }
 
-  async function submitComposer(mode = activeSendOption.value.mode) {
+  async function submitComposer(
+    launchParams?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+  ) {
     if (!detail.value || !isLocalAssistant.value || composerBusy.value) return;
     const rawText = composerInput.value.trim();
     if (!rawText && composerRefs.value.length === 0) return;
     const content = rawText || "请结合附带的参考对话完成后续任务。";
+    const mode = activeSendOption.value.mode;
+    const modelPayload = canSelectModel.value && launchParams ? launchParams : {};
 
     composerBusy.value = true;
     composerError.value = "";
@@ -218,6 +240,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
         const res = await enqueueAndRunMailbox({
           targetSource: h, targetConversationId: detail.value.id, targetTitle: detail.value.title,
           originLabel: "手动追加", content, references, maxHops, confirmed: true,
+          ...modelPayload,
         });
         composerNotice.value = res.handedToStandby
           ? "当前会话正处于自动待命，已直接转交原会话接收处理。"
@@ -227,11 +250,20 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
           targetSource: h, targetConversationId: detail.value.id, targetTitle: detail.value.title,
           originLabel: "手动追加", deliveryMode: mode === "auto" ? "wake_on_stop" : "next_prompt",
           content, references, maxHops,
+          ...modelPayload,
         });
-        composerNotice.value = mode === "auto" ? "已加入末尾队列，将在本轮结束后自动发送。" : "已预存，将在下次提问时自动附上。";
+        composerNotice.value = mode === "auto" ? "已加入队列，将在本轮结束后自动发送。" : "已预存，将在下次提问时自动附上。";
       }
       composerInput.value = "";
       composerRefs.value = [];
+      if (canSelectModel.value) {
+        saveConversationModelPref(h, detail.value.id, {
+          modelId: selectedModelId.value || modelPayload.targetModel || "",
+          planner: selectedPlanner.value,
+          effort: selectedEffort.value || modelPayload.targetEffort || "",
+          serviceTier: selectedServiceTier.value || modelPayload.targetServiceTier || "",
+        });
+      }
     } catch (err) {
       composerError.value = err instanceof Error ? err.message : String(err);
     } finally {
@@ -356,6 +388,81 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
 
   watch([isConversationRunning, isCurrentStandby, canCliRunNow], () => { syncDefaultSendMode(); }, { immediate: true });
 
+  function updateModelSelection(
+    patch: Partial<{ modelId: string; planner: string; effort: string; serviceTier: string }>,
+  ) {
+    userTouchedConvModel = true;
+    if (patch.modelId !== undefined) selectedModelId.value = patch.modelId;
+    if (patch.planner !== undefined) selectedPlanner.value = patch.planner;
+    if (patch.effort !== undefined) selectedEffort.value = patch.effort;
+    if (patch.serviceTier !== undefined) selectedServiceTier.value = patch.serviceTier;
+    if (sourceId.value && conversationId.value) {
+      saveConversationModelPref(sourceId.value, conversationId.value, {
+        modelId: selectedModelId.value,
+        planner: selectedPlanner.value,
+        effort: selectedEffort.value,
+        serviceTier: selectedServiceTier.value,
+      });
+    }
+  }
+
+  function syncConversationModelState(forceResetTouched = false) {
+    if (forceResetTouched) userTouchedConvModel = false;
+    const source = sourceId.value;
+    const convId = conversationId.value;
+    if (!isLocalAssistant.value || !source || !convId) {
+      selectedModelId.value = "";
+      selectedPlanner.value = "";
+      selectedEffort.value = "";
+      selectedServiceTier.value = "";
+      return;
+    }
+    void ensureSourceCatalog(source);
+    const saved = getConversationModelPref(source, convId);
+    if (saved) {
+      selectedModelId.value = saved.modelId;
+      selectedPlanner.value = saved.planner;
+      selectedEffort.value = saved.effort;
+      selectedServiceTier.value = saved.serviceTier;
+      return;
+    }
+    if (userTouchedConvModel) return;
+    const catalog = entryFor(source).catalog;
+    const convEndedAt = detail.value?.endedAt || detail.value?.updatedAt || "";
+    const recentMail = (sources.state.mailboxView?.items ?? [])
+      .filter(
+        (item) =>
+          item.targetSource === source &&
+          item.targetConversationId?.toLowerCase() === convId.toLowerCase() &&
+          Boolean(item.targetModel || item.targetEffort || item.targetServiceTier) &&
+          (isPendingMail(item) ||
+            Boolean(item.deliveredAt && (!convEndedAt || item.deliveredAt > convEndedAt))),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const inferred = inferSelectionFromConversation(detail.value, catalog, recentMail);
+    selectedModelId.value = inferred.modelId;
+    selectedPlanner.value = inferred.planner;
+    selectedEffort.value = inferred.effort;
+    selectedServiceTier.value = inferred.serviceTier;
+  }
+
+  watch([sourceId, conversationId], () => {
+    syncConversationModelState(true);
+  }, { immediate: true });
+
+  watch(
+    [
+      () => detail.value?.id,
+      () => detail.value?.model,
+      () => detail.value?.reasoningEffort,
+      () => detail.value?.serviceTier,
+      () => (sourceId.value ? entryFor(sourceId.value).catalog : null),
+    ],
+    () => {
+      syncConversationModelState(false);
+    },
+  );
+
   watch([isLocalAssistant, sourceId, conversationId], ([enabled, source, id], _, cleanup) => {
     if (!enabled || !source || !id) return;
     const controller = new AbortController();
@@ -394,6 +501,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   return {
     composerOpen, liveStandbyWaiting, splitMenuOpen, openTailMenuId, composerInput, composerRefs,
     composerBusy, composerError, composerNotice, selectedSendMode, userPickedSendMode, restartConfirm,
+    selectedModelId, selectedPlanner, selectedEffort, selectedServiceTier, canSelectModel, updateModelSelection,
     isConversationRunning, queuedStandbyItem, isCurrentStandby, statusLabel, clientConnected, canCliRunNow,
     tailPendingItems, visibleTailPendingItems, hiddenTailPendingCount, sendOptions, activeSendOption,
     stopCurrentStandby, removeComposerRef, connectCurrentClient, confirmRestartAction, submitComposer,

@@ -13,6 +13,7 @@ const props = defineProps<{
   sourceId: string;
   activePlugin?: SourcePluginSummary;
   isLocalAssistant: boolean;
+  canCreateAny?: boolean;
   isConversationRunning: boolean;
   isCurrentStandby: boolean;
   hasQueuedStandby: boolean;
@@ -21,7 +22,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  openComposer: [];
+  openCreateFromRef: [];
   openSettings: [];
   openAutoCollab: [];
   stopStandby: [];
@@ -211,15 +212,15 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="reader-header-actions">
-        <button v-if="isLocalAssistant" type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm reader-composer-trigger" @click="emit('openComposer')">
-          <AppIcon name="send" :size="15" />
-          <span>继续提问</span>
+        <button v-if="canCreateAny" type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="emit('openCreateFromRef')">
+          <AppIcon name="plus" :size="15" />
+          <span>引用并新建对话</span>
         </button>
 
         <div ref="exportAnchorRef" class="md3e-menu-anchor">
           <button
             type="button"
-            class="md3e-btn md3e-btn--filled md3e-btn--sm"
+            class="reader-text-trigger is-primary"
             :disabled="exportBusy"
             :aria-expanded="exportMenuOpen"
             aria-haspopup="menu"

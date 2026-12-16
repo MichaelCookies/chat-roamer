@@ -6,7 +6,7 @@ import type { ContextMail, Harness } from "../shared/types";
 import { ExecutionInterrupted, mailText } from "./mailbox-engine";
 import { builtinHost, type PluginHost } from "./plugin-host";
 import type { CliSpec } from "./plugin-manifest";
-import type { WakeCliPlan } from "./plugin-toolbox";
+import type { CliQueryRequest, CliQueryResult, CreateCliPlan, WakeCliPlan } from "./plugin-toolbox";
 
 export interface ResolvedCli {
   command: string;
@@ -227,14 +227,239 @@ export function availableCli(host = builtinHost): Record<string, boolean> {
   return Object.fromEntries(host.collaborators().map(({id}) => [id, Boolean(resolveCliCommand(id, undefined, host))]));
 }
 
-export async function buildCliLaunchArgs(source: Harness, conversationId: string, text: string, host = builtinHost) {
-  const plan = await host.invoke<WakeCliPlan>(source, "buildWakePlan", { targetConversationId: conversationId, text });
+export async function buildCliLaunchArgs(
+  source: Harness,
+  conversationId: string,
+  text: string,
+  host = builtinHost,
+  modelConfig?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+) {
+  const plan = await host.invoke<WakeCliPlan>(source, "buildWakePlan", {
+    targetConversationId: conversationId,
+    text,
+    ...(modelConfig?.targetModel ? { targetModel: modelConfig.targetModel } : {}),
+    ...(modelConfig?.targetEffort ? { targetEffort: modelConfig.targetEffort } : {}),
+    ...(modelConfig?.targetServiceTier ? { targetServiceTier: modelConfig.targetServiceTier } : {}),
+  });
   if (!plan || plan.commandKey !== host.manifest(source)?.cli?.commandKey || !host.hasPermission(source, "spawn_cli") ||
       !Array.isArray(plan.args) || plan.args.some(v => typeof v !== "string" || v.includes("\0")) ||
       (plan.errors !== undefined && (!Array.isArray(plan.errors) || plan.errors.some(rule =>
         typeof rule?.contains !== "string" || typeof rule.message !== "string"))) ||
       (plan.stdinText !== undefined && typeof plan.stdinText !== "string")) throw new Error("无效的唤醒计划");
   return plan;
+}
+
+export async function buildCliCreatePlan(
+  source: Harness,
+  input: {
+    text: string;
+    cwd?: string;
+    targetModel?: string;
+    targetEffort?: string;
+    targetServiceTier?: string;
+  },
+  host = builtinHost,
+): Promise<CreateCliPlan> {
+  const plan = await host.invoke<CreateCliPlan>(source, "buildCreatePlan", input);
+  if (!plan || plan.commandKey !== host.manifest(source)?.cli?.commandKey || !host.hasPermission(source, "spawn_cli") ||
+      !Array.isArray(plan.args) || plan.args.some(v => typeof v !== "string" || v.includes("\0")) ||
+      (plan.preallocatedConversationId !== undefined &&
+        !/^[a-z0-9][a-z0-9_.-]{0,199}$/i.test(plan.preallocatedConversationId)) ||
+      (plan.errors !== undefined && (!Array.isArray(plan.errors) || plan.errors.some(rule =>
+        typeof rule?.contains !== "string" || typeof rule.message !== "string"))) ||
+      (plan.stdinText !== undefined && typeof plan.stdinText !== "string")) {
+    throw new Error("无效的新建会话计划");
+  }
+  return plan;
+}
+
+function killChildProcessTree(child: ReturnType<typeof spawn>) {
+  const pid = child.pid;
+  if (!pid || child.exitCode !== null || child.signalCode !== null) return;
+  const killChild = () => {
+    try { child.kill("SIGKILL"); } catch { /* 可能已退出 */ }
+  };
+  if (process.platform === "win32") {
+    const taskkill = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+    execFile(taskkill, ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 750 },
+      (error) => { if (error) killChild(); });
+  } else {
+    try { process.kill(-pid, "SIGKILL"); } catch { killChild(); }
+  }
+}
+
+const VALID_EXTRACTED_ID_RE = /^[a-z0-9][a-z0-9_.-]{4,199}$/i;
+
+export function extractConversationIdFromLine(
+  mode: CreateCliPlan["parseConversationIdMode"],
+  rawLine: string,
+): string | undefined {
+  const line = rawLine.trim();
+  if (!line || !mode) return undefined;
+  if (mode === "agy_stdout") {
+    const match = line.match(/(?:conversation|session|trajectory)[_-]?id[\s:="']+([a-z0-9][a-z0-9_.-]{4,199})/i);
+    if (match && VALID_EXTRACTED_ID_RE.test(match[1])) return match[1].toLowerCase();
+  }
+  if (!line.startsWith("{")) return undefined;
+  try {
+    const obj = JSON.parse(line) as Record<string, unknown>;
+    if (mode === "codex_jsonl") {
+      if (obj.type === "thread.started" && typeof obj.thread_id === "string" && VALID_EXTRACTED_ID_RE.test(obj.thread_id)) {
+        return obj.thread_id.toLowerCase();
+      }
+      if (typeof obj.thread_id === "string" && VALID_EXTRACTED_ID_RE.test(obj.thread_id)) {
+        return obj.thread_id.toLowerCase();
+      }
+    }
+    if (mode === "claude_stream_json" || mode === "agy_stdout") {
+      const candidate = typeof obj.session_id === "string" ? obj.session_id
+        : typeof obj.conversation_id === "string" ? obj.conversation_id : undefined;
+      if (candidate && VALID_EXTRACTED_ID_RE.test(candidate)) return candidate.toLowerCase();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export async function executeCliQuery(
+  req: CliQueryRequest,
+  host = builtinHost,
+): Promise<CliQueryResult> {
+  const plugin = host.collaborators().find(
+    (entry) => entry.cli?.commandKey === req.commandKey && host.hasPermission(entry.id, "spawn_cli"),
+  );
+  if (!plugin) return { ok: false, stdout: "", stderr: "", error: "未授权或未知命令" };
+  const resolved = resolveCliCommand(plugin.id, undefined, host);
+  if (!resolved) return { ok: false, stdout: "", stderr: "", error: `未检测到 ${plugin.cli?.commandKey} CLI` };
+  const args = Array.isArray(req.args) ? req.args : [];
+  if (args.some((v) => typeof v !== "string" || v.includes("\0"))) {
+    return { ok: false, stdout: "", stderr: "", error: "命令参数无效" };
+  }
+  const messages = Array.isArray(req.stdinMessages)
+    ? req.stdinMessages.filter((v): v is string => typeof v === "string")
+    : [];
+  const timeoutMs = Math.max(500, Math.min(Number(req.timeoutMs) || 8000, 15_000));
+  const maxStdout = 512 * 1024;
+  const maxStderr = 16 * 1024;
+
+  return await new Promise<CliQueryResult>((resolve) => {
+    const child = spawn(resolved.command, [...resolved.prefixArgs, ...args], {
+      shell: false,
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      stdio: [messages.length > 0 ? "pipe" : "ignore", "pipe", "pipe"],
+      ...(resolved.env ? { env: resolved.env } : {}),
+    });
+
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let lineBuffer = "";
+    let stepIndex = 0;
+    let settled = false;
+    let firstMsgId: number | string | undefined;
+
+    if (messages.length > 0) {
+      try {
+        const parsedFirst = JSON.parse(messages[0]) as { id?: number | string };
+        firstMsgId = parsedFirst?.id;
+      } catch {
+        // non-JSON stdin line
+      }
+    }
+
+    const done = (result: CliQueryResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.stdin?.end(); } catch { /* ignore */ }
+      killChildProcessTree(child);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      done({
+        ok: false,
+        exitCode: child.exitCode,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+        error: "CLI 查询超时",
+      });
+    }, timeoutMs);
+    timer.unref();
+
+    const maybeAdvanceHandshake = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("{")) return;
+      try {
+        const obj = JSON.parse(trimmed) as { id?: number | string };
+        if (messages.length > 1 && stepIndex === 0) {
+          if (firstMsgId === undefined || obj.id === firstMsgId) {
+            stepIndex = 1;
+            for (const msg of messages.slice(1)) {
+              child.stdin?.write(`${msg}\n`, "utf8");
+            }
+            if (req.stopOnJsonId === undefined) child.stdin?.end();
+          }
+        }
+        if (req.stopOnJsonId !== undefined && obj.id === req.stopOnJsonId) {
+          done({
+            ok: true,
+            exitCode: 0,
+            stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+            stderr: Buffer.concat(stderrChunks).toString("utf8"),
+          });
+        }
+      } catch {
+        // ignore partial or non-json line
+      }
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdoutBytes < maxStdout) {
+        const slice = chunk.subarray(0, maxStdout - stdoutBytes);
+        stdoutBytes += slice.length;
+        stdoutChunks.push(slice);
+      }
+      if (messages.length > 0 || req.stopOnJsonId !== undefined) {
+        lineBuffer += chunk.toString("utf8");
+        const parts = lineBuffer.split(/\r?\n/);
+        lineBuffer = parts.pop() ?? "";
+        for (const line of parts) maybeAdvanceHandshake(line);
+      }
+    });
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderrBytes >= maxStderr) return;
+      const slice = chunk.subarray(0, maxStderr - stderrBytes);
+      stderrBytes += slice.length;
+      stderrChunks.push(slice);
+    });
+
+    if (messages.length > 0 && child.stdin) {
+      child.stdin.on("error", () => undefined);
+      child.stdin.write(`${messages[0]}\n`, "utf8");
+      if (messages.length === 1 && req.stopOnJsonId === undefined) child.stdin.end();
+    }
+
+    child.once("error", (err) => {
+      done({ ok: false, stdout: Buffer.concat(stdoutChunks).toString("utf8"), stderr: Buffer.concat(stderrChunks).toString("utf8"), error: err.message });
+    });
+    child.once("close", (code) => {
+      if (lineBuffer && (messages.length > 0 || req.stopOnJsonId !== undefined)) {
+        maybeAdvanceHandshake(lineBuffer);
+      }
+      if (settled) return;
+      done({
+        ok: code === 0,
+        exitCode: code,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+      });
+    });
+  });
 }
 
 export function formatCliExitError(code: number | null, rawStderr: string,
@@ -257,6 +482,7 @@ export interface CliRunOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   host?: PluginHost;
+  onConversationId?: (id: string) => void;
 }
 
 /** 每个网关独立管理本服务启动的 CLI，避免停止一个服务时影响另一个实例。 */
@@ -288,7 +514,11 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
   const resolved = resolveCliCommand(item.targetSource, undefined, host);
   if (!resolved) throw new Error(`未检测到 ${item.targetSource} CLI`);
   const text = mailText(item);
-  const { args, stdinText, errors } = await buildCliLaunchArgs(item.targetSource, id, text, host);
+  const { args, stdinText, errors } = await buildCliLaunchArgs(item.targetSource, id, text, host, {
+    targetModel: item.targetModel,
+    targetEffort: item.targetEffort,
+    targetServiceTier: item.targetServiceTier,
+  });
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
   let cwd: string | undefined;
   const candidateCwd = options?.cwd || item.targetCwd;
@@ -299,17 +529,103 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
       // 目录不存在时保持默认工作目录
     }
   }
+  await executeCliProcess({
+    command: resolved.command,
+    args: [...resolved.prefixArgs, ...args],
+    env: resolved.env,
+    cwd,
+    stdinText,
+    errors,
+    options,
+  });
+}
+
+export async function runCliCreate(item: ContextMail, options: CliRunOptions = {}) {
+  if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
+  const host = options.host ?? builtinHost;
+  const resolved = resolveCliCommand(item.targetSource, undefined, host);
+  if (!resolved) throw new Error(`未检测到 ${item.targetSource} CLI`);
+  const candidateCwd = options?.cwd || item.targetCwd;
+  let cwd: string | undefined;
+  if (candidateCwd) {
+    try {
+      if (fs.statSync(candidateCwd).isDirectory()) cwd = candidateCwd;
+    } catch {
+      throw new Error("目标工作区目录不存在");
+    }
+    if (!cwd) throw new Error("目标工作区路径不是目录");
+  }
+  const text = mailText(item);
+  const plan = await buildCliCreatePlan(item.targetSource, {
+    text,
+    cwd,
+    targetModel: item.targetModel,
+    targetEffort: item.targetEffort,
+    targetServiceTier: item.targetServiceTier,
+  }, host);
+  if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
+  if (plan.preallocatedConversationId) {
+    options.onConversationId?.(plan.preallocatedConversationId);
+  }
+  await executeCliProcess({
+    command: resolved.command,
+    args: [...resolved.prefixArgs, ...plan.args],
+    env: resolved.env,
+    cwd,
+    stdinText: plan.stdinText,
+    errors: plan.errors,
+    parseConversationIdMode: plan.preallocatedConversationId ? undefined : plan.parseConversationIdMode,
+    options,
+  });
+}
+
+async function executeCliProcess(params: {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  stdinText?: string;
+  errors?: Array<{ contains: string; message: string }>;
+  parseConversationIdMode?: CreateCliPlan["parseConversationIdMode"];
+  options: CliRunOptions;
+}) {
+  const { command, args, env, cwd, stdinText, errors, parseConversationIdMode, options } = params;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(resolved.command, [...resolved.prefixArgs, ...args], {
+    const child = spawn(command, args, {
       shell: false,
       detached: process.platform !== "win32",
       windowsHide: true,
-      stdio: [stdinText !== undefined ? "pipe" : "ignore", "ignore", "pipe"],
+      stdio: [
+        stdinText !== undefined ? "pipe" : "ignore",
+        parseConversationIdMode ? "pipe" : "ignore",
+        "pipe",
+      ],
       ...(cwd ? { cwd } : {}),
-      ...(resolved.env ? { env: resolved.env } : {}),
+      ...(env ? { env } : {}),
     });
     let stderrBytes = 0;
     const stderrChunks: Buffer[] = [];
+    let emittedId = false;
+    let stdoutLineBuffer = "";
+    let stdoutBytes = 0;
+    const maxStdoutBytes = 1024 * 1024;
+    if (parseConversationIdMode) {
+      child.stdout?.on("data", (chunk: Buffer) => {
+        if (emittedId || stdoutBytes >= maxStdoutBytes) return;
+        stdoutBytes += chunk.length;
+        stdoutLineBuffer += chunk.toString("utf8");
+        const lines = stdoutLineBuffer.split(/\r?\n/);
+        stdoutLineBuffer = (lines.pop() ?? "").slice(0, 16_384);
+        for (const line of lines) {
+          const found = extractConversationIdFromLine(parseConversationIdMode, line);
+          if (found) {
+            emittedId = true;
+            options.onConversationId?.(found);
+            break;
+          }
+        }
+      });
+    }
     child.stderr?.on("data", (chunk: Buffer) => {
       if (stderrBytes >= 4096) return;
       const slice = chunk.subarray(0, 4096 - stderrBytes);
@@ -335,8 +651,7 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
     const interrupt = (reason: string) => {
       if (finished || interrupted) return;
       interrupted = new ExecutionInterrupted(`${reason}，请核对原会话后再决定是否重试`);
-      const pid = child.pid;
-      if (!pid || child.exitCode !== null || child.signalCode !== null) return finish();
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return finish();
       const killChild = () => {
         if (finished) return;
         try { child.kill("SIGKILL"); } catch { /* 可能已退出 */ }
@@ -346,16 +661,11 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
         killChild();
         child.stdin?.destroy();
         child.stderr?.destroy();
+        child.stdout?.destroy();
         child.unref();
         finish();
       }, 1000);
-      if (process.platform === "win32") {
-        const taskkill = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
-        execFile(taskkill, ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 750 },
-          (error) => { if (error) killChild(); });
-      } else {
-        try { process.kill(-pid, "SIGKILL"); } catch { killChild(); }
-      }
+      killChildProcessTree(child);
     };
     const onAbort = () => interrupt("服务关闭，后台运行中断");
     const timer = setTimeout(() => interrupt("后台运行超时"), options.timeoutMs ?? 30 * 60_000);
@@ -363,6 +673,13 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.once("error", () => finish(new Error("无法启动 CLI，请检查安装与权限")));
     child.once("close", (code, signal) => {
+      if (parseConversationIdMode && !emittedId && stdoutLineBuffer) {
+        const found = extractConversationIdFromLine(parseConversationIdMode, stdoutLineBuffer);
+        if (found) {
+          emittedId = true;
+          options.onConversationId?.(found);
+        }
+      }
       if (signal) return finish(new ExecutionInterrupted("后台进程意外退出，请核对原会话"));
       finish(code === 0 ? undefined : new Error(formatCliExitError(code, Buffer.concat(stderrChunks).toString("utf8"), errors)));
     });

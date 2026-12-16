@@ -2,6 +2,7 @@ import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { PluginInstaller } from "../../core/plugin-installer";
+import type { ModelCatalogStore } from "../../core/model-catalog";
 import { scopedFiles } from "../../core/plugin-toolbox";
 import type { ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
 import { syncConnectedMcpEndpoint } from "../hook-config";
@@ -24,7 +25,10 @@ export interface PluginsSourcesRouteContext {
   registry: SourcePluginRegistry;
   installer: PluginInstaller;
   mcpGateway: McpGateway;
+  modelCatalog: ModelCatalogStore;
 }
+
+const recentModelsBySource = new Map<string, string[]>();
 
 async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
   const { req, res, method, pathname, bindAddress, baseUrl, userHome, guard, registry, mcpGateway } = ctx;
@@ -302,7 +306,39 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 
   if (method === "GET" && subPath === "conversations") {
     const refresh = url.searchParams.get("refresh") === "1";
-    sendJson(res, 200, await instance.listConversations({ refresh }));
+    const list = await instance.listConversations({ refresh });
+    const models = Array.from(
+      new Set(
+        list.items
+          .map((item) => item.model?.trim())
+          .filter((m): m is string => Boolean(m)),
+      ),
+    ).slice(0, 24);
+    if (models.length > 0) recentModelsBySource.set(sourceId, models);
+    sendJson(res, 200, list);
+    return true;
+  }
+  if (method === "GET" && subPath === "models") {
+    const refresh = url.searchParams.get("refresh") === "1";
+    try {
+      const result = await ctx.modelCatalog.getCatalog(sourceId, {
+        refresh,
+        scannedModels: recentModelsBySource.get(sourceId),
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
+    return true;
+  }
+  if (method === "POST" && subPath === "models/custom") {
+    const body = await readJsonBody(req);
+    try {
+      const result = await ctx.modelCatalog.addCustomModel(sourceId, body.modelId);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
     return true;
   }
   if (method === "GET" && subPath === "search") {

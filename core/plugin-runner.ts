@@ -6,7 +6,8 @@ import type { ToolboxOptions } from "./plugin-toolbox";
 const hooks = new Map<string, PluginPermission | undefined>([
   ["resolveAttachment", "read_sessions"], ["listConversations", "read_sessions"], ["scanSummaries", "read_sessions"], ["readDetail", "read_sessions"], ["searchConversations", "read_sessions"],
   ["resolveDeepLink", "read_sessions"], ["resolveDefaultDir", undefined],
-  ["probeActivity", "live_status"], ["diffLiveMessages", "live_status"], ["buildWakePlan", "spawn_cli"],
+  ["probeActivity", "live_status"], ["diffLiveMessages", "live_status"],
+  ["buildWakePlan", "spawn_cli"], ["buildCreatePlan", "spawn_cli"], ["discoverModels", "spawn_cli"],
   ["inspectClient", "edit_client_config"], ["planClientConnect", "edit_client_config"], ["planHooks", "edit_client_config"], ["exportConversation", undefined],
 ]);
 
@@ -65,6 +66,13 @@ export class PluginRunner {
       if (typeof arg !== "string") throw new Error("无效的参数");
       if (method === "probeAvailable" && this.allowed.has("spawn_cli") && this.options.cli) {
         result = await this.options.cli.probeAvailable(arg);
+      } else if (method === "queryCli" && this.allowed.has("spawn_cli") && this.options.cli?.queryCli) {
+        const req = JSON.parse(arg);
+        if (!req || typeof req !== "object" || req.commandKey !== this.options.manifest.cli?.commandKey ||
+            !Array.isArray(req.args) || req.args.some((v: unknown) => typeof v !== "string" || v.includes("\0"))) {
+          throw new Error("CLI 查询请求无效");
+        }
+        result = await this.options.cli.queryCli(req);
       } else if (method === "inspectUserHomeFile" && this.allowed.has("edit_client_config") && this.options.config) {
         result = await this.options.config.inspectUserHomeFile(arg);
       } else throw new Error("能力未授权");

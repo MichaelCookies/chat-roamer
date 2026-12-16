@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PluginInstaller, type GithubOptions } from "../core/plugin-installer";
+import { ModelCatalogStore } from "../core/model-catalog";
+import type { CliQueryRequest, CliQueryResult } from "../core/plugin-toolbox";
 import type { ContextMail } from "../shared/types";
-import { CliSupervisor, type CliRunOptions } from "./context-cli";
+import { CliSupervisor, runCliCreate, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
 import { writeWindowsHookWrapper } from "./hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
@@ -36,6 +38,9 @@ export interface ArchiveHttpServerOptions {
   dataDir?: string;
   userHome?: string;
   cliRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
+  cliCreateRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
+  cliQueryRunner?: (req: CliQueryRequest) => Promise<CliQueryResult>;
+  modelCatalog?: ModelCatalogStore;
 }
 
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
@@ -75,8 +80,18 @@ export function createArchiveHttpServerWithContext(
   const clientDistDir = options.clientDistDir ?? resolveClientDistDir();
   const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
+    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+      dataDir: options.dataDir,
+      cliQueryRunner: options.cliQueryRunner,
+    });
   const cliRunner = options.cliRunner;
+  const createSupervisor = new CliSupervisor((mail, opts) => (options.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
+  const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
+  const modelCatalog = options.modelCatalog ?? new ModelCatalogStore({
+    dataDir,
+    host: registry.pluginHost,
+    allowLiveProbe: !options.cliRunner || Boolean(options.cliQueryRunner),
+  });
   const mcpGateway =
     options.mcpGateway ??
     new McpGateway({
@@ -94,6 +109,8 @@ export function createArchiveHttpServerWithContext(
   const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
   const mailbox = mcpGateway.mailbox;
   const executeCli = mcpGateway.cli.run.bind(mcpGateway.cli);
+  const executeCreateCli = createSupervisor.run.bind(createSupervisor);
+  const hasCustomCreateRunner = Boolean(options.cliCreateRunner || options.cliRunner);
   const launch = resolveBridgeLaunch(options);
 
   const server = http.createServer(async (req, res) => {
@@ -121,7 +138,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handleCollabRoutes({
           req, res, server, method, pathname, url, port, baseUrl, userHome,
-          guard, registry, mcpGateway, mailbox, launch, executeCli,
+          guard, registry, mcpGateway, mailbox, launch, executeCli, executeCreateCli, hasCustomCreateRunner,
         })
       ) {
         return;
@@ -142,7 +159,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handlePluginsAndSourcesRoutes({
           req, res, method, pathname, url, bindAddress, baseUrl, userHome,
-          guard, registry, installer, mcpGateway,
+          guard, registry, installer, mcpGateway, modelCatalog,
         })
       ) {
         return;
@@ -181,7 +198,7 @@ export function createArchiveHttpServerWithContext(
       unsubscribe();
       if (ownsRegistry) registry.pluginHost.dispose();
       mcpGateway.closeAllStreams();
-      void mcpGateway.cli.shutdown();
+      void Promise.all([mcpGateway.cli.shutdown(), createSupervisor.shutdown()]);
     });
   });
 
@@ -217,11 +234,25 @@ export async function startArchiveServerAsync(
     );
   const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
+    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+      dataDir: options.dataDir,
+      cliQueryRunner: options.cliQueryRunner,
+    });
+  const sharedModelCatalog = options.modelCatalog ?? new ModelCatalogStore({
+    dataDir: options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir(),
+    host: registry.pluginHost,
+    allowLiveProbe: !options.cliRunner || Boolean(options.cliQueryRunner),
+  });
 
   const tryListen = (port: number) =>
     new Promise<{ server: http.Server; mcpGateway: McpGateway; port: number }>((resolve, reject) => {
-      const { server, mcpGateway } = createArchiveHttpServerWithContext({ ...options, registry, bindAddress, port });
+      const { server, mcpGateway } = createArchiveHttpServerWithContext({
+        ...options,
+        registry,
+        modelCatalog: sharedModelCatalog,
+        bindAddress,
+        port,
+      });
       const onError = (err: NodeJS.ErrnoException) => {
         server.removeListener("listening", onListening);
         reject(err);

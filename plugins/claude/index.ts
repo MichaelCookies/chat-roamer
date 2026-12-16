@@ -2,6 +2,7 @@ import { configHooks } from "../lib/config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
 import { ClaudeArchiveInstance } from "./reader";
+import { discoverClaudeModels } from "./models";
 
 let reader: ClaudeArchiveInstance;
 function source(ctx: PluginContext) { return reader ??= new ClaudeArchiveInstance(new ReaderIO(ctx)); }
@@ -17,9 +18,39 @@ export function searchConversations(ctx: PluginContext, query: string, options?:
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks({ typed: true });
 
-export function buildWakePlan(ctx: PluginContext, mail: { targetConversationId: string; text: string }) {
+export function discoverModels(ctx: PluginContext) {
+  return discoverClaudeModels(ctx);
+}
+
+function buildClaudeModelArgs(input: { targetModel?: string; targetEffort?: string }): string[] {
+  const args: string[] = [];
+  if (input.targetModel) args.push("--model", input.targetModel);
+  if (input.targetEffort) args.push("--effort", input.targetEffort);
+  return args;
+}
+
+export function buildWakePlan(
+  ctx: PluginContext,
+  mail: { targetConversationId: string; text: string; targetModel?: string; targetEffort?: string },
+) {
   const { targetConversationId: id, text } = mail;
   if (!id) return null;
-  return { commandKey: ctx.manifest.cli!.commandKey, args: ["--resume", id, "-p", text],
-    errors: ctx.manifest.cli!.errors ?? [] };
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: ["--resume", id, ...buildClaudeModelArgs(mail), "-p", text],
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
+}
+
+export function buildCreatePlan(
+  ctx: PluginContext,
+  input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string },
+) {
+  const sessionId = crypto.randomUUID();
+  return {
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: ["-p", input.text, "--session-id", sessionId, ...buildClaudeModelArgs(input)],
+    preallocatedConversationId: sessionId,
+    errors: ctx.manifest.cli!.errors ?? [],
+  };
 }
