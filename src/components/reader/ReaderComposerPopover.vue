@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ContextMail, MailReference, SendModePreference } from "../../../shared/types";
 import { useSourcesStore } from "../../stores/sources";
 import AppIcon from "../AppIcon.vue";
@@ -19,6 +19,7 @@ const props = defineProps<{
   sourceId: string;
   title: string;
   sourceUri?: string;
+  clientChannel?: "desktop" | "cli";
   isLocalAssistant: boolean;
   isCurrentStandby: boolean;
   clientConnected: boolean;
@@ -33,7 +34,6 @@ const props = defineProps<{
   composerBusy: boolean;
   composerError: string;
   composerNotice: string;
-  openTailMenuId: string | null;
   tailPendingItems: ContextMail[];
   visibleTailPendingItems: ContextMail[];
   hiddenTailPendingCount: number;
@@ -45,7 +45,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "update:composerInput": [val: string];
-  "update:openTailMenuId": [val: string | null];
   "update:modelId": [val: string];
   "update:planner": [val: string];
   "update:effort": [val: string];
@@ -67,6 +66,17 @@ const emit = defineEmits<{
 const sources = useSourcesStore();
 const composerTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const modelPickerRef = ref<InstanceType<typeof ModelConfigPicker> | null>(null);
+const overflowAnchorRef = ref<HTMLElement | null>(null);
+const overflowOpen = ref(false);
+
+const pluginTitle = computed(() => sources.getPlugin(props.sourceId)?.title || "当前助手");
+const cannotWakeHint = computed(() =>
+  sources.getCannotWakeHint(props.sourceId, props.clientChannel) ||
+  "当前对话无法由命令行直接接管，存入留言后切回原窗口发任意消息即可自动带入",
+);
+const submitLabel = computed(() =>
+  props.canCliRunNow ? props.activeSendOption.label : "存入留言",
+);
 
 function syncComposerTextareaHeight() {
   const el = composerTextareaRef.value;
@@ -79,8 +89,14 @@ function syncComposerTextareaHeight() {
 
 function onPointerDown(event: PointerEvent) {
   const target = event.target as Node | null;
-  if (props.openTailMenuId && target instanceof Element && !target.closest(".tail-card-menu-wrap")) {
-    emit("update:openTailMenuId", null);
+  if (overflowOpen.value && overflowAnchorRef.value && target && !overflowAnchorRef.value.contains(target)) {
+    overflowOpen.value = false;
+  }
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.key === "Escape" && overflowOpen.value) {
+    overflowOpen.value = false;
   }
 }
 
@@ -88,16 +104,40 @@ function submitCurrent() {
   emit("submit", props.canSelectModel ? modelPickerRef.value?.getLaunchParams() : undefined);
 }
 
+function runOverflowAction(action: "refs" | "standby" | "preview") {
+  overflowOpen.value = false;
+  if (action === "refs") {
+    emit("openRefPicker");
+  } else if (action === "standby") {
+    emit("openAutoCollab");
+  } else {
+    emit(
+      "preview",
+      "发送内容与参考源预览",
+      "以下内容将发送给当前对话，其中参考对话附带 MCP 索引供按需读取完整正文",
+      props.composerInput,
+      props.composerRefs,
+    );
+  }
+}
+
 watch(() => props.composerInput, () => { void nextTick(syncComposerTextareaHeight); });
 watch(() => props.open, async (isOpen) => {
+  overflowOpen.value = false;
   if (!isOpen) return;
   await nextTick();
   syncComposerTextareaHeight();
   composerTextareaRef.value?.focus({ preventScroll: true });
 });
 
-onMounted(() => document.addEventListener("pointerdown", onPointerDown));
-onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown));
+onMounted(() => {
+  document.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("keydown", onKeyDown);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onPointerDown);
+  window.removeEventListener("keydown", onKeyDown);
+});
 </script>
 
 <template>
@@ -139,12 +179,9 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           :running="isTailItemRunning(item)"
           :can-run-now="canCliRunNow"
           :busy="composerBusy"
-          :menu-open="openTailMenuId === item.id"
           :hint-text="tailHintFor(item)"
           :source-uri="sourceUri"
           card-class="md3e-seg-pending md3e-seg-mid"
-          menu-wrap-class="tail-card-menu-wrap"
-          @toggle-menu="emit('update:openTailMenuId', openTailMenuId === item.id ? null : item.id)"
           @preview="emit('preview', '待发送任务全文', `${item.originLabel || '手动追加'} → ${title}`, item.content, item.references ?? [])"
           @preview-ref="(refItem) => emit('preview', '参考对话内容预览', '以下内容附带 MCP 索引供目标助手按需读取', '', [refItem])"
           @run="emit('runTail', item)"
@@ -163,17 +200,46 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
             <div style="display: inline-flex; align-items: center; gap: 8px">
               <PluginIcon :plugin-id="sourceId" :size="17" />
-              <strong style="font-size: 14.5px">接着当前对话继续</strong>
+              <strong style="font-size: 14.5px">
+                {{ canCliRunNow ? "接着当前对话继续" : `给 ${pluginTitle} 窗口留言` }}
+              </strong>
             </div>
-            <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap">
-              <button type="button" class="reader-text-trigger" :disabled="composerBusy" @click="emit('openAutoCollab')">
-                <AppIcon name="sparkles" :size="15" />
-                <span>{{ isCurrentStandby ? "待命接收中" : "自动协作待命" }}</span>
-              </button>
-              <button type="button" class="reader-text-trigger" :disabled="composerBusy" @click="emit('openRefPicker')">
-                <AppIcon name="plus" :size="15" />
-                <span>引用历史对话</span>
-              </button>
+
+            <div style="display: inline-flex; align-items: center; gap: 6px">
+              <div v-if="canCliRunNow" ref="overflowAnchorRef" class="md3e-menu-anchor">
+                <button
+                  type="button"
+                  class="reader-text-trigger"
+                  :disabled="composerBusy"
+                  :aria-expanded="overflowOpen"
+                  aria-haspopup="menu"
+                  @click.stop="overflowOpen = !overflowOpen"
+                >
+                  <span>附加选项</span>
+                  <AppIcon name="chevron-down" :size="14" />
+                </button>
+                <Transition name="md3e-menu">
+                  <div
+                    v-if="overflowOpen"
+                    class="md3e-menu-surface is-vue-transition"
+                    style="right: 0; top: calc(100% + 6px); min-width: 176px; transform-origin: top right"
+                    role="menu"
+                  >
+                    <button type="button" class="md3e-menu-item" role="menuitem" @click="runOverflowAction('refs')">
+                      <AppIcon name="plus" :size="16" />
+                      <span>引用历史对话</span>
+                    </button>
+                    <button type="button" class="md3e-menu-item" role="menuitem" @click="runOverflowAction('standby')">
+                      <AppIcon name="sparkles" :size="16" />
+                      <span>{{ isCurrentStandby ? "管理自动待命" : "自动协作待命" }}</span>
+                    </button>
+                    <button type="button" class="md3e-menu-item" role="menuitem" @click="runOverflowAction('preview')">
+                      <AppIcon name="eye" :size="16" />
+                      <span>查看完整预览</span>
+                    </button>
+                  </div>
+                </Transition>
+              </div>
               <button type="button" class="md3e-icon-trigger" aria-label="收起续聊面板" @click="emit('close')">
                 <AppIcon name="close" :size="17" />
               </button>
@@ -186,6 +252,9 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           </div>
           <div v-else-if="composerError" class="md3e-alert md3e-alert--error">{{ composerError }}</div>
           <div v-else-if="composerNotice" class="md3e-alert md3e-alert--info">{{ composerNotice }}</div>
+          <div v-else-if="!canCliRunNow" class="md3e-alert md3e-alert--info" style="font-size: 12.5px">
+            {{ cannotWakeHint }}
+          </div>
 
           <div v-if="composerRefs.length > 0" class="pending-ref-row">
             <span v-for="refItem in composerRefs" :key="`${refItem.source}:${refItem.conversationId}`" class="ref-pill-link">
@@ -205,7 +274,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
             rows="3"
             class="md3e-textarea"
             style="min-height: 80px; resize: none; overflow-y: hidden"
-            placeholder="输入希望当前助手继续执行的指令，或结合上方参考对话交代下一步任务..."
+            :placeholder="canCliRunNow ? '输入希望当前助手继续执行的指令，或通过右上「附加选项」引用对话...' : '输入要带给原窗口的上下文或任务指令...'"
             @input="emit('update:composerInput', ($event.target as HTMLTextAreaElement).value)"
             @keydown.ctrl.enter.prevent="submitCurrent"
           />
@@ -218,7 +287,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
                 :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
                 @click="submitCurrent"
               >
-                {{ activeSendOption.label }}
+                {{ submitLabel }}
               </button>
 
               <template v-if="canSelectModel">
@@ -239,15 +308,21 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
               </template>
             </div>
 
-            <button
-              type="button"
-              class="reader-text-trigger"
-              :disabled="composerBusy"
-              @click="emit('preview', '发送内容与参考源预览', '以下内容将发送给当前对话，其中参考对话附带 MCP 索引供按需读取完整正文', composerInput, composerRefs)"
-            >
-              <AppIcon name="eye" :size="16" />
-              <span>查看完整预览</span>
-            </button>
+            <div v-if="!canCliRunNow" style="display: inline-flex; align-items: center; gap: 10px">
+              <button type="button" class="reader-text-trigger" :disabled="composerBusy" @click="emit('openRefPicker')">
+                <AppIcon name="plus" :size="15" />
+                <span>引用历史对话</span>
+              </button>
+              <button
+                type="button"
+                class="reader-text-trigger"
+                :disabled="composerBusy"
+                @click="emit('preview', '发送内容与参考源预览', '以下内容将发送给当前对话，其中参考对话附带 MCP 索引供按需读取完整正文', composerInput, composerRefs)"
+              >
+                <AppIcon name="eye" :size="15" />
+                <span>查看完整预览</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

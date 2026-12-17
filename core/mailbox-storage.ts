@@ -68,7 +68,7 @@ export class MailboxStorage {
         let result!: T;
         await this.store.update((current) => {
           const now = Date.now();
-          // 运行中与中断待核对的任务不受排队 expiresAt 自动删除，避免丢失互斥记录或待核对现场。
+          // isMailNeedsReview 同时保护旧版 queued 新建记录，迁移回调运行前不能按 TTL 清掉它。
           const items = current.items.filter(
             (m) =>
               m.status === "running" ||

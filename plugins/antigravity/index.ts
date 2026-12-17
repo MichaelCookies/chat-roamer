@@ -24,7 +24,9 @@ export function discoverModels(ctx: PluginContext) {
 
 function buildAgyModelArgs(input: { targetModel?: string; targetEffort?: string }): string[] {
   const model = resolveAgyModelArg(input.targetModel, input.targetEffort);
-  return model ? ["-m", model] : [];
+  if (model) return ["--model", model];
+  const effort = input.targetEffort?.trim().toLowerCase();
+  return effort ? ["--effort", effort] : [];
 }
 
 export function buildWakePlan(
@@ -46,7 +48,7 @@ export function buildCreatePlan(
 ) {
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: [...buildAgyModelArgs(input), "-p", input.text],
+    args: [...buildAgyModelArgs(input), "--output-format", "stream-json", "-p", input.text],
     parseConversationIdMode: "agy_stdout" as const,
     errors: ctx.manifest.cli!.errors ?? [],
   };

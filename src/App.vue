@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
-import { RouterView } from "vue-router";
+import { RouterView, useRouter } from "vue-router";
+import type { MailReference } from "../shared/types";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
+import AppToastHost from "./components/AppToastHost.vue";
 import AppearanceDialog from "./components/AppearanceDialog.vue";
+import CreateConversationDialog from "./components/CreateConversationDialog.vue";
 import McpConsoleDialog from "./components/McpConsoleDialog.vue";
 import OverlayScrollThumb from "./components/OverlayScrollThumb.vue";
 import QueueDialog from "./components/QueueDialog.vue";
@@ -11,7 +14,18 @@ import SearchDialog from "./components/SearchDialog.vue";
 import SourcePluginsDialog from "./components/SourcePluginsDialog.vue";
 import { useSourcesStore } from "./stores/sources";
 
+export interface CreateConversationDraft {
+  sourceId: string;
+  cwd?: string;
+  prompt?: string;
+  references?: MailReference[];
+  model?: string;
+  effort?: string;
+  serviceTier?: string;
+}
+
 const sources = useSourcesStore();
+const router = useRouter();
 
 const aboutOpen = ref(false);
 const searchOpen = ref(false);
@@ -19,6 +33,8 @@ const pluginsOpen = ref(false);
 const queueOpen = ref(false);
 const mcpOpen = ref(false);
 const appearanceOpen = ref(false);
+const createRefillOpen = ref(false);
+const refillDraft = ref<CreateConversationDraft | null>(null);
 
 const MIN_VIEWPORT_WIDTH = 768;
 const MIN_VIEWPORT_HEIGHT = 480;
@@ -41,6 +57,21 @@ provide("openPluginsDialog", () => {
 provide("openQueueDialog", () => {
   queueOpen.value = true;
 });
+provide("openCreateWithDraft", (draft: CreateConversationDraft) => {
+  queueOpen.value = false;
+  refillDraft.value = draft;
+  createRefillOpen.value = true;
+});
+
+function onRefillCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {
+  createRefillOpen.value = false;
+  if (payload.openAfter && payload.conversationId) {
+    void router.push({
+      path: `/read/${encodeURIComponent(payload.sourceId)}/${encodeURIComponent(payload.conversationId)}`,
+      query: { creating: "1" },
+    });
+  }
+}
 
 function onKeyDown(event: KeyboardEvent) {
   if (isViewportUnsupported.value) return;
@@ -124,6 +155,7 @@ onBeforeUnmount(() => {
     </main>
 
     <OverlayScrollThumb />
+    <AppToastHost />
 
     <AboutDialog :open="aboutOpen" @close="aboutOpen = false" />
     <SearchDialog :open="searchOpen" @close="searchOpen = false" />
@@ -133,6 +165,18 @@ onBeforeUnmount(() => {
     <AppearanceDialog
       :open="appearanceOpen"
       @close="appearanceOpen = false"
+    />
+    <CreateConversationDialog
+      :open="createRefillOpen"
+      :initial-source-id="refillDraft?.sourceId || ''"
+      :initial-cwd="refillDraft?.cwd || ''"
+      :initial-references="refillDraft?.references || []"
+      :initial-prompt="refillDraft?.prompt || ''"
+      :initial-model="refillDraft?.model || ''"
+      :initial-effort="refillDraft?.effort || ''"
+      :initial-service-tier="refillDraft?.serviceTier || ''"
+      @close="createRefillOpen = false"
+      @created="onRefillCreated"
     />
   </div>
 </template>

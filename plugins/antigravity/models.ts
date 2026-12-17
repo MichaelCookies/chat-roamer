@@ -245,9 +245,7 @@ function parseAgyModelsOutput(stdout: string, source: string, updatedAt: string)
 export function resolveAgyModelArg(targetModel?: string, targetEffort?: string): string | undefined {
   const model = targetModel?.trim();
   const effort = targetEffort?.trim().toLowerCase();
-  if (!model) {
-    return effort ? `gemini-4-neon-${effort}` : undefined;
-  }
+  if (!model) return undefined;
   if (model === "orchestrator") {
     return "gemini-pro-orchestrator";
   }

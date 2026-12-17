@@ -12,6 +12,7 @@ import { enqueueAndRunMailbox, fetchActiveTasks, fetchLiveUpdate, resolveMailbox
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
+import { useAppToasts } from "./useAppToasts";
 
 function normalizeLocalPath(raw?: string): string {
   return raw ? raw.trim().replace(/\\/g, "/").replace(/\/$/, "").toLowerCase() : "";
@@ -26,12 +27,14 @@ export interface ReaderCollabOptions {
   hiddenLaterCount: ComputedRef<number>;
   isScrolledNearTail: (threshold?: number) => boolean;
   onLivePatch: (follow: boolean, atTail: boolean, aborted: () => boolean) => Promise<void>;
+  onJumpToEnd?: () => void;
 }
 
 export function useReaderCollaboration(opts: ReaderCollabOptions) {
-  const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch } = opts;
+  const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch, onJumpToEnd } = opts;
   const sources = useSourcesStore();
   const { entryFor } = useModelCatalog();
+  const { pushToast } = useAppToasts();
 
   const liveStandbyWaiting = ref(false);
   const splitMenuOpen = ref(false);
@@ -72,10 +75,15 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     const detailCwd = normalizeLocalPath(detail.value.cwd);
     return items.filter((item) => {
       if (!isPendingMail(item) || item.targetSource !== sourceId.value) return false;
-      if (item.targetConversationId) return item.targetConversationId === targetId;
+      if (item.targetConversationId) return item.targetConversationId.toLowerCase() === targetId;
+      if (item.isNewConversation) return false;
       return Boolean(detailCwd && item.targetCwd && normalizeLocalPath(item.targetCwd) === detailCwd);
     });
   });
+
+  const hasRunningTailItem = computed(() =>
+    tailPendingItems.value.some((item) => item.status === "running" || runningTailIds.value.has(item.id)),
+  );
 
   const visibleTailPendingItems = computed(() => tailPendingItems.value.slice(0, 2));
   const hiddenTailPendingCount = computed(() => Math.max(0, tailPendingItems.value.length - 2));
@@ -277,13 +285,20 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   }
 
   function tailHintFor(item: ContextMail): string {
-    if (isTailItemRunning(item)) return "已唤醒本地助手在后台续跑，正文将自动同步";
+    if (isTailItemRunning(item)) {
+      return item.isNewConversation
+        ? "正在初始化新对话并等待返回会话 ID"
+        : "已唤醒本地助手在后台续跑，正文将自动同步";
+    }
     if (isMailNeedsReview(item)) {
-      return item.interruptedReason || "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已处理";
+      if (item.isNewConversation) {
+        return item.interruptedReason || item.lastError || "新建对话未完成，请核对后处理";
+      }
+      return item.interruptedReason || item.lastError || "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已完成";
     }
     if (item.status === "queued" && item.lastError) return `上次运行失败：${item.lastError}`;
     if (isConversationRunning.value) return "当前正在生成中，本轮结束后将自动接力处理";
-    if (canCliRunNow.value) return "点击右上角「立即运行」直接唤醒继续处理，或复制拉取指令到原窗口拉取";
+    if (canCliRunNow.value) return "点击「立即运行」直接唤醒继续处理";
     return sources.getCannotWakeHint(item.targetSource, item.targetClientChannel) ||
       "未检测到本地运行入口，切回原会话发任意消息或复制拉取指令即可自动带入";
   }
@@ -362,12 +377,68 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     }
   }
 
+  const prevTailState = new Map<string, { status: string; needsReview: boolean; err: string }>();
+  const activeRunIds = new Set<string>();
+
   watch(() => detail.value?.id, () => {
+    prevTailState.clear();
+    activeRunIds.clear();
     userPickedSendMode.value = false;
     liveStandbyWaiting.value = false;
     clearComposerFeedback();
     syncDefaultSendMode();
   });
+
+  watch(
+    () => sources.state.mailboxView?.items,
+    (allItems) => {
+      if (!isLocalAssistant.value || !detail.value || !allItems) return;
+      const tailMap = new Map(tailPendingItems.value.map((item) => [item.id, item]));
+      for (const item of tailPendingItems.value) {
+        if (item.status === "running") activeRunIds.add(item.id);
+        const needsReview = isMailNeedsReview(item);
+        const err = item.interruptedReason || item.lastError || "";
+        const prev = prevTailState.get(item.id);
+        if (prev) {
+          const enteredReview = needsReview && !prev.needsReview;
+          const enteredQueueErr = item.status === "queued" && Boolean(err) && err !== prev.err;
+          if (enteredReview || enteredQueueErr) {
+            pushToast({
+              key: `tail-err:${item.id}`,
+              tone: "error",
+              title: "当前会话后台续跑异常",
+              detail: err || "后台运行中断，请核对原会话后处理",
+              actionLabel: "查看并处理",
+              onAction: () => {
+                composerOpen.value = true;
+              },
+              durationMs: 0,
+            });
+          }
+        }
+        prevTailState.set(item.id, { status: item.status, needsReview, err });
+      }
+      for (const id of [...activeRunIds]) {
+        if (tailMap.has(id)) continue;
+        activeRunIds.delete(id);
+        const settled = allItems.find((m) => m.id === id);
+        if (settled?.status === "delivered" && !composerOpen.value && !isScrolledNearTail(120)) {
+          pushToast({
+            key: `tail-done:${id}`,
+            tone: "success",
+            title: "当前会话收到新回复",
+            detail: "后台续跑已完成，可点击直达末尾查看",
+            ...(onJumpToEnd ? { actionLabel: "直达末尾", onAction: onJumpToEnd } : {}),
+            durationMs: 8000,
+          });
+        }
+      }
+      for (const id of [...prevTailState.keys()]) {
+        if (!tailMap.has(id)) prevTailState.delete(id);
+      }
+    },
+    { deep: true },
+  );
 
   watch(composerNotice, (val) => {
     if (composerNoticeTimer) {
@@ -377,14 +448,23 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     if (val) composerNoticeTimer = setTimeout(() => { composerNotice.value = ""; composerNoticeTimer = null; }, 5000);
   });
 
-  watch(composerOpen, (isOpen) => {
-    stopComposerPoll();
+  watch(composerOpen, () => {
     clearComposerFeedback();
-    if (isOpen) {
-      void sources.loadMailbox();
-      composerPollTimer = setInterval(() => { if (!document.hidden) void sources.loadMailbox(); }, 3000);
-    }
   });
+
+  watch(
+    () => composerOpen.value || hasRunningTailItem.value,
+    (shouldPoll) => {
+      stopComposerPoll();
+      if (shouldPoll) {
+        void sources.loadMailbox();
+        composerPollTimer = setInterval(() => {
+          if (!document.hidden) void sources.loadMailbox();
+        }, 3000);
+      }
+    },
+    { immediate: true },
+  );
 
   watch([isConversationRunning, isCurrentStandby, canCliRunNow], () => { syncDefaultSendMode(); }, { immediate: true });
 

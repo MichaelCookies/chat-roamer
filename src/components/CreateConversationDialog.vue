@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import type { MailReference } from "../../shared/types";
+import { useAppToasts } from "../composables/useAppToasts";
 import {
   ensureSourceCatalog,
   getCreateModelPref,
@@ -26,6 +28,10 @@ const props = withDefaults(
     initialSourceId?: string;
     initialCwd?: string;
     initialReferences?: MailReference[];
+    initialPrompt?: string;
+    initialModel?: string;
+    initialEffort?: string;
+    initialServiceTier?: string;
     excludeSource?: string;
     excludeId?: string;
   }>(),
@@ -34,6 +40,10 @@ const props = withDefaults(
     initialSourceId: "",
     initialCwd: "",
     initialReferences: () => [],
+    initialPrompt: "",
+    initialModel: "",
+    initialEffort: "",
+    initialServiceTier: "",
     excludeSource: undefined,
     excludeId: undefined,
   },
@@ -44,8 +54,11 @@ const emit = defineEmits<{
   created: [payload: { sourceId: string; conversationId?: string; openAfter: boolean }];
 }>();
 
+const router = useRouter();
 const sources = useSourcesStore();
 const { entryFor } = useModelCatalog();
+const { pushToast, trackPendingCreation } = useAppToasts();
+const openQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
 const targetSource = ref("");
 const targetCwd = ref("");
@@ -252,6 +265,33 @@ async function submitCreate() {
     saveCreateModelPref(plugin.id, toPersist);
     if (res.conversationId) {
       saveConversationModelPref(plugin.id, res.conversationId, toPersist);
+    } else if (res.item?.id) {
+      const mailId = res.item.id;
+      trackPendingCreation({
+        mailId,
+        sourceId: plugin.id,
+        sourceTitle: plugin.title,
+        modelPref: toPersist,
+        onOpenConversation: (sid, cid) => {
+          void router.push({
+            path: `/read/${encodeURIComponent(sid)}/${encodeURIComponent(cid)}`,
+            query: { creating: "1" },
+          });
+        },
+        onOpenQueue: openQueueDialog,
+      });
+      pushToast({
+        key: `create:${mailId}`,
+        tone: "info",
+        title: `正在后台创建 ${plugin.title} 对话`,
+        detail:
+          launchMode.value === "open"
+            ? "创建完成后将弹出打开提示，当前页面保持不变"
+            : "创建完成后可在通知或任务队列中查看",
+        actionLabel: "查看任务",
+        onAction: openQueueDialog,
+        durationMs: 8000,
+      });
     }
     void sources.loadMailbox().catch(() => undefined);
     emit("created", {
@@ -261,6 +301,7 @@ async function submitCreate() {
     });
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : "新建对话失败";
+    void sources.loadMailbox().catch(() => undefined);
   } finally {
     busy.value = false;
   }
@@ -289,9 +330,20 @@ watch(
       void sources.loadList(initial).catch(() => undefined);
     }
     references.value = props.initialReferences.map((r) => ({ ...r, turns: [...r.turns] }));
-    promptText.value = "";
+    promptText.value = props.initialPrompt || "";
     errorMsg.value = "";
-    applySourceModelPref(initial);
+    if (props.initialModel || props.initialEffort || props.initialServiceTier) {
+      void ensureSourceCatalog(initial);
+      userTouchedModel.value = true;
+      applySelectionValues({
+        modelId: props.initialModel || "",
+        planner: "",
+        effort: props.initialEffort || "",
+        serviceTier: props.initialServiceTier || "",
+      });
+    } else {
+      applySourceModelPref(initial);
+    }
     const cwds = initial ? collectCwdsFor(initial) : [];
     targetCwd.value = props.initialCwd.trim() || cwds[0] || recentCwds.value[0] || "";
     await nextTick();

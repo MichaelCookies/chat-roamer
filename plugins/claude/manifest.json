@@ -7,7 +7,7 @@
   "defaultEnabled": true,
   "defaultDirHint": "~/.claude",
   "schemaVersion": 1,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "kind": "source",
   "main": "main.js",
   "permissions": [

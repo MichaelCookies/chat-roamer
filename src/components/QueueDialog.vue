@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import type { ContextMail, MailReference, StandbySessionInfo } from "../../shared/types";
+import type { CreateConversationDraft } from "../App.vue";
 import { resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
 import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
@@ -24,13 +25,13 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const sources = useSourcesStore();
+const openCreateWithDraft = inject<(draft: CreateConversationDraft) => void>("openCreateWithDraft", () => {});
 
 const tab = ref<"pending" | "history">("pending");
 const busy = ref(false);
 const runningIds = ref<Set<string>>(new Set());
 const errorMsg = ref("");
 const noticeMsg = ref("");
-const openMenuId = ref<string | null>(null);
 const confirmingStandbyKey = ref("");
 const previewState = ref<{
   open: boolean;
@@ -82,7 +83,6 @@ watch(
   () => props.open,
   (isOpen) => {
     stopPolling();
-    openMenuId.value = null;
     confirmingStandbyKey.value = "";
     if (isOpen) {
       clearFeedback();
@@ -99,22 +99,12 @@ watch(
 );
 
 watch(tab, () => {
-  openMenuId.value = null;
   confirmingStandbyKey.value = "";
 });
 
-function onDocumentClick(event: MouseEvent) {
-  const target = event.target as HTMLElement | null;
-  if (openMenuId.value && !target?.closest(".queue-card-menu-wrap")) {
-    openMenuId.value = null;
-  }
-}
-
-onMounted(() => document.addEventListener("click", onDocumentClick));
 onBeforeUnmount(() => {
   stopPolling();
   if (noticeTimer) clearTimeout(noticeTimer);
-  document.removeEventListener("click", onDocumentClick);
 });
 
 const allItems = computed(() => sources.state.mailboxView?.items ?? []);
@@ -220,12 +210,18 @@ function isItemRunning(item: ContextMail): boolean {
 
 function itemHintText(item: ContextMail): string {
   if (isItemRunning(item)) {
-    return "已唤醒本地助手在后台续跑，正文将自动同步";
+    return item.isNewConversation
+      ? "正在初始化新对话并等待返回会话 ID"
+      : "已唤醒本地助手在后台续跑，正文将自动同步";
   }
   if (isMailNeedsReview(item)) {
+    if (item.isNewConversation) {
+      return item.interruptedReason || item.lastError || "新建对话未完成，请核对后处理";
+    }
     return (
       item.interruptedReason ||
-      "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已处理"
+      item.lastError ||
+      "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已完成"
     );
   }
   if (item.status === "queued" && item.lastError) {
@@ -240,7 +236,6 @@ function itemHintText(item: ContextMail): string {
 }
 
 async function copyItem(item: ContextMail) {
-  openMenuId.value = null;
   clearFeedback();
   try {
     await writeClipboard(item.content);
@@ -251,7 +246,6 @@ async function copyItem(item: ContextMail) {
 }
 
 async function copyPullPrompt(item: ContextMail) {
-  openMenuId.value = null;
   clearFeedback();
   try {
     await writeClipboard(buildPullPromptText(item));
@@ -262,6 +256,9 @@ async function copyPullPrompt(item: ContextMail) {
 }
 
 function canRunNow(item: ContextMail): boolean {
+  if (item.isNewConversation && !item.targetConversationId) {
+    return false;
+  }
   if ((item.status !== "queued" && !isMailNeedsReview(item)) || !item.targetConversationId) {
     return false;
   }
@@ -272,7 +269,6 @@ function canRunNow(item: ContextMail): boolean {
 }
 
 function openPreview(item: ContextMail, refs = item.references ?? [], text = item.content) {
-  openMenuId.value = null;
   previewState.value = {
     open: true,
     title: refs.length && !text ? "参考对话内容预览" : "跨助手发送详情",
@@ -283,14 +279,24 @@ function openPreview(item: ContextMail, refs = item.references ?? [], text = ite
 }
 
 function jumpToConversation(item: ContextMail) {
-  openMenuId.value = null;
   if (!item.targetConversationId) return;
   emit("close");
   void router.push(`/read/${encodeURIComponent(item.targetSource)}/${encodeURIComponent(item.targetConversationId)}`);
 }
 
+function refillCreateFromItem(item: ContextMail) {
+  openCreateWithDraft({
+    sourceId: item.targetSource,
+    cwd: item.targetCwd || "",
+    prompt: item.content,
+    references: item.references ?? [],
+    model: item.targetModel,
+    effort: item.targetEffort,
+    serviceTier: item.targetServiceTier,
+  });
+}
+
 async function runItem(item: ContextMail, retryReview = false) {
-  openMenuId.value = null;
   busy.value = true;
   runningIds.value = new Set([...runningIds.value, item.id]);
   clearFeedback();
@@ -318,15 +324,14 @@ async function runItem(item: ContextMail, retryReview = false) {
 }
 
 async function resolveItemReview(item: ContextMail, action: "done" | "cancel") {
-  openMenuId.value = null;
   busy.value = true;
   clearFeedback();
   try {
     await resolveMailboxReview({ id: item.id, action });
     noticeMsg.value =
       action === "done"
-        ? "已标记为已处理并归入历史记录。"
-        : "已放弃该中断任务。";
+        ? "已标记为已完成并归入历史记录。"
+        : "已放弃该任务。";
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -336,7 +341,6 @@ async function resolveItemReview(item: ContextMail, action: "done" | "cancel") {
 }
 
 async function cancelItem(item: ContextMail) {
-  openMenuId.value = null;
   busy.value = true;
   errorMsg.value = "";
   noticeMsg.value = "";
@@ -493,15 +497,13 @@ async function cancelItem(item: ContextMail) {
               :running="isItemRunning(item)"
               :can-run-now="canRunNow(item)"
               :busy="busy"
-              :menu-open="openMenuId === item.id"
               :hint-text="itemHintText(item)"
-              menu-wrap-class="queue-card-menu-wrap"
-              @toggle-menu="openMenuId = openMenuId === item.id ? null : item.id"
               @preview="openPreview(item)"
               @preview-ref="(refItem) => openPreview(item, [refItem], '')"
               @run="runItem(item)"
               @retry-review="runItem(item, true)"
               @resolve-review="(action) => resolveItemReview(item, action)"
+              @refill-create="refillCreateFromItem(item)"
               @cancel="cancelItem(item)"
               @copy="copyItem(item)"
               @copy-pull="copyPullPrompt(item)"
@@ -529,10 +531,7 @@ async function cancelItem(item: ContextMail) {
             :running="isItemRunning(item)"
             :can-run-now="false"
             :busy="busy"
-            :menu-open="openMenuId === item.id"
             :hint-text="itemHintText(item)"
-            menu-wrap-class="queue-card-menu-wrap"
-            @toggle-menu="openMenuId = openMenuId === item.id ? null : item.id"
             @preview="openPreview(item)"
             @preview-ref="(refItem) => openPreview(item, [refItem], '')"
             @copy="copyItem(item)"

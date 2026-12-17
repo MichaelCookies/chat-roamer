@@ -1,3 +1,5 @@
+import { CliOutputReader, cliErrorSummary, safeCliSummary } from "./cli-output";
+export { extractConversationIdFromLine } from "./cli-output";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -288,40 +290,6 @@ function killChildProcessTree(child: ReturnType<typeof spawn>) {
   }
 }
 
-const VALID_EXTRACTED_ID_RE = /^[a-z0-9][a-z0-9_.-]{4,199}$/i;
-
-export function extractConversationIdFromLine(
-  mode: CreateCliPlan["parseConversationIdMode"],
-  rawLine: string,
-): string | undefined {
-  const line = rawLine.trim();
-  if (!line || !mode) return undefined;
-  if (mode === "agy_stdout") {
-    const match = line.match(/(?:conversation|session|trajectory)[_-]?id[\s:="']+([a-z0-9][a-z0-9_.-]{4,199})/i);
-    if (match && VALID_EXTRACTED_ID_RE.test(match[1])) return match[1].toLowerCase();
-  }
-  if (!line.startsWith("{")) return undefined;
-  try {
-    const obj = JSON.parse(line) as Record<string, unknown>;
-    if (mode === "codex_jsonl") {
-      if (obj.type === "thread.started" && typeof obj.thread_id === "string" && VALID_EXTRACTED_ID_RE.test(obj.thread_id)) {
-        return obj.thread_id.toLowerCase();
-      }
-      if (typeof obj.thread_id === "string" && VALID_EXTRACTED_ID_RE.test(obj.thread_id)) {
-        return obj.thread_id.toLowerCase();
-      }
-    }
-    if (mode === "claude_stream_json" || mode === "agy_stdout") {
-      const candidate = typeof obj.session_id === "string" ? obj.session_id
-        : typeof obj.conversation_id === "string" ? obj.conversation_id : undefined;
-      if (candidate && VALID_EXTRACTED_ID_RE.test(candidate)) return candidate.toLowerCase();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
 export async function executeCliQuery(
   req: CliQueryRequest,
   host = builtinHost,
@@ -462,19 +430,16 @@ export async function executeCliQuery(
   });
 }
 
-export function formatCliExitError(code: number | null, rawStderr: string,
-  rules = builtinHost.collaborators().flatMap(p => p.cli?.errors ?? [])): string {
-  for (const rule of rules) if (rawStderr.toLowerCase().includes(rule.contains.toLowerCase())) return rule.message;
-  const lines = rawStderr
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const last = lines[lines.length - 1] ?? "";
-  const summary = last.length > 240 ? `${last.slice(0, 237)}...` : last;
-  return summary
-    ? `本地助手续跑失败（退出码 ${code}）：${summary}（消息已保留）`
-    : `本地助手续跑失败（退出码 ${code}），消息已保留`;
+export function formatCliExitError(
+  code: number | null,
+  rawStderr: string,
+  rules = builtinHost.collaborators().flatMap(p => p.cli?.errors ?? []),
+  mode: "create" | "resume" = "resume",
+): string {
+  // 进程层无法确认信箱是否写盘，任务的可操作状态由信箱结算结果决定。
+  const summary = safeCliSummary(cliErrorSummary(rawStderr, rules));
+  const prefix = mode === "create" ? "新建对话失败" : "本地助手续跑失败";
+  return `${prefix}（退出码 ${code ?? "未知"}）${summary ? `：${summary}` : ""}`;
 }
 
 export interface CliRunOptions {
@@ -530,6 +495,7 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
     }
   }
   await executeCliProcess({
+    mode: "resume",
     command: resolved.command,
     args: [...resolved.prefixArgs, ...args],
     env: resolved.env,
@@ -564,10 +530,9 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
     targetServiceTier: item.targetServiceTier,
   }, host);
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
-  if (plan.preallocatedConversationId) {
-    options.onConversationId?.(plan.preallocatedConversationId);
-  }
   await executeCliProcess({
+    mode: "create",
+    preallocatedConversationId: plan.preallocatedConversationId,
     command: resolved.command,
     args: [...resolved.prefixArgs, ...plan.args],
     env: resolved.env,
@@ -580,6 +545,8 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
 }
 
 async function executeCliProcess(params: {
+  mode: "create" | "resume";
+  preallocatedConversationId?: string;
   command: string;
   args: string[];
   env?: NodeJS.ProcessEnv;
@@ -605,27 +572,10 @@ async function executeCliProcess(params: {
     });
     let stderrBytes = 0;
     const stderrChunks: Buffer[] = [];
-    let emittedId = false;
-    let stdoutLineBuffer = "";
-    let stdoutBytes = 0;
-    const maxStdoutBytes = 1024 * 1024;
-    if (parseConversationIdMode) {
-      child.stdout?.on("data", (chunk: Buffer) => {
-        if (emittedId || stdoutBytes >= maxStdoutBytes) return;
-        stdoutBytes += chunk.length;
-        stdoutLineBuffer += chunk.toString("utf8");
-        const lines = stdoutLineBuffer.split(/\r?\n/);
-        stdoutLineBuffer = (lines.pop() ?? "").slice(0, 16_384);
-        for (const line of lines) {
-          const found = extractConversationIdFromLine(parseConversationIdMode, line);
-          if (found) {
-            emittedId = true;
-            options.onConversationId?.(found);
-            break;
-          }
-        }
-      });
-    }
+    const preallocated = params.preallocatedConversationId;
+    if (preallocated) child.once("spawn", () => options.onConversationId?.(preallocated));
+    const output = parseConversationIdMode && new CliOutputReader(parseConversationIdMode, options.onConversationId);
+    if (output) child.stdout?.on("data", (chunk: Buffer) => output.write(chunk));
     child.stderr?.on("data", (chunk: Buffer) => {
       if (stderrBytes >= 4096) return;
       const slice = chunk.subarray(0, 4096 - stderrBytes);
@@ -650,7 +600,8 @@ async function executeCliProcess(params: {
     };
     const interrupt = (reason: string) => {
       if (finished || interrupted) return;
-      interrupted = new ExecutionInterrupted(`${reason}，请核对原会话后再决定是否重试`);
+      const target = params.mode === "create" ? "工作区中的新会话" : "原会话";
+      interrupted = new ExecutionInterrupted(`${reason}，请核对${target}后再决定是否重试`);
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return finish();
       const killChild = () => {
         if (finished) return;
@@ -673,15 +624,15 @@ async function executeCliProcess(params: {
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.once("error", () => finish(new Error("无法启动 CLI，请检查安装与权限")));
     child.once("close", (code, signal) => {
-      if (parseConversationIdMode && !emittedId && stdoutLineBuffer) {
-        const found = extractConversationIdFromLine(parseConversationIdMode, stdoutLineBuffer);
-        if (found) {
-          emittedId = true;
-          options.onConversationId?.(found);
-        }
+      const result = output?.end();
+      if (signal) return finish(new ExecutionInterrupted(params.mode === "create"
+        ? "新建进程意外退出，请核对工作区中的新会话" : "后台进程意外退出，请核对原会话"));
+      if (code !== 0 || result?.error) {
+        const detail = result?.error || Buffer.concat(stderrChunks).toString("utf8");
+        return finish(new Error(formatCliExitError(code, detail, errors, params.mode)));
       }
-      if (signal) return finish(new ExecutionInterrupted("后台进程意外退出，请核对原会话"));
-      finish(code === 0 ? undefined : new Error(formatCliExitError(code, Buffer.concat(stderrChunks).toString("utf8"), errors)));
+      if (output && !result?.id) return finish(new Error("新建任务结束但未收到会话 ID，请先核对工作区中的新会话"));
+      finish();
     });
   });
 }

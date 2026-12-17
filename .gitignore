@@ -16,3 +16,4 @@ AGENTS.md
 *.bak
 product.local.json
 configs/*.local.json
+docs/internal/

@@ -22,7 +22,7 @@ export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
   description: "本地多源 AI 会话记忆库与跨助手漫游协作桌面端",
   author: "Michael Cookies",
   copyrightYear: "2026",
-  version: "1.2.0",
+  version: "1.2.1",
   repositoryUrl: "https://github.com/MichaelCookies/chat-roamer",
 };
 

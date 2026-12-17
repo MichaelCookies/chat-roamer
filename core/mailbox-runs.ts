@@ -137,14 +137,14 @@ export abstract class MailboxRuns extends MailboxStorage {
               deliveredBy: "cli" as const,
             }
           : {}),
-        ...(to === "queued" && extra?.lastError
+        ...((to === "queued" || (to === "needs_review" && current.isNewConversation)) && extra?.lastError
           ? { lastError: extra.lastError.slice(0, 600) }
           : {}),
         ...(to === "needs_review"
           ? {
               interruptedAt: nowIso,
               interruptedReason:
-                extra?.interruptedReason ||
+                extra?.interruptedReason?.slice(0, 600) ||
                 "上次运行被中断，请先核对原会话后再决定是否重新运行",
             }
           : {}),
@@ -200,7 +200,7 @@ export abstract class MailboxRuns extends MailboxStorage {
     try {
       await execute(mail);
     } catch (error) {
-      outcome = error instanceof ExecutionInterrupted ? "needs_review" : "queued";
+      outcome = mail.isNewConversation || error instanceof ExecutionInterrupted ? "needs_review" : "queued";
       failure = error;
     } finally {
       clearInterval(renewTimer);
@@ -214,7 +214,8 @@ export abstract class MailboxRuns extends MailboxStorage {
     } catch (error) {
       // 不重复启动已经执行过的命令。若磁盘持续不可用，过期租约由 list/启动恢复。
       await this.finishRun(id, attemptId, "needs_review", {
-        interruptedReason: "运行结果保存失败，请核对原会话后再决定是否重试",
+        lastError: outcome === "delivered" ? "运行结果保存失败" : message,
+        interruptedReason: mail.isNewConversation ? "运行结果保存失败，请核对工作区中的新会话" : "运行结果保存失败，请核对原会话后再决定是否重试",
       }).catch(() => undefined);
       throw error;
     }
@@ -281,8 +282,8 @@ export abstract class MailboxRuns extends MailboxStorage {
 
   private bindCreatedConversationId(id: string, attemptId: string, conversationId: string) {
     return this.transaction(({ items }) => {
-      const idx = items.findIndex((m) => m.id === id && m.attemptId === attemptId);
-      if (idx < 0) return null;
+      const idx = items.findIndex((m) => m.id === id && m.attemptId === attemptId && m.status === "running" && m.isNewConversation);
+      if (idx < 0) throw new Error("新建任务已变更，无法绑定会话 ID");
       items[idx] = {
         ...items[idx],
         targetConversationId: conversationId,
@@ -307,7 +308,7 @@ export abstract class MailboxRuns extends MailboxStorage {
           ...input,
           targetConversationId: undefined,
           deliveryMode: "wake_on_stop",
-          isNewConversation: true,
+          collabKind: undefined,
         },
         origin,
       );
@@ -319,6 +320,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       const attemptId = randomUUID();
       const running: ContextMail = {
         ...created,
+        isNewConversation: true,
         status: "running",
         ownerId: this.ownerId,
         ownerPid: process.pid,
@@ -329,50 +331,52 @@ export abstract class MailboxRuns extends MailboxStorage {
       return running;
     });
 
-    let detectedId: string | undefined;
-    let resolveDetected!: (id?: string) => void;
-    let rejectEarly!: (err: unknown) => void;
-    const idPromise = new Promise<string | undefined>((resolve, reject) => {
-      resolveDetected = resolve;
-      rejectEarly = reject;
-    });
-
+    // ID 回调来自 stdout 或预分配计划，只有绑定事务提交后才能通知前端跳转。
+    let publish!: (item: ContextMail) => void;
+    const committed = new Promise<ContextMail>(resolve => { publish = resolve; });
+    let accepting = true;
+    let binding: Promise<void> | undefined;
+    let bindFailure: Error | undefined;
     const onId = (conversationId: string) => {
-      if (!conversationId || detectedId) return;
-      detectedId = conversationId;
-      void this.bindCreatedConversationId(mail.id, mail.attemptId!, conversationId)
-        .then(() => {
+      if (!accepting || binding || typeof conversationId !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,199}$/i.test(conversationId)) return;
+      binding = this.bindCreatedConversationId(mail.id, mail.attemptId!, conversationId)
+        .then(bound => {
+          if (bound?.targetConversationId !== conversationId) throw new Error("绑定未提交");
           this.notifyChanged();
-          resolveDetected(conversationId);
+          publish(bound);
         })
-        .catch(() => resolveDetected(conversationId));
+        .catch(() => {
+          // 执行器可能还在运行，立即接住拒绝，留到结算前报告。
+          bindFailure = new Error("新会话 ID 未能保存，请先核对工作区中的新会话");
+        });
     };
 
-    const task = this.executeAndSettle(mail, (item) => execute(item, onId));
+    const task = this.executeAndSettle(mail, async item => {
+      try {
+        await execute(item, onId);
+      } finally {
+        accepting = false;
+        await binding;
+      }
+      if (bindFailure) throw bindFailure;
+      if (!binding) throw new Error("新建任务结束但未收到会话 ID，请先核对工作区中的新会话");
+    });
     this.executions.add(task);
-    void task
-      .then(() => {
-        if (!detectedId) resolveDetected(undefined);
-      })
-      .catch((err) => {
-        if (!detectedId) rejectEarly(err);
-      })
-      .finally(() => {
-        this.executions.delete(task);
-      });
+    void task.finally(() => this.executions.delete(task)).catch(() => undefined);
 
-    const conversationId = await Promise.race([
-      idPromise,
-      wait(Math.max(100, waitForIdMs)).then(() => detectedId),
-    ]);
-    return {
-      item: conversationId ? { ...mail, targetConversationId: conversationId } : mail,
-      ...(conversationId ? { conversationId } : {}),
-    };
+    // HTTP 首次等待超时不会终止 CLI 或绑定事务。后续可通过 item.id 查询最终结果。
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const item = await Promise.race([
+        committed, task,
+        new Promise<ContextMail>(resolve => { timer = setTimeout(() => resolve(mail), Math.max(0, waitForIdMs)); }),
+      ]);
+      return item.targetConversationId ? { item, conversationId: item.targetConversationId } : { item };
+    } finally { clearTimeout(timer); }
   }
 
   /**
-   * 进程重启或更新后将已确认退出或租约严重超期的遗留 running 任务转入 needs_review（待核对），并兼容迁移旧版带 interruptedAt 的 queued 条目。
+   * 进程重启或更新后将已确认退出或租约严重超期的遗留 running 任务转入 needs_review（待核对），并迁移旧版中断或新建失败的 queued 条目。
    */
   recoverStaleRunning(options?: { now?: number }) {
     const now = options?.now ?? Date.now();
@@ -380,13 +384,14 @@ export abstract class MailboxRuns extends MailboxStorage {
       let recovered = 0;
       for (let i = 0; i < items.length; i++) {
         const current = items[i];
-        if (current.status === "queued" && current.interruptedAt) {
+        if (current.status === "queued" && isMailNeedsReview(current)) {
           items[i] = {
             ...current,
             status: "needs_review",
-            interruptedReason:
-              current.interruptedReason ||
-              "上次运行被中断，请先核对原会话后再决定是否重新运行",
+            interruptedAt: current.interruptedAt || new Date(now).toISOString(),
+            interruptedReason: current.interruptedReason || current.lastError || (current.isNewConversation
+              ? "上次新建会话结果未确认，请先核对工作区中的新会话"
+              : "上次运行被中断，请先核对原会话后再决定是否重新运行"),
           };
           recovered++;
           continue;
@@ -406,7 +411,9 @@ export abstract class MailboxRuns extends MailboxStorage {
           ...rest,
           status: "needs_review",
           interruptedAt: new Date(now).toISOString(),
-          interruptedReason: "上次运行被中断，请先核对原会话后再决定是否重新运行",
+          interruptedReason: current.isNewConversation
+            ? "上次新建会话被中断，请先核对工作区中的新会话"
+            : "上次运行被中断，请先核对原会话后再决定是否重新运行",
         };
         recovered++;
       }

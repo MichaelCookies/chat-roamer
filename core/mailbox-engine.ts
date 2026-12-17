@@ -1,7 +1,7 @@
 import { transientIO } from "./mailbox-lock";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { isAutoClaimableMail, isMailNeedsReview } from "../shared/mail-status";
+import { isAutoClaimableMail, isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
 import type { ContextMail, Harness, HookEvent, MailTarget, StandbySessionInfo } from "../shared/types";
 import type { MutableMailboxState, PersistedStopMark } from "./mailbox-storage";
 import { DAY, MailboxRuns, isPidAlive, isRunRecordStillActive } from "./mailbox-runs";
@@ -164,7 +164,6 @@ export class MailboxEngine extends MailboxRuns {
     const targetClientChannel = input.targetClientChannel === "desktop" || input.targetClientChannel === "cli"
       ? input.targetClientChannel : undefined;
     const launchFields = normalizeMailLaunchFields(input);
-    const isNewConversation = input.isNewConversation === true;
     const limit = input.maxHops ?? 3;
     const hop = origin === "web" ? 0 : input.hopCount ?? 1;
     if (
@@ -193,7 +192,7 @@ export class MailboxEngine extends MailboxRuns {
       // 新开启待命或结对时，自动作废同一目标未领取的同类型旧握手控制消息，防止残留污染后续普通对话。
       for (let i = 0; i < items.length; i++) {
         const prev = items[i];
-        if (prev.status !== "queued" || prev.collabKind !== collabKind) continue;
+        if (!isAutoClaimableMail(prev) || prev.collabKind !== collabKind) continue;
         const sameTarget =
           prev.targetSource === address.targetSource &&
           (address.targetConversationId
@@ -255,7 +254,6 @@ export class MailboxEngine extends MailboxRuns {
       ...(collabKind ? { collabKind } : {}),
       ...(references ? { references } : {}),
       ...launchFields,
-      ...(isNewConversation ? { isNewConversation: true } : {}),
       createdAt: new Date().toISOString(),
       expiresAt: new Date(expires).toISOString(),
       status: "queued",
@@ -323,11 +321,7 @@ export class MailboxEngine extends MailboxRuns {
           if (matchesStandbyTarget(stopMark, addr)) return null;
         }
       }
-      const matches = (m: ContextMail) =>
-        m.targetSource === targetSource &&
-        (m.targetConversationId
-          ? m.targetConversationId === targetConversationId
-          : Boolean(m.targetCwd && dirs.has(m.targetCwd)));
+      const matches = (m: ContextMail) => matchesMailAddress(m, addr, dirs);
       if (
         by === "stop" &&
         items.some(
@@ -420,7 +414,7 @@ export class MailboxEngine extends MailboxRuns {
       if (addr.targetConversationId && m.targetConversationId) {
         return m.targetConversationId === addr.targetConversationId.toLowerCase();
       }
-      return Boolean(addr.targetCwd && m.targetCwd && m.targetCwd === addr.targetCwd);
+      return !m.isNewConversation && Boolean(addr.targetCwd && m.targetCwd && m.targetCwd === addr.targetCwd);
     });
   }
 
@@ -597,7 +591,7 @@ export class MailboxEngine extends MailboxRuns {
       let count = 0;
       for (let i = 0; i < state.items.length; i++) {
         const m = state.items[i];
-        if (m.status !== "queued") continue;
+        if (!isAutoClaimableMail(m)) continue;
         if (m.collabKind !== "standby" && m.collabKind !== "pairing") continue;
         const matchesAddr =
           m.targetSource === addr.targetSource &&
@@ -705,12 +699,7 @@ export class MailboxEngine extends MailboxRuns {
       }
 
       if (options.timeoutMs > 0 && Date.now() >= deadlineMs) return { kind: "timeout" as const };
-      const matches = (m: ContextMail) =>
-        m.targetSource === addr.targetSource &&
-        (m.targetConversationId
-          ? m.targetConversationId === addr.targetConversationId
-          : Boolean(m.targetCwd && addr.targetCwd && m.targetCwd === addr.targetCwd));
-      const idx = state.items.findIndex((m) => isAutoClaimableMail(m) && matches(m));
+      const idx = state.items.findIndex((m) => isAutoClaimableMail(m) && matchesMailAddress(m, addr));
       if (idx >= 0) {
         const nowIso = new Date().toISOString();
         const claimed: ContextMail = {
@@ -905,9 +894,7 @@ export class MailboxEngine extends MailboxRuns {
           const snapshot = this.store.readSync().data;
           const hasStop = this.isStoppedNow(addr, snapshot.stoppedTargets ?? []);
           const hasCandidate = snapshot.items.some((m) =>
-            isAutoClaimableMail(m) && m.targetSource === addr.targetSource &&
-            (m.targetConversationId ? m.targetConversationId === addr.targetConversationId
-              : Boolean(m.targetCwd && addr.targetCwd && m.targetCwd === addr.targetCwd)),
+            isAutoClaimableMail(m) && matchesMailAddress(m, addr),
           );
           if (!hasStop && !hasCandidate) return;
           if (hasStop && (await consumeCrossProcessStop())) return finish(null, false, true);

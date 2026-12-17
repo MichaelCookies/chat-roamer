@@ -419,25 +419,25 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
 
   assert.equal(
     formatCliExitError(1, "warn line\nError: thread/resume failed\n"),
-    "本地助手续跑失败（退出码 1）：Error: thread/resume failed（消息已保留）",
+    "本地助手续跑失败（退出码 1）：Error: thread/resume failed",
   );
   assert.equal(
     formatCliExitError(
       1,
       "Error: thread/resume: thread/resume failed: thread 01a26daa already has an active writer (code -32600)",
     ),
-    "当前会话正在 Codex 窗口中打开，无法同时从后台接管。可直接切回 Codex 窗口发任意消息自动带入，或先关闭 Codex 窗口后再点「立即运行」（消息已保留）",
+    "本地助手续跑失败（退出码 1）：当前会话正在 Codex 窗口中打开，无法同时从后台接管。可直接切回 Codex 窗口发任意消息自动带入，或先关闭 Codex 窗口后再点「立即运行」",
   );
   assert.equal(
     formatCliExitError(
       1,
       "error: failed to send message: not_found: trajectory not found: 875fe95d: not found",
     ),
-    "该会话属于 Antigravity IDE 对话，无法由命令行直接接管。切回 Antigravity 窗口发任意消息（或复制收件口令）即可自动带入（消息已保留）",
+    "本地助手续跑失败（退出码 1）：该会话属于 Antigravity IDE 对话，无法由命令行直接接管。切回 Antigravity 窗口发任意消息（或复制收件口令）即可自动带入",
   );
   assert.equal(
     formatCliExitError(1, "   \n"),
-    "本地助手续跑失败（退出码 1），消息已保留",
+    "本地助手续跑失败（退出码 1）",
   );
 
   const dir = createTempDir(t, "archive-cwd-test-");

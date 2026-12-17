@@ -135,6 +135,9 @@ const collab = useReaderCollaboration({
   hiddenLaterCount: viewport.hiddenLaterCount,
   isScrolledNearTail: viewport.isScrolledNearTail,
   onLivePatch: viewport.handleLivePatch,
+  onJumpToEnd: () => {
+    void viewport.jumpToEnd();
+  },
 });
 
 function toggleAllThoughts() {
@@ -275,19 +278,19 @@ async function refreshConversationNow() {
 
 function onDocumentPointerDown(event: PointerEvent) {
   const target = event.target as Node | null;
-  if (viewport.tocOpen.value && floatingRef.value && target && !floatingRef.value.contains(target)) {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  const insideFloating = Boolean(
+    floatingRef.value && ((target && floatingRef.value.contains(target)) || path.includes(floatingRef.value)),
+  );
+  if (viewport.tocOpen.value && !insideFloating) {
     viewport.tocOpen.value = false;
   }
   const hasChildDialog =
     quoteCreateOpen.value || refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
-  if (
-    composerOpen.value &&
-    !hasChildDialog &&
-    floatingRef.value &&
-    target &&
-    !floatingRef.value.contains(target) &&
-    !(target instanceof Element && target.closest(".reader-composer-trigger"))
-  ) {
+  const insideProtectedSurface =
+    target instanceof Element &&
+    Boolean(target.closest(".reader-composer-popover, .md3e-menu-surface, .reader-composer-trigger"));
+  if (composerOpen.value && !hasChildDialog && !insideFloating && !insideProtectedSurface) {
     composerOpen.value = false;
   }
 }
@@ -439,6 +442,7 @@ onBeforeUnmount(() => {
             :source-id="sourceId"
             :title="detail.title"
             :source-uri="detail.sourceUri"
+            :client-channel="detail.clientChannel"
             :is-local-assistant="isLocalAssistant"
             :is-current-standby="collab.isCurrentStandby.value"
             :client-connected="collab.clientConnected.value"
@@ -453,7 +457,6 @@ onBeforeUnmount(() => {
             :composer-busy="collab.composerBusy.value"
             :composer-error="collab.composerError.value"
             :composer-notice="collab.composerNotice.value"
-            :open-tail-menu-id="collab.openTailMenuId.value"
             :tail-pending-items="collab.tailPendingItems.value"
             :visible-tail-pending-items="collab.visibleTailPendingItems.value"
             :hidden-tail-pending-count="collab.hiddenTailPendingCount.value"
@@ -462,7 +465,6 @@ onBeforeUnmount(() => {
             :tail-hint-for="collab.tailHintFor"
             @close="composerOpen = false; collab.userPickedSendMode.value = false"
             @update:composer-input="collab.composerInput.value = $event"
-            @update:open-tail-menu-id="collab.openTailMenuId.value = $event"
             @update:model-id="collab.updateModelSelection({ modelId: $event })"
             @update:planner="collab.updateModelSelection({ planner: $event })"
             @update:effort="collab.updateModelSelection({ effort: $event })"

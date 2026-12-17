@@ -1,4 +1,4 @@
-import { isMailNeedsReview } from "../shared/mail-status";
+import { isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
 import { getProductConfig } from "../shared/product";
 import type { ContextMail, Harness, McpConfig, McpEffectiveSourceSummary } from "../shared/types";
 import { type ContextMailbox, harness, mailTarget, mailText, normalizeCwd } from "./mailbox";
@@ -307,12 +307,9 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
       let queuedCount = 0;
       let runningCount = 0;
       let needsReviewCount = 0;
+      const address = { targetSource: readResult.source, targetConversationId: targetId, targetCwd: normalizedCwd };
       for (const m of items) {
-        if (m.targetSource !== readResult.source) continue;
-        const matches = m.targetConversationId
-          ? m.targetConversationId === targetId
-          : Boolean(normalizedCwd && m.targetCwd === normalizedCwd);
-        if (!matches) continue;
+        if (!matchesMailAddress(m, address)) continue;
         if (isMailNeedsReview(m)) needsReviewCount += 1;
         else if (m.status === "queued") queuedCount += 1;
         else if (m.status === "running") runningCount += 1;

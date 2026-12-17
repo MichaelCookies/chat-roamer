@@ -19,7 +19,7 @@ import {
   inferSelectionFromConversation,
   resolveLaunchModelParams,
 } from "../shared/model-selection";
-import type { PluginModelCatalog } from "../shared/types";
+import type { ContextMail, PluginModelCatalog } from "../shared/types";
 
 function createTempDir(t: TestContext, prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -204,11 +204,22 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
     "max",
   ]);
 
-  const agyWake = await buildCliLaunchArgs("antigravity", "conv-1", "hi", registry.pluginHost, {
-    targetModel: "gemini-4-neon",
-    targetEffort: "xhigh",
-  });
-  assert.deepEqual(agyWake.args, ["--conversation", "conv-1", "-m", "gemini-4-neon-xhigh", "-p", "hi"]);
+  for (const [selection, args] of [
+    [{}, []],
+    [{ targetModel: "  ", targetEffort: " HIGH " }, ["--effort", "high"]],
+    [{ targetEffort: "low" }, ["--effort", "low"]],
+    [{ targetModel: "custom-raw" }, ["--model", "custom-raw"]],
+    [{ targetModel: "gemini-4-neon", targetEffort: "xhigh" }, ["--model", "gemini-4-neon-xhigh"]],
+    [{ targetModel: "gemini-4-neon-low", targetEffort: "high" }, ["--model", "gemini-4-neon-low"]],
+    [{ targetModel: "orchestrator", targetEffort: "high" }, ["--model", "gemini-pro-orchestrator"]],
+    [{ targetModel: "gemini-pro-orchestrator-neon", targetEffort: "high" }, ["--model", "gemini-pro-orchestrator-neon"]],
+  ] as const) {
+    const wake = await buildCliLaunchArgs("antigravity", "conv-1", "hi", registry.pluginHost, selection);
+    assert.deepEqual(wake.args, ["--conversation", "conv-1", ...args, "-p", "hi"]);
+    const create = await buildCliCreatePlan("antigravity", { ...selection, text: "hi" }, registry.pluginHost);
+    assert.deepEqual(create.args, [...args, "--output-format", "stream-json", "-p", "hi"]);
+    assert.equal(create.parseConversationIdMode, "agy_stdout");
+  }
 });
 
 test("ModelCatalogStore 持久化缓存、CLI 实时目录不混入退役历史型号及别名表回退映射", async (t) => {
@@ -486,4 +497,43 @@ test("HTTP 路由 /api/sources/:id/models、models/custom 与 /api/mailbox/creat
   const persisted = (await mcpGateway.mailbox.list()).find((m) => m.id === created.item.id);
   assert.equal(persisted?.targetConversationId, "created-conv-001");
   assert.equal(persisted?.status, "delivered");
+});
+
+
+test("创建 HTTP 首次等待超时只返回任务 ID，按同一个 item.id 跟踪迟到绑定与最终失败", async t => {
+  const dataDir = createTempDir(t, "v121-http-");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const { baseUrl, mcpGateway, registry } = await startTestServer(t, {
+    dataDir, userHome: dataDir,
+    cliCreateRunner: async (_, opts) => {
+      await gate;
+      opts.onConversationId?.("created-late");
+      throw new Error("模拟迟到失败");
+    },
+  });
+  // 获取信箱时不探测任何本机助手的安装路径。
+  t.mock.method(registry.pluginHost, "collaborators", () => []);
+  let id: string;
+  try {
+    const response = await fetch(`${baseUrl}/api/mailbox/create-conversation`, {
+      method: "POST", headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ targetSource: "antigravity", targetCwd: dataDir, content: "测试" }),
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json() as { item: ContextMail; conversationId?: string };
+    assert.deepEqual(Object.keys(body), ["item"]);
+    assert.equal(body.item.status, "running");
+    assert.equal(body.item.targetConversationId, undefined);
+    id = body.item.id;
+    assert.ok(id);
+  } finally { release(); }
+  await mcpGateway.mailbox.drainExecutions();
+  const response = await fetch(`${baseUrl}/api/mailbox`);
+  const { items } = await response.json() as { items: ContextMail[] };
+  const item = items.find(m => m.id === id);
+  assert.equal(item?.targetConversationId, "created-late");
+  assert.equal(item?.status, "needs_review");
+  assert.equal(item?.lastError, "模拟迟到失败");
 });
