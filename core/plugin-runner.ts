@@ -35,7 +35,7 @@ export class PluginRunner {
     if (!entry) throw new Error("找不到插件运行器，请先执行 npm run build:server");
     this.worker = new Worker(entry, {
       workerData: { code, options: data, timeout, hasCli: !!cli, hasConfig: !!config },
-      env: {}, execArgv: ["--experimental-vm-modules", "--no-warnings"],
+      env: {}, execArgv: ["--no-warnings"],
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
     this.ready = this.wait(0, timeout + 1500);

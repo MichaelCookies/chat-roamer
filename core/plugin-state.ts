@@ -1,9 +1,11 @@
 ﻿import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { writeAtomicJsonSync } from "./atomic-json-store";
 import { assertPluginId } from "./plugin-package";
 import { permissions, type PluginPermission } from "./plugin-manifest";
 import type { PluginInstallMode } from "../shared/types";
+
+export { writeAtomicJsonSync as writeAtomicJson };
 
 export interface PluginState {
   enabled?: boolean;
@@ -16,21 +18,11 @@ export interface PluginState {
 }
 export type PluginStates = Record<string, PluginState>;
 
-// 管理操作要先落盘，再发布新的 Worker 与来源。短同步事务避免同一进程内重入。
-export function writeAtomicJson(file: string, value: unknown) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600, flag: "wx" });
-    fs.renameSync(tmp, file);
-  } finally { fs.rmSync(tmp, { force: true }); }
-}
-
 function fingerprint(file: string) {
-  const st = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  const st = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!st) return "";
   if (!st.isFile()) throw new Error("插件注册表不是普通文件");
-  return `${st.ino}:${st.mtimeNs}:${st.size}`;
+  return `${st.mtimeMs}:${st.size}`;
 }
 
 export class PluginStateStore {
@@ -58,36 +50,16 @@ export class PluginStateStore {
     return doc.plugins;
   }
 
-  // 同步临界区覆盖目录替换、注册表与来源配置。网络下载、包校验均在锁外完成。
   transaction<T>(fn: () => T): T {
     if (this.locked) return fn();
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const lock = `${this.file}.lock`;
-    const token = `${process.pid}:${randomUUID()}`;
-    const existing = fingerprint(lock);
-    if (existing) {
-      const pid = Number(fs.readFileSync(lock, "utf8").split(":")[0]);
-      let stale = false;
-      if (Number.isSafeInteger(pid) && pid > 0) {
-        try { process.kill(pid, 0); }
-        catch (error) { stale = (error as NodeJS.ErrnoException).code === "ESRCH"; }
-      } else stale = Date.now() - fs.statSync(lock).mtimeMs > 120_000;
-      if (stale && fingerprint(lock) === existing) fs.unlinkSync(lock);
-    }
-    fs.writeFileSync(lock, token, { flag: "wx", mode: 0o600 });
     this.locked = true;
-    try {
-      return fn();
-    } finally {
-      this.locked = false;
-      try { if (fs.readFileSync(lock, "utf8") === token) fs.unlinkSync(lock); }
-      catch { /* 不能因解锁失败回滚已提交的目录。下次操作会检查残留锁的所有者。 */ }
-    }
+    try { return fn(); }
+    finally { this.locked = false; }
   }
 
   write(plugins: PluginStates) {
     if (!this.locked || fingerprint(this.file) !== this.stamp) throw new Error("插件设置已由其他进程更新，请重试");
-    writeAtomicJson(this.file, { version: 1, plugins });
+    writeAtomicJsonSync(this.file, { version: 1, plugins });
     this.stamp = fingerprint(this.file);
   }
 }

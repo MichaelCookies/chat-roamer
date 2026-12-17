@@ -163,7 +163,7 @@ test("M3 权限持久化、跨实例撤销、禁用内置插件与重新安装�
   assert.equal(app.host.sourceRoot(sourceId), "");
 });
 
-test("M3 拒绝覆盖内置 ID、越界目录、联接、非普通文件和超限包，失败保留旧版本", t => {
+test("M3 拒绝覆盖内置 ID、非普通文件和超限包，支持合法目录联接与硬链接文件且失败保留旧版本", t => {
   const { start, tmp, make } = setup(t);
   const { host, installer } = start();
   for (const p of host.listPlugins()) {
@@ -173,11 +173,17 @@ test("M3 拒绝覆盖内置 ID、越界目录、联接、非普通文件和超�
     assert.throws(() => installer.removePlugin(p.id), /内置/);
   }
   assert.throws(() => installer.removePlugin("../bad"));
+  const linkedDev = make("junction-plugin");
+  const junction = path.join(tmp, "junction");
+  fs.symlinkSync(linkedDev, junction, process.platform === "win32" ? "junction" : "dir");
+  assert.equal(installer.installLocal(junction, "link"), "junction-plugin");
+  const hardlinkedDev = make("hardlink-plugin");
+  const readmeAlias = path.join(tmp, "README.alias.md");
+  fs.writeFileSync(readmeAlias, "hardlinked-doc");
+  fs.linkSync(readmeAlias, path.join(hardlinkedDev, "README.md"));
+  assert.equal(installer.installLocal(hardlinkedDev, "copy"), "hardlink-plugin");
   const dev = make();
   installer.installLocal(dev);
-  const junction = path.join(tmp, "junction");
-  fs.symlinkSync(dev, junction, process.platform === "win32" ? "junction" : "dir");
-  assert.throws(() => installer.installLocal(junction, "link"));
   fs.symlinkSync(dev, path.join(dev, "LICENSE"), process.platform === "win32" ? "junction" : "dir");
   assert.throws(() => installer.installLocal(dev), /LICENSE/);
   for (const [name, max] of Object.entries({ "manifest.json": 64, "main.js": 2048, "icon.svg": 128, "README.md": 128, LICENSE: 128 })) {

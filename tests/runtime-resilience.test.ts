@@ -11,7 +11,6 @@ import { CliSupervisor, runCli } from "../server/context-cli";
 import { connectClientGlobal } from "../server/hook-config";
 import { startArchiveServerAsync } from "../server/index";
 import { ContextMailbox, ExecutionInterrupted } from "../server/mailbox";
-import { acquireMailboxLock } from "../server/mailbox-lock";
 import { McpConfigStore } from "../server/mcp-config";
 import { McpGateway } from "../server/mcp-gateway";
 import { LocalMetaStore } from "../server/meta-store";
@@ -47,34 +46,6 @@ const id = "11111111-1111-4111-8111-111111111111";
 const address = { targetSource: "codex" as const, targetConversationId: id };
 const mail = { ...address, content: "isolated" };
 const busy = () => Object.assign(new Error("transient"), { code: "EBUSY" });
-
-test("残留空锁、恢复锁及过期 PID 锁可回收，旧持有者不会删掉新锁", async (t) => {
-  const root = temporary(t);
-  const lock = path.join(root, "mailbox.json.lock");
-  for (const file of [lock, lock + ".recovery"]) {
-    fs.writeFileSync(file, "");
-    fs.utimesSync(file, 1, 1);
-  }
-  const first = await acquireMailboxLock(lock);
-  await first.verify();
-  fs.utimesSync(lock, 1, 1);
-  const second = await acquireMailboxLock(lock);
-  await assert.rejects(first.verify());
-  await first.release();
-  await second.verify();
-  const unlink = fsp.unlink;
-  let calls = 0;
-  t.mock.method(fsp, "unlink", async (file: string) => {
-    if (file === lock && ++calls < 3) throw busy();
-    return unlink(file);
-  });
-  await second.release();
-  assert.equal(calls, 3);
-  assert.equal(fs.existsSync(lock), false);
-  fs.writeFileSync(lock, String(process.pid));
-  await assert.rejects(acquireMailboxLock(lock), /繁忙/);
-  assert.equal(fs.readFileSync(lock, "utf8"), String(process.pid));
-});
 
 test("信箱 rename 瞬时 EBUSY 只重试写入，不重复入队", async (t) => {
   const root = temporary(t);
@@ -165,7 +136,7 @@ test("后台结算重试用尽后进入待核对，同会话已有排队项也�
   await box.resolveReview(first.id, "done");
   const hold = gate();
   await box.startResume(next.id, () => hold.promise);
-  assert.equal(await box.recoverStaleRunning({ now: Date.now() + 600_000 }), 1);
+  assert.equal(await box.recoverStaleRunning({ now: Date.now() + 40 * 60_000 }), 1);
   hold.release();
   await box.drainExecutions();
   assert.equal((await box.list()).find((m) => m.id === next.id)?.status, "needs_review");

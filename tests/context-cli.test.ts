@@ -884,7 +884,7 @@ test("ContextMailbox P0 可靠性：运行期跨 TTL 保活、PID 复用超期�
   assert.match(afterFail?.lastError || "", /active writer/);
 });
 
-test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 allowAutoWake CLI 与权限撤销即时打断", async (t) => {
+test("单服务内存待命态、停止标记立即生效、待命优先抑制 allowAutoWake CLI 与权限撤销即时打断", async (t) => {
   const dir = createTempDir(t, "archive-crossproc-standby-");
   const codexHome = path.join(dir, "codex");
   const targetId = "01a26daa-c495-7c61-9ac2-d790ad8c3333";
@@ -900,11 +900,10 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
     "utf-8",
   );
 
-  // mbStdio 模拟独立 stdio MCP 进程，mbHttp 模拟桌面端 / Web HTTP 网关进程
-  const mbStdio = new ContextMailbox(dir);
-  const mbHttp = new ContextMailbox(dir);
+  // 单常驻服务共享同一 ContextMailbox 实例（待命态纯内存，不落盘 standbyLeases）
+  const mailbox = new ContextMailbox(dir);
 
-  const stdioWait = mbStdio.waitForClaim(
+  const waitTask = mailbox.waitForClaim(
     {
       targetSource: "codex",
       targetConversationId: targetId,
@@ -916,10 +915,9 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
   );
   await new Promise((r) => setTimeout(r, 80));
 
-  // 另一实例可从共享 mailbox.json 感知到活跃待命
-  assert.equal(mbHttp.listStandbySessions().length, 1);
+  assert.equal(mailbox.listStandbySessions().length, 1);
   assert.equal(
-    mbHttp.isTargetStandby({ targetSource: "codex", targetConversationId: targetId }),
+    mailbox.isTargetStandby({ targetSource: "codex", targetConversationId: targetId }),
     true,
   );
 
@@ -940,7 +938,7 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
   const gateway = new McpGateway({
     registry,
     configStore: store,
-    mailbox: mbHttp,
+    mailbox,
     stdioEntryPath: path.join(dir, "mcp.mjs"),
     canWakeSource: () => true,
     wakeRunner: async () => {
@@ -949,7 +947,7 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
   });
   const { server } = createArchiveHttpServerWithContext({
     registry,
-    mailbox: mbHttp,
+    mailbox,
     mcpConfigStore: store,
     mcpGateway: gateway,
     serveStatic: false,
@@ -1014,11 +1012,11 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
   assert.equal(enqueueData.autoWoke, false);
   assert.equal(autoWakeRuns, 0);
 
-  const stdioClaimed = await stdioWait;
-  assert.equal(stdioClaimed.item?.content, "待命优先直达消息");
+  const claimed = await waitTask;
+  assert.equal(claimed.item?.content, "待命优先直达消息");
 
-  // 跨进程停止：mbHttp 调用 stopStandby，正在阻塞等待的 mbStdio 在轮询周期内立即收到 stopped=true
-  const stdioWait2 = mbStdio.waitForClaim(
+  // 停止待命：正在阻塞等待的 waitForClaim 立即收到 stopped=true
+  const waitTask2 = mailbox.waitForClaim(
     {
       targetSource: "codex",
       targetConversationId: targetId,
@@ -1029,20 +1027,20 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
     },
   );
   await new Promise((r) => setTimeout(r, 80));
-  await mbHttp.stopStandby({
+  await mailbox.stopStandby({
     targetSource: "codex",
     targetConversationId: targetId,
   });
-  const stoppedCrossProc = await stdioWait2;
-  assert.equal(stoppedCrossProc.stopped, true);
-  assert.equal(stoppedCrossProc.item, null);
+  const stoppedResult = await waitTask2;
+  assert.equal(stoppedResult.stopped, true);
+  assert.equal(stoppedResult.item, null);
   assert.equal(
-    await mbStdio.claim({ targetSource: "codex", targetConversationId: targetId }, "mcp"),
+    await mailbox.claim({ targetSource: "codex", targetConversationId: targetId }, "mcp"),
     null,
   );
 
   // 清除停止标记后测试权限撤销即时打断阻塞中的 archive_wait_for_context
-  await mbHttp.enqueue(
+  await mailbox.enqueue(
     {
       targetSource: "codex",
       targetConversationId: targetId,
@@ -1051,7 +1049,7 @@ test("跨进程待命共享、停止标记跨实例生效、待命优先抑制 a
     },
     "web",
   );
-  await mbHttp.claim({ targetSource: "codex", targetConversationId: targetId }, "mcp");
+  await mailbox.claim({ targetSource: "codex", targetConversationId: targetId }, "mcp");
 
   const waitDuringRevoke = callMcp("archive_wait_for_context", {
     targetSource: "codex",

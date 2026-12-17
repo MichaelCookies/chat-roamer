@@ -5,9 +5,7 @@ import type { ContextMail } from "../shared/types";
 import { MailboxStorage, type MutableMailboxState } from "./mailbox-storage";
 
 export const DAY = 86_400_000;
-const LEASE_MS = 120_000;
-const LEASE_RENEW_MS = 30_000;
-const MAX_OVERDUE_LEASE_MS = 3 * LEASE_MS;
+export const RUN_LEASE_MS = 35 * 60_000;
 
 export function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -24,27 +22,37 @@ export function isRunRecordStillActive(
   now: number,
 ): boolean {
   if (m.status !== "running") return false;
-  const pidAlive = typeof m.ownerPid === "number" && isPidAlive(m.ownerPid);
-  if (typeof m.ownerPid === "number" && !pidAlive) return false;
+  if (typeof m.ownerPid === "number" && !isPidAlive(m.ownerPid)) return false;
   const leaseEnd =
     typeof m.leaseExpiresAt === "string" ? Date.parse(m.leaseExpiresAt) : NaN;
-  if (!Number.isFinite(leaseEnd) || now - leaseEnd > MAX_OVERDUE_LEASE_MS) return false;
-  return leaseEnd > now || pidAlive;
+  return Number.isFinite(leaseEnd) && leaseEnd > now;
 }
 
 export class ExecutionInterrupted extends Error {}
 
-/** CLI 任务互斥、租约续期、异常结算和跨进程恢复。 */
+/** CLI 任务互斥、内存活跃态追踪、异常结算和启动崩溃恢复。 */
 export abstract class MailboxRuns extends MailboxStorage {
   protected readonly ownerId = randomUUID();
+  private readonly activeAttempts = new Set<string>();
   protected abstract notifyChanged(): void;
   protected abstract buildMailItem(state: MutableMailboxState, input: Record<string, unknown>, origin: ContextMail["origin"]): ContextMail;
+
+  protected isRunActive(m: ContextMail, now: number): boolean {
+    if (m.status !== "running") return false;
+    const leaseEnd =
+      typeof m.leaseExpiresAt === "string" ? Date.parse(m.leaseExpiresAt) : NaN;
+    if (!Number.isFinite(leaseEnd) || leaseEnd <= now) return false;
+    if (m.ownerId === this.ownerId) {
+      return Boolean(m.attemptId && this.activeAttempts.has(m.attemptId));
+    }
+    return typeof m.ownerPid === "number" && isPidAlive(m.ownerPid);
+  }
 
   private assertNoActiveSibling(items: ContextMail[], current: ContextMail, now: number) {
     for (const other of items) {
       if (other.id === current.id || other.targetSource !== current.targetSource ||
           other.targetConversationId !== current.targetConversationId) continue;
-      if (isMailNeedsReview(other) || (other.status === "running" && !isRunRecordStillActive(other, now))) {
+      if (isMailNeedsReview(other) || (other.status === "running" && !this.isRunActive(other, now))) {
         throw new Error("该会话存在上次运行被中断的任务，请先核对处理后再启动新运行");
       }
       if (other.status === "running") throw new Error("该会话当前已有任务正在后台运行，请等待完成");
@@ -82,22 +90,8 @@ export abstract class MailboxRuns extends MailboxStorage {
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
-        leaseExpiresAt: new Date(now + LEASE_MS).toISOString(),
+        leaseExpiresAt: new Date(now + RUN_LEASE_MS).toISOString(),
       });
-    });
-  }
-
-  private renewLease(id: string, attemptId: string) {
-    return this.transaction(({ items }) => {
-      const i = items.findIndex(
-        (m) => m.id === id && m.status === "running" && m.attemptId === attemptId,
-      );
-      if (i < 0) return false;
-      items[i] = {
-        ...items[i],
-        leaseExpiresAt: new Date(Date.now() + LEASE_MS).toISOString(),
-      };
-      return true;
     });
   }
 
@@ -191,10 +185,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   private async executeAndSettle(mail: ContextMail, execute: (item: ContextMail) => Promise<void>) {
     const { id } = mail;
     const attemptId = mail.attemptId!;
-    const renewTimer = setInterval(() => {
-      void this.renewLease(id, attemptId).catch(() => undefined);
-    }, LEASE_RENEW_MS);
-    renewTimer.unref?.();
+    this.activeAttempts.add(attemptId);
     let outcome: "delivered" | "queued" | "needs_review" = "delivered";
     let failure: unknown;
     try {
@@ -203,7 +194,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       outcome = mail.isNewConversation || error instanceof ExecutionInterrupted ? "needs_review" : "queued";
       failure = error;
     } finally {
-      clearInterval(renewTimer);
+      this.activeAttempts.delete(attemptId);
     }
     const message = failure instanceof Error ? failure.message : String(failure);
     let settled;
@@ -212,7 +203,6 @@ export abstract class MailboxRuns extends MailboxStorage {
         lastError: message, interruptedReason: message,
       });
     } catch (error) {
-      // 不重复启动已经执行过的命令。若磁盘持续不可用，过期租约由 list/启动恢复。
       await this.finishRun(id, attemptId, "needs_review", {
         lastError: outcome === "delivered" ? "运行结果保存失败" : message,
         interruptedReason: mail.isNewConversation ? "运行结果保存失败，请核对工作区中的新会话" : "运行结果保存失败，请核对原会话后再决定是否重试",
@@ -235,9 +225,6 @@ export abstract class MailboxRuns extends MailboxStorage {
     finally { this.executions.delete(task); }
   }
 
-  /**
-   * 将指定排队任务标记为运行中并在后台执行，不阻塞调用方等待整轮回复完成。
-   */
   async startResume(
     id: string,
     execute: (item: ContextMail) => Promise<void>,
@@ -248,9 +235,6 @@ export abstract class MailboxRuns extends MailboxStorage {
     return mail;
   }
 
-  /**
-   * 单事务原子入队并立即建立后台运行租约，消除「先入队再发起第二次运行请求」之间的竞争窗口。
-   */
   async enqueueAndStartRun(
     input: Record<string, unknown>,
     origin: ContextMail["origin"],
@@ -271,7 +255,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
-        leaseExpiresAt: new Date(now + LEASE_MS).toISOString(),
+        leaseExpiresAt: new Date(now + RUN_LEASE_MS).toISOString(),
       };
       state.items[idx] = running;
       return running;
@@ -292,9 +276,6 @@ export abstract class MailboxRuns extends MailboxStorage {
     });
   }
 
-  /**
-   * 原子入队新建会话任务并立即建立运行租约；等待首个会话 ID 写入后（或达到窗口期）返回给前端跳转。
-   */
   async enqueueAndStartCreate(
     input: Record<string, unknown>,
     origin: ContextMail["origin"],
@@ -325,7 +306,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
-        leaseExpiresAt: new Date(now + LEASE_MS).toISOString(),
+        leaseExpiresAt: new Date(now + RUN_LEASE_MS).toISOString(),
       };
       state.items[idx] = running;
       return running;
@@ -346,7 +327,6 @@ export abstract class MailboxRuns extends MailboxStorage {
           publish(bound);
         })
         .catch(() => {
-          // 执行器可能还在运行，立即接住拒绝，留到结算前报告。
           bindFailure = new Error("新会话 ID 未能保存，请先核对工作区中的新会话");
         });
     };
@@ -364,7 +344,6 @@ export abstract class MailboxRuns extends MailboxStorage {
     this.executions.add(task);
     void task.finally(() => this.executions.delete(task)).catch(() => undefined);
 
-    // HTTP 首次等待超时不会终止 CLI 或绑定事务。后续可通过 item.id 查询最终结果。
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const item = await Promise.race([
@@ -376,7 +355,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   }
 
   /**
-   * 进程重启或更新后将已确认退出或租约严重超期的遗留 running 任务转入 needs_review（待核对），并迁移旧版中断或新建失败的 queued 条目。
+   * 进程重启后将上次未正常结算的遗留 running 任务转入 needs_review，并迁移旧版 queued 新建条目。
    */
   recoverStaleRunning(options?: { now?: number }) {
     const now = options?.now ?? Date.now();
@@ -396,10 +375,7 @@ export abstract class MailboxRuns extends MailboxStorage {
           recovered++;
           continue;
         }
-        if (current.status !== "running") continue;
-        if (isRunRecordStillActive(current, now)) {
-          continue;
-        }
+        if (current.status !== "running" || this.isRunActive(current, now)) continue;
         const {
           ownerId: _o,
           ownerPid: _p,

@@ -10,7 +10,7 @@ import type { ConversationDetail } from "../shared/types";
 
 function testIO(rootDir: string) {
   const extraRoots = path.basename(rootDir) === "antigravity" ? {
-    "antigravity-cli": scopedFiles(path.join(rootDir, "../antigravity-cli"), true),
+    "antigravity-cli": scopedFiles(path.join(rootDir, "../antigravity-cli")),
   } : undefined;
   return new ReaderIO({ rootDir, ...scopedFiles(rootDir), extraRoots });
 }

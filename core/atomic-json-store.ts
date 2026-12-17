@@ -1,5 +1,22 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+
+export function transientIO(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code ?? "";
+  return code === "EPERM" || code === "EACCES" || code === "EBUSY" || code === "EAGAIN";
+}
+
+export function writeAtomicJsonSync(filePath: string, value: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600, flag: "wx", encoding: "utf8" });
+    fs.renameSync(tmp, filePath);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
 
 export interface AtomicJsonStoreOptions<T> {
   filePath: string;
@@ -9,8 +26,7 @@ export interface AtomicJsonStoreOptions<T> {
 }
 
 function isRetryableRenameError(err: unknown): boolean {
-  const code = (err as NodeJS.ErrnoException | undefined)?.code;
-  return code === "EPERM" || code === "EACCES" || code === "EBUSY";
+  return transientIO(err);
 }
 
 function sleep(ms: number): Promise<void> {

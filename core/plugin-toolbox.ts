@@ -1,4 +1,4 @@
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginManifest, PluginPermission } from "./plugin-manifest";
@@ -117,19 +117,14 @@ function size(value: number, max = MAX_BYTES) {
   return value;
 }
 
-export function scopedFiles(rootDir: string, sibling = false) {
+export function scopedFiles(rootDir: string) {
   const root = path.resolve(rootDir);
   const outside = () => new Error("不允许访问对话根目录以外的路径");
   let realRoot: string | undefined;
   async function resolve(rel: string) {
     if (typeof rel !== "string" || /[\0:]/.test(rel) || path.win32.isAbsolute(rel) ||
         rel.split(/[\\/]/).includes("..")) throw outside();
-    if (!realRoot) {
-      const actual = await fs.realpath(root);
-      if (sibling && ((await fs.lstat(root)).isSymbolicLink() ||
-          path.relative(await fs.realpath(path.dirname(root)), actual) !== path.basename(root))) throw outside();
-      realRoot = actual;
-    }
+    if (!realRoot) realRoot = await fs.realpath(root);
     const file = await fs.realpath(path.resolve(realRoot, rel));
     const diff = path.relative(realRoot, file);
     if (diff === ".." || diff.startsWith(`..${path.sep}`) || path.isAbsolute(diff)) throw outside();
@@ -139,17 +134,15 @@ export function scopedFiles(rootDir: string, sibling = false) {
     size(length);
     if (offset !== null) size(offset, Number.MAX_SAFE_INTEGER);
     const file = await resolve(rel);
-    const expected = await fs.stat(file, { bigint: true });
-    if (!expected.isFile()) throw new Error("需要普通文件");
-    const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    if (full) {
+      const stat = await fs.stat(file);
+      if (!stat.isFile() || stat.size > length) throw new Error("文件过大或不是普通文件");
+      return fs.readFile(file);
+    }
+    const handle = await fs.open(file, "r");
     try {
-      const opened = await handle.stat({ bigint: true });
-      // Windows 的部分 libuv 版本在路径 stat 时返回 dev=0，而 fstat 返回真实卷号。
-      const unknownVolume = process.platform === "win32" && expected.dev === 0n;
-      if ((!unknownVolume && opened.dev !== expected.dev) || opened.ino !== expected.ino ||
-          opened.birthtimeNs !== expected.birthtimeNs || await resolve(rel) !== file) throw outside();
       const stat = await handle.stat();
-      if (!stat.isFile() || (full && stat.size > length)) throw new Error("文件过大或不是普通文件");
+      if (!stat.isFile()) throw new Error("需要普通文件");
       const start = offset ?? Math.max(0, stat.size - length);
       const bytes = Buffer.alloc(Math.max(0, Math.min(length, stat.size - start)));
       let used = 0;
@@ -197,7 +190,6 @@ export function scopedFiles(rootDir: string, sibling = false) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
       }
-      if (await resolve(rel) !== file) throw outside();
       return new DatabaseSync(file, { readOnly: true, allowExtension: false });
   }
   const watches = new Map<number, { db: DatabaseSync; version: unknown }>();
@@ -246,7 +238,7 @@ export function createPluginToolbox(options: ToolboxOptions) {
   const files = readable && rootDir ? scopedFiles(rootDir) : undefined;
   const extraRoots = files ? Object.fromEntries((manifest.sourceCapabilities?.siblingDirs ?? []).map(name => {
     if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.includes("..") || name.endsWith(".")) throw new Error("同级目录名无效");
-    return [name, scopedFiles(path.join(path.dirname(rootDir), name), true)];
+    return [name, scopedFiles(path.join(path.dirname(rootDir), name))];
   })) : undefined;
   const searchIndex = readable ? new SearchIndex() : undefined;
   const ctx: PluginContext = {
