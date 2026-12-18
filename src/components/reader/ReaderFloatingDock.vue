@@ -126,7 +126,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 
   <div class="reader-floating-dock" :class="{ 'is-dock-hidden': isDockHidden }">
     <div role="toolbar" aria-label="阅读悬浮工具栏" class="reader-floating-toolbar">
-      <button type="button" class="md3e-btn md3e-btn--text md3e-btn--tone-neutral md3e-btn--sm" :class="{ 'is-active': tocOpen }" :disabled="userTurns.length === 0" @click="toggleToc">
+      <button type="button" class="md3e-btn md3e-btn--text md3e-btn--tone-neutral md3e-btn--sm reader-dock-toc-btn" :class="{ 'is-active': tocOpen }" :disabled="userTurns.length === 0" @click="toggleToc">
         <AppIcon name="list" :size="16" />
         <span class="md3e-tabular">轮次 ({{ activeTurn }}/{{ totalTurns }})</span>
       </button>

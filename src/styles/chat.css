@@ -10,11 +10,81 @@
     min-width: 0;
     max-width: 800px;
     width: 100%;
+    min-height: calc(100dvh - 96px);
     margin-inline: auto;
     display: flex;
     flex-direction: column;
     gap: 20px;
-    padding-bottom: 96px;
+    padding-bottom: 0;
+  }
+  .reader-outline-aside {
+    display: none;
+  }
+  @media (min-width: 1280px) {
+    .reader-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 800px) minmax(0, 1fr);
+      column-gap: 24px;
+      align-items: start;
+    }
+    .reader-main {
+      grid-column: 2;
+    }
+    .reader-outline-aside {
+      grid-column: 3;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 16px;
+      width: min(264px, 100%);
+      max-height: calc(100dvh - 96px);
+    }
+    .reader-dock-toc-btn {
+      display: none;
+    }
+  }
+  .reader-outline-card {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 96px);
+    overflow: hidden;
+    border-radius: var(--m3-shape-lg);
+    border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
+    background-color: var(--m3-surface-container-low);
+  }
+  [data-theme-variant="dark"] .reader-outline-card {
+    background-color: var(--m3-surface-container);
+  }
+  .reader-outline-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px 8px;
+    flex-shrink: 0;
+  }
+  .reader-outline-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--m3-on-surface-variant);
+  }
+  .reader-outline-count {
+    font-size: 12px;
+    line-height: 1;
+    color: var(--m3-on-surface-variant);
+  }
+  .reader-outline-search {
+    padding: 0 10px 8px;
+    flex-shrink: 0;
+  }
+  .reader-outline-input {
+    height: 32px;
+    line-height: 30px;
+    font-size: 12.5px;
+  }
+  .reader-outline-list {
+    padding: 4px 8px 10px;
   }
   .reader-header-card {
     gap: 16px;
@@ -212,7 +282,10 @@
     border-radius: var(--m3-shape-md);
   }
   .msg-time {
+    display: inline-flex;
+    align-items: center;
     font-size: 12px;
+    line-height: 1;
     color: var(--m3-on-surface-variant);
     font-weight: 400;
   }
@@ -250,6 +323,7 @@
   }
 
   .reader-stream {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -300,6 +374,7 @@
     gap: 8px;
     font-size: 14px;
     font-weight: var(--m3-weight-label);
+    line-height: 1;
   }
   .chat-role-avatar {
     display: inline-flex;
@@ -310,6 +385,7 @@
     border-radius: var(--m3-shape-sm);
     font-size: 12px;
     font-weight: 700;
+    line-height: 1;
   }
   .chat-role-avatar--user {
     background-color: var(--m3-secondary);
@@ -323,9 +399,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    line-height: 1;
   }
   .chat-copy-btn {
-    margin-inline-end: -8px;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    margin-inline-end: -4px;
   }
 
   .user-text-body {
@@ -752,18 +833,17 @@
     font-weight: 700;
   }
 
-  /* 底部悬浮工具栏 & 目录气泡 */
+  /* 底部居中停靠工具栏、追问栏（文档流推挤正文不遮挡）与目录气泡 */
   .reader-floating-wrap {
-    position: fixed;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
+    position: sticky;
+    bottom: 16px;
     z-index: 30;
+    width: 100%;
+    margin-top: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
-    max-width: calc(100vw - 24px);
+    gap: 10px;
     pointer-events: none;
   }
   .reader-floating-wrap > * {
@@ -857,7 +937,7 @@
   }
 
   .reader-composer-popover {
-    width: min(680px, calc(100vw - 32px));
+    width: min(760px, 100%);
     border-radius: var(--m3-shape-xl);
     box-shadow: var(--m3-shadow-dialog);
   }

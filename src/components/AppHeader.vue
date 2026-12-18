@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
+import { writeClipboard } from "../lib/markdown";
+import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 import AppIcon from "./AppIcon.vue";
@@ -21,9 +23,12 @@ const route = useRoute();
 const router = useRouter();
 const sources = useSourcesStore();
 const theme = useTheme();
+const { overviewState, readerState } = useHeaderContext();
 
 const menuOpen = ref(false);
 const switcherRef = ref<HTMLElement | null>(null);
+const pathCopied = ref(false);
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeSourceId = computed(() => {
   if (typeof route.params.sourceId === "string" && route.params.sourceId) {
@@ -37,6 +42,10 @@ const activePlugin = computed(() =>
 );
 
 const isReaderRoute = computed(() => route.name === "reader");
+
+const effectiveArchiveDir = computed(
+  () => overviewState.archiveDir || overviewState.rootDir || activePlugin.value?.rootDir || "",
+);
 
 const mcpStatus = computed(() => sources.state.mcpStatus);
 const mcpEnabled = computed(() => Boolean(mcpStatus.value?.config.enabled));
@@ -73,6 +82,27 @@ const queueHintText = computed(() => {
   return "全局协作与任务队列（空闲）";
 });
 
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  return tokens.toLocaleString();
+}
+
+function handlePathCapsuleClick() {
+  const dir = effectiveArchiveDir.value;
+  if (!dir) {
+    overviewState.onOpenDir?.();
+    return;
+  }
+  void writeClipboard(dir).then(() => {
+    pathCopied.value = true;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(() => {
+      pathCopied.value = false;
+      copyResetTimer = null;
+    }, 1800);
+  });
+}
+
 function selectSource(sourceId: string) {
   menuOpen.value = false;
   void router.push(`/source/${sourceId}`);
@@ -108,6 +138,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (copyResetTimer) clearTimeout(copyResetTimer);
   document.removeEventListener("click", onDocumentClick);
   window.removeEventListener("keydown", onKeyDown);
 });
@@ -120,7 +151,7 @@ onBeforeUnmount(() => {
         <template v-if="!isReaderRoute">
           <button
             type="button"
-            class="brand brand-about-btn"
+            class="brand brand-about-btn brand-icon-only"
             data-tour-anchor="brand"
             :title="`关于${PRODUCT.productName}`"
             :aria-label="`关于${PRODUCT.productName}`"
@@ -141,7 +172,6 @@ onBeforeUnmount(() => {
                 aria-label="本版有新功能更新"
               />
             </span>
-            <span class="brand-title-text">{{ PRODUCT.productName }}</span>
           </button>
         </template>
         <RouterLink
@@ -217,77 +247,162 @@ onBeforeUnmount(() => {
             </div>
           </Transition>
         </div>
+
+        <template v-if="!isReaderRoute && activePlugin">
+          <button
+            v-if="overviewState.activeCount > 0 || overviewState.totalTurns > 0"
+            type="button"
+            class="header-overview-stats md3e-tabular"
+            :class="{
+              'is-interactive': overviewState.hasAnalytics,
+              'is-open': overviewState.analyticsOpen,
+            }"
+            :aria-expanded="overviewState.hasAnalytics ? overviewState.analyticsOpen : undefined"
+            :title="
+              overviewState.hasAnalytics
+                ? overviewState.analyticsOpen
+                  ? '收起统计分布'
+                  : '展开统计分布'
+                : undefined
+            "
+            @click="overviewState.hasAnalytics && overviewState.onToggleAnalytics?.()"
+          >
+            <span>
+              <strong class="overview-stat-num">{{ overviewState.activeCount.toLocaleString() }}</strong> 个会话
+            </span>
+            <span class="reader-meta-divider" aria-hidden="true" />
+            <span>
+              <strong class="overview-stat-num">{{ overviewState.totalTurns.toLocaleString() }}</strong> 轮
+            </span>
+            <template v-if="overviewState.totalTokens > 0">
+              <span class="reader-meta-divider" aria-hidden="true" />
+              <span>
+                <strong class="overview-stat-num">{{ formatCompactTokens(overviewState.totalTokens) }}</strong> Token
+              </span>
+            </template>
+            <AppIcon
+              v-if="overviewState.hasAnalytics"
+              name="chevron-down"
+              :size="14"
+              class="md3e-disclosure-chevron header-stats-chevron"
+            />
+          </button>
+
+          <button
+            type="button"
+            class="hero-path-slot header-path-capsule"
+            :title="
+              effectiveArchiveDir
+                ? pathCopied
+                  ? '已复制路径'
+                  : `点击复制目录路径：${effectiveArchiveDir}`
+                : '点击指定本地会话文件夹'
+            "
+            @click="handlePathCapsuleClick"
+          >
+            <AppIcon name="folder" :size="14" />
+            <span class="hero-path-text">
+              {{
+                effectiveArchiveDir ||
+                (overviewState.refreshing ? "正在读取目录..." : "指定会话目录")
+              }}
+            </span>
+            <AppIcon
+              v-if="effectiveArchiveDir"
+              :name="pathCopied ? 'check' : 'copy'"
+              :size="13"
+            />
+          </button>
+        </template>
+
+        <button
+          v-else-if="isReaderRoute && readerState.title"
+          type="button"
+          class="header-reader-title-btn"
+          :class="{ 'is-visible': readerState.titleVisible }"
+          :tabindex="readerState.titleVisible ? 0 : -1"
+          :aria-hidden="!readerState.titleVisible"
+          :title="readerState.titleVisible ? `回到顶部：${readerState.title}` : undefined"
+          @click="readerState.onScrollTop?.()"
+        >
+          <span class="header-reader-title-text">{{ readerState.title }}</span>
+        </button>
       </div>
 
-      <button
-        type="button"
-        class="header-search-pill"
-        data-tour-anchor="search"
-        title="全局全文搜索 (Ctrl+K)"
-        @click="onOpenSearch"
-      >
-        <AppIcon name="search" :size="16" />
-        <span class="header-search-label">搜索对话与内容</span>
-        <kbd class="header-kbd header-shortcut-badge">Ctrl K</kbd>
-      </button>
+      <div class="header-drag-spacer" aria-hidden="true" />
 
-      <div class="header-dock" role="toolbar" aria-label="系统与外观控制">
+      <div class="header-right">
         <button
           type="button"
-          class="header-dock-icon-btn header-queue-btn"
-          data-tour-anchor="queue"
-          :aria-label="`全局协作与任务队列：${queueHintText}`"
-          @click="onOpenQueue"
+          class="header-search-pill"
+          data-tour-anchor="search"
+          title="全局全文搜索 (Ctrl+K)"
+          aria-label="全局全文搜索 (Ctrl+K)"
+          @click="onOpenSearch"
         >
-          <AppIcon name="tasks" :size="16" />
-          <span
-            v-if="sources.activeCollabCount.value > 0"
-            class="header-queue-badge"
+          <AppIcon name="search" :size="16" />
+          <span class="header-search-label">搜索对话</span>
+          <kbd class="header-kbd header-shortcut-badge">Ctrl K</kbd>
+        </button>
+
+        <div class="header-dock" role="toolbar" aria-label="系统与外观控制">
+          <button
+            type="button"
+            class="header-dock-icon-btn header-queue-btn"
+            data-tour-anchor="queue"
+            :aria-label="`全局协作与任务队列：${queueHintText}`"
+            @click="onOpenQueue"
           >
-            {{ sources.activeCollabCount.value }}
-          </span>
-          <span class="header-tooltip" role="tooltip">{{ queueHintText }}</span>
-        </button>
+            <AppIcon name="tasks" :size="16" />
+            <span
+              v-if="sources.activeCollabCount.value > 0"
+              class="header-queue-badge"
+            >
+              {{ sources.activeCollabCount.value }}
+            </span>
+            <span class="header-tooltip" role="tooltip">{{ queueHintText }}</span>
+          </button>
 
-        <button
-          type="button"
-          class="header-mcp-btn"
-          data-tour-anchor="mcp"
-          :class="mcpStateClass"
-          :title="mcpTooltip"
-          @click="onOpenMcp"
-        >
-          <AppIcon :name="mcpIconName" :size="15" />
-          <span>MCP</span>
-        </button>
+          <button
+            type="button"
+            class="header-mcp-btn"
+            data-tour-anchor="mcp"
+            :class="mcpStateClass"
+            :title="mcpTooltip"
+            @click="onOpenMcp"
+          >
+            <AppIcon :name="mcpIconName" :size="15" />
+            <span>MCP</span>
+          </button>
 
-        <button
-          type="button"
-          class="header-dock-icon-btn"
-          :title="
-            theme.resolvedVariant.value === 'dark'
-              ? '切换为浅色模式'
-              : '切换为深色模式'
-          "
-          aria-label="切换明暗模式"
-          @click="toggleQuickVariant"
-        >
-          <AppIcon
-            :name="theme.resolvedVariant.value === 'dark' ? 'sun' : 'moon'"
-            :size="17"
-          />
-        </button>
+          <button
+            type="button"
+            class="header-dock-icon-btn"
+            :title="
+              theme.resolvedVariant.value === 'dark'
+                ? '切换为浅色模式'
+                : '切换为深色模式'
+            "
+            aria-label="切换明暗模式"
+            @click="toggleQuickVariant"
+          >
+            <AppIcon
+              :name="theme.resolvedVariant.value === 'dark' ? 'sun' : 'moon'"
+              :size="17"
+            />
+          </button>
 
-        <button
-          type="button"
-          class="header-dock-icon-btn"
-          data-tour-anchor="settings"
-          title="设置"
-          aria-label="设置"
-          @click="onOpenAppearance"
-        >
-          <AppIcon name="settings" :size="17" />
-        </button>
+          <button
+            type="button"
+            class="header-dock-icon-btn"
+            data-tour-anchor="settings"
+            title="设置"
+            aria-label="设置"
+            @click="onOpenAppearance"
+          >
+            <AppIcon name="settings" :size="17" />
+          </button>
+        </div>
       </div>
     </div>
   </header>

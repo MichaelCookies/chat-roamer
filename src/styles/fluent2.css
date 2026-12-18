@@ -165,6 +165,13 @@
     min-height: 28px;
   }
 
+  html[data-control-chrome="fluent"] .md3e-btn--icon.md3e-btn--sm.chat-copy-btn {
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
+  }
+
   html[data-control-chrome="fluent"] .md3e-split-btn {
     gap: 1px;
   }
@@ -222,11 +229,12 @@
   }
 
   html[data-control-chrome="fluent"] .md3e-badge {
-    height: 22px;
-    padding: 0 7px;
+    height: 24px;
+    padding: 0 8px;
     border-radius: var(--m3-control-radius);
     font-size: 12px;
     font-weight: 500;
+    line-height: 1;
   }
 
   html[data-control-chrome="fluent"] .md3e-badge--tone-neutral,
@@ -710,7 +718,8 @@
     box-shadow: none;
   }
 
-  html[data-header-chrome="seamless"] .header-back-btn {
+  html[data-header-chrome="seamless"] .header-back-btn,
+  html[data-header-chrome="seamless"] .brand-icon-only {
     width: 34px;
     height: 34px;
     border-radius: var(--m3-control-radius);
@@ -718,8 +727,13 @@
     background-color: transparent;
   }
 
-  html[data-header-chrome="seamless"] .header-back-btn:hover {
+  html[data-header-chrome="seamless"] .header-back-btn:hover,
+  html[data-header-chrome="seamless"] .brand-icon-only:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-overview-stats {
+    border-radius: var(--m3-control-radius);
   }
 
   html[data-header-chrome="seamless"] .header-soft-pill {
@@ -749,6 +763,23 @@
   html[data-header-chrome="seamless"] .header-search-pill:hover {
     background-color: var(--m3-surface-container-lowest);
     border-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
+  }
+
+  @media (max-width: 1023px) {
+    html[data-header-chrome="seamless"] .header-search-pill {
+      width: 30px;
+      height: 30px;
+      flex: 0 0 30px;
+      border: 0;
+      border-radius: var(--m3-control-radius);
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    html[data-header-chrome="seamless"] .header-search-pill:hover {
+      border-color: transparent;
+      background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    }
   }
 
   html[data-header-chrome="seamless"] .header-kbd {
@@ -829,7 +860,8 @@
       var(--m3-motion-effect-default) both;
   }
 
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-top-bar,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-rail-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-outline-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .metric-bento-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .breakdown-card {
@@ -840,6 +872,35 @@
     );
     border: var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
     box-shadow: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-rail-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-outline-card {
+    border-radius: var(--m3-flyout-radius);
+  }
+
+  html[data-control-chrome="fluent"] .overview-rail-item,
+  html[data-control-chrome="fluent"] .overview-rail-cli-check {
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .overview-rail-item.is-active {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent);
+    color: var(--m3-on-surface);
+  }
+
+  html[data-control-chrome="fluent"] .overview-rail-item.is-active::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 3px;
+    top: calc(50% - 8px);
+    width: 3px;
+    height: 16px;
+    border-radius: var(--m3-shape-full);
+    background-color: var(--m3-primary);
+    transform-origin: center;
+    animation: fluentPillGrow var(--m3-motion-effect-default-duration)
+      var(--m3-motion-effect-default) both;
   }
 
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card:hover {
@@ -863,6 +924,11 @@
     border-radius: var(--m3-control-radius);
     border: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
     background-color: color-mix(in srgb, var(--m3-on-surface) 4%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .header-path-capsule:hover {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 13%, transparent);
   }
 
   html[data-control-chrome="fluent"] .breakdown-row-bar {

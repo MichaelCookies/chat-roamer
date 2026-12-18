@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
@@ -12,12 +12,15 @@ import MessagePreviewDialog from "../components/MessagePreviewDialog.vue";
 import ReaderComposerPopover from "../components/reader/ReaderComposerPopover.vue";
 import ReaderFloatingDock, { type TocTurnItem } from "../components/reader/ReaderFloatingDock.vue";
 import ReaderHeaderCard from "../components/reader/ReaderHeaderCard.vue";
+import ReaderTurnOutline from "../components/reader/ReaderTurnOutline.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
 import { resolveProgressKey } from "../lib/progress";
+import { getAppScrollEl, getAppScrollTop, scrollAppBy, scrollAppTo } from "../lib/scroll-viewport";
+import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 
@@ -25,6 +28,7 @@ const route = useRoute();
 const router = useRouter();
 const sources = useSourcesStore();
 const theme = useTheme();
+const headerCtx = useHeaderContext();
 const openGlobalQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
 const detail = ref<ConversationDetail | null>(null);
@@ -40,6 +44,8 @@ const manualRefreshing = ref(false);
 const forceThoughtExpanded = ref<boolean | null>(null);
 const forceToolsExpanded = ref<boolean | null>(null);
 const floatingRef = ref<HTMLElement | null>(null);
+const headerCardAnchorRef = ref<HTMLElement | null>(null);
+const headerCardScrolledOut = ref(false);
 
 const previewState = ref<{
   open: boolean;
@@ -50,6 +56,7 @@ const previewState = ref<{
 }>({ open: false, title: "", subtitle: "", instructionText: "", references: [] });
 
 let detailAbortController: AbortController | null = null;
+let headerCardObserver: IntersectionObserver | null = null;
 let loadSeq = 0;
 let unmounted = false;
 
@@ -141,6 +148,59 @@ const collab = useReaderCollaboration({
   },
 });
 
+function scrollReaderBackToTop() {
+  if (viewport.windowStart.value > 0) {
+    void viewport.jumpToStart();
+  } else {
+    scrollAppTo({ top: 0, behavior: "smooth" });
+  }
+}
+
+function syncReaderHeaderContext() {
+  headerCtx.setReaderHeader({
+    title: detail.value?.title || "",
+    titleVisible: Boolean(detail.value && headerCardScrolledOut.value),
+    onScrollTop: scrollReaderBackToTop,
+  });
+}
+
+function attachHeaderCardObserver() {
+  headerCardObserver?.disconnect();
+  headerCardObserver = null;
+  if (typeof IntersectionObserver === "undefined" || !headerCardAnchorRef.value) return;
+  headerCardObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      headerCardScrolledOut.value = !entry.isIntersecting && getAppScrollTop() > 64;
+      syncReaderHeaderContext();
+    },
+    {
+      root: getAppScrollEl(),
+      threshold: 0,
+      rootMargin: "-8px 0px 0px 0px",
+    },
+  );
+  headerCardObserver.observe(headerCardAnchorRef.value);
+}
+
+watch(
+  () => [detail.value?.id, detail.value?.title],
+  async () => {
+    headerCardScrolledOut.value = false;
+    syncReaderHeaderContext();
+    await nextTick();
+    if (!unmounted && detail.value) {
+      attachHeaderCardObserver();
+      if (headerCardAnchorRef.value) {
+        const rect = headerCardAnchorRef.value.getBoundingClientRect();
+        headerCardScrolledOut.value = rect.bottom < 64 && getAppScrollTop() > 64;
+        syncReaderHeaderContext();
+      }
+    }
+  },
+);
+
 function toggleAllThoughts() {
   forceThoughtExpanded.value = forceThoughtExpanded.value === true ? false : true;
 }
@@ -154,11 +214,21 @@ async function printConversation() {
   window.print();
 }
 
-function openFloatingComposer() {
+async function openFloatingComposer() {
   if (!detail.value || !isLocalAssistant.value) return;
+  const wasNearTail = viewport.isScrolledNearTail(220);
+  const prevDockHeight = floatingRef.value?.offsetHeight ?? 54;
   viewport.tocOpen.value = false;
   viewport.viewMenuOpen.value = false;
   composerOpen.value = true;
+  if (wasNearTail) {
+    await nextTick();
+    const nextDockHeight = floatingRef.value?.offsetHeight ?? prevDockHeight;
+    const delta = nextDockHeight - prevDockHeight;
+    if (delta > 12) {
+      scrollAppBy(0, delta);
+    }
+  }
 }
 
 function toggleFloatingComposer() {
@@ -168,7 +238,7 @@ function toggleFloatingComposer() {
     collab.userPickedSendMode.value = false;
     return;
   }
-  openFloatingComposer();
+  void openFloatingComposer();
 }
 
 function openReferencePreview(title: string, subtitle: string, instructionText: string, references: MailReference[]) {
@@ -200,7 +270,9 @@ async function loadConversation() {
   collab.openTailMenuId.value = null;
   viewport.hasUpdates.value = false;
   viewport.resetDockVisibility();
+  headerCardScrolledOut.value = false;
   detail.value = null;
+  syncReaderHeaderContext();
   detailAbortController?.abort();
   const controller = new AbortController();
   detailAbortController = controller;
@@ -287,14 +359,6 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (viewport.tocOpen.value && !insideFloating) {
     viewport.tocOpen.value = false;
   }
-  const hasChildDialog =
-    quoteCreateOpen.value || refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
-  const insideProtectedSurface =
-    target instanceof Element &&
-    Boolean(target.closest(".reader-composer-popover, .md3e-menu-surface, .reader-composer-trigger"));
-  if (composerOpen.value && !hasChildDialog && !insideFloating && !insideProtectedSurface) {
-    composerOpen.value = false;
-  }
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -323,6 +387,9 @@ onBeforeUnmount(() => {
   unmounted = true;
   loadSeq += 1;
   detailAbortController?.abort();
+  headerCardObserver?.disconnect();
+  headerCardObserver = null;
+  headerCtx.resetReaderHeader();
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   window.removeEventListener("keydown", onKeyDown);
   document.title = PRODUCT.productName;
@@ -349,23 +416,25 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else-if="detail">
-        <ReaderHeaderCard
-          :detail="detail"
-          :source-id="sourceId"
-          :active-plugin="activePlugin"
-          :is-local-assistant="isLocalAssistant"
-          :can-create-any="canCreateAny"
-          :is-conversation-running="collab.isConversationRunning.value"
-          :is-current-standby="collab.isCurrentStandby.value"
-          :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
-          :status-label="collab.statusLabel.value"
-          :composer-busy="collab.composerBusy.value"
-          @open-create-from-ref="openQuoteCreateDialog"
-          @open-settings="settingsOpen = true"
-          @open-auto-collab="autoCollabOpen = true"
-          @stop-standby="collab.stopCurrentStandby"
-          @print="printConversation"
-        />
+        <div ref="headerCardAnchorRef" class="reader-header-anchor">
+          <ReaderHeaderCard
+            :detail="detail"
+            :source-id="sourceId"
+            :active-plugin="activePlugin"
+            :is-local-assistant="isLocalAssistant"
+            :can-create-any="canCreateAny"
+            :is-conversation-running="collab.isConversationRunning.value"
+            :is-current-standby="collab.isCurrentStandby.value"
+            :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
+            :status-label="collab.statusLabel.value"
+            :composer-busy="collab.composerBusy.value"
+            @open-create-from-ref="openQuoteCreateDialog"
+            @open-settings="settingsOpen = true"
+            @open-auto-collab="autoCollabOpen = true"
+            @stop-standby="collab.stopCurrentStandby"
+            @print="printConversation"
+          />
+        </div>
 
         <div class="reader-stream">
           <div v-if="viewport.hiddenEarlierCount.value > 0" class="window-boundary-bar">
@@ -401,6 +470,7 @@ onBeforeUnmount(() => {
         <div
           ref="floatingRef"
           class="reader-floating-wrap"
+          :class="{ 'is-composer-open': composerOpen }"
           @mouseenter="viewport.dockHovered.value = true"
           @mouseleave="viewport.dockHovered.value = false"
           @focusin="viewport.dockFocused.value = true"
@@ -532,5 +602,13 @@ onBeforeUnmount(() => {
         />
       </template>
     </main>
+
+    <ReaderTurnOutline
+      v-if="detail && userTurns.length > 0"
+      :user-turns="userTurns"
+      :active-turn="viewport.activeTurn.value"
+      :total-turns="totalTurns"
+      @scroll-to-turn="viewport.scrollToTurn"
+    />
   </div>
 </template>

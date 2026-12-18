@@ -116,6 +116,17 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     const cards = document.querySelectorAll<HTMLElement>(".chat-turn-card[data-turn]");
     if (cards.length === 0) return;
 
+    const top = getAppScrollTop();
+    const vh = getAppViewportHeight();
+    const sh = getAppScrollHeight();
+    if (hiddenLaterCount.value === 0 && top > 0 && sh - top - vh <= 40) {
+      const tailTurn = Number(cards[cards.length - 1].dataset.turn || 0);
+      if (tailTurn > 0) {
+        activeTurn.value = tailTurn;
+        return;
+      }
+    }
+
     let currentTurn = Number(cards[0].dataset.turn || 0);
     for (const card of cards) {
       const turn = Number(card.dataset.turn || 0);

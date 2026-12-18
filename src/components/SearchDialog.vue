@@ -192,9 +192,13 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
         </label>
       </div>
 
-      <div class="md3e-connected-group" role="group" aria-label="筛选检索来源">
+      <div
+        v-if="sources.enabledPlugins.value.length > 1"
+        class="md3e-connected-group"
+        role="group"
+        aria-label="筛选检索来源"
+      >
         <button
-          v-if="sources.enabledPlugins.value.length > 1"
           type="button"
           class="md3e-connected-item md3e-connected-item--sm"
           :class="{ 'is-active': searchSource === 'all' }"
@@ -297,10 +301,16 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
 
       <div
         v-else
-        style="padding: 8px 0 4px; font-size: 14px; color: var(--m3-on-surface-variant); display: flex; align-items: center; gap: 8px"
+        style="padding: 8px 0 4px; font-size: 13.5px; color: var(--m3-on-surface-variant); display: flex; align-items: center; gap: 8px"
       >
-        <AppIcon name="info" :size="18" />
-        <span>支持按已启用数据源或跨源检索全部对话正文、标题及思考过程，点击片段直达对应轮次。</span>
+        <AppIcon name="info" :size="17" />
+        <span>
+          {{
+            sources.enabledPlugins.value.length === 0
+              ? "当前未启用任何数据源插件，请先在「插件中心」启用数据源。"
+              : "输入关键词或粘贴会话链接即可直达对应轮次。"
+          }}
+        </span>
       </div>
     </div>
   </AppDialog>

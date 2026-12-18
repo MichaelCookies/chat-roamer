@@ -454,7 +454,7 @@ function formatShortTime(iso: string): string {
                 {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
               </button>
 
-              <div class="mcp-copy-menu-wrap" style="position: relative">
+              <div v-if="snippetPlugins.length > 0" class="mcp-copy-menu-wrap" style="position: relative">
                 <button
                   type="button"
                   class="reader-text-trigger is-primary"
@@ -500,7 +500,13 @@ function formatShortTime(iso: string): string {
         <div class="mcp-section-head">
           <h3 class="mcp-section-title">可查阅的历史来源</h3>
         </div>
-        <div class="mcp-check-grid">
+        <div
+          v-if="status.availableSources.length === 0"
+          style="padding: 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
+        >
+          当前未安装任何对话来源插件
+        </div>
+        <div v-else class="mcp-check-grid">
           <button
             v-for="src in status.availableSources"
             :key="src.id"
@@ -585,7 +591,7 @@ function formatShortTime(iso: string): string {
           </div>
         </div>
 
-        <div class="settings-group">
+        <div v-if="assistantList.length > 0" class="settings-group">
           <div v-for="item in assistantList" :key="item.id" class="settings-row">
             <div class="assistant-connect-name">
               <PluginIcon :plugin-id="item.id" :size="16" />

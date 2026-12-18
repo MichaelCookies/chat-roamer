@@ -197,7 +197,12 @@ function submitSelection() {
           style="flex: 1 1 200px; min-height: 36px; font-size: 13px"
           placeholder="搜索对话标题或关键字…"
         />
-        <div class="md3e-connected-group" role="group" aria-label="按来源筛选">
+        <div
+          v-if="sources.enabledPlugins.value.length > 1"
+          class="md3e-connected-group"
+          role="group"
+          aria-label="按来源筛选"
+        >
           <button
             type="button"
             class="md3e-connected-item md3e-connected-item--sm"

@@ -737,3 +737,96 @@ test("M4 模块体量守卫：前后端核心与前端源码单文件不超过 9
   }
   assert.deepEqual(oversized, [], `存在超过 ${MAX_MODULE_LINES} 行的单文件模块：\n${oversized.join("\n")}`);
 });
+
+test("v1.3.0 桌面大屏去网页味骨架守卫：一体化顶栏、总览轻筛选侧轨与 auto-fill 多列网格、阅读页常驻大纲与底部停靠追问栏", () => {
+  const headerVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/AppHeader.vue"), "utf8"),
+  );
+  assert.ok(!headerVue.includes("brand-title-text"), "AppHeader.vue 总览左上角须保持纯图标，不得渲染文字标题 brand-title-text");
+  assert.ok(headerVue.includes("brand-icon-only"), "AppHeader.vue 须使用纯图标品牌触发器 brand-icon-only");
+  assert.ok(headerVue.includes("header-overview-stats"), "AppHeader.vue 须融合总览统计入口 header-overview-stats");
+  assert.ok(headerVue.includes("header-path-capsule"), "AppHeader.vue 须融合归档目录胶囊 header-path-capsule");
+  assert.ok(headerVue.includes("header-reader-title-btn"), "AppHeader.vue 须支持阅读页滚出头卡后浮现当前对话标题");
+
+  const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  assert.ok(
+    layoutCss.includes("max-width: 1279px") && layoutCss.includes(".hero-path-slot.header-path-capsule"),
+    "layout.css 须在 <1280px 断点通过 .hero-path-slot.header-path-capsule 可靠隐藏顶栏路径胶囊",
+  );
+  assert.ok(layoutCss.includes("max-width: 1023px"), "layout.css 须包含 <1024px 隐藏顶栏统计与折叠搜索图标断点");
+  const media1023Idx = layoutCss.indexOf("@media (max-width: 1023px)", layoutCss.indexOf(".header-search-pill"));
+  assert.ok(media1023Idx >= 0, "layout.css 须在 .header-search-pill 后包含 @media (max-width: 1023px) 断点");
+  const { body: media1023Body } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", media1023Idx));
+  assert.ok(
+    /\.header-search-pill\s*\{[^}]*background-color\s*:\s*transparent\b/i.test(media1023Body),
+    "<1024px 搜索折叠为纯图标按钮时不得保留背景底盘（须为 background-color: transparent）",
+  );
+  const fluentCss = readStripCssComments(path.join(ROOT, "src/styles/fluent2.css"));
+  const fluent1023Idx = fluentCss.indexOf("@media (max-width: 1023px)");
+  assert.ok(fluent1023Idx >= 0, "fluent2.css 须包含 <1024px 搜索图标无底盘适配");
+  const { body: fluent1023Body } = extractBalancedBlock(fluentCss, fluentCss.indexOf("{", fluent1023Idx));
+  assert.ok(
+    /background-color\s*:\s*transparent\b/i.test(fluent1023Body) && /box-shadow\s*:\s*none\b/i.test(fluent1023Body),
+    "fluent2.css <1024px 搜索图标按钮不得保留白色底盘或阴影",
+  );
+  assert.ok(
+    !layoutCss.includes("min-width: 130px"),
+    "layout.css 不得残留旧版 @media (max-width: 960px) 搜索胶囊 min-width 撑宽规则",
+  );
+
+  assert.equal(
+    fs.existsSync(path.join(ROOT, "src/components/overview/ArchiveHeroCard.vue")),
+    false,
+    "旧版横幅卡 ArchiveHeroCard.vue 应已移除并融合入顶栏与左侧轻筛选轨",
+  );
+
+  const overviewVue = fs.readFileSync(path.join(ROOT, "src/pages/SourceOverviewPage.vue"), "utf8");
+  assert.ok(!overviewVue.includes("ArchiveHeroCard"), "SourceOverviewPage.vue 不得再挂载 ArchiveHeroCard");
+  assert.ok(overviewVue.includes("OverviewFilterRail"), "SourceOverviewPage.vue 须挂载左侧轻筛选侧轨 OverviewFilterRail");
+
+  const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
+  const gridIdx = overviewCss.indexOf(".conversation-grid {");
+  assert.ok(gridIdx >= 0, "overview.css 缺少 .conversation-grid");
+  const { body: gridBody } = extractBalancedBlock(overviewCss, overviewCss.indexOf("{", gridIdx));
+  assert.ok(/repeat\(\s*auto-fill\b/i.test(gridBody), ".conversation-grid 须使用 repeat(auto-fill, ...) 自适应多列网格");
+
+  const readerVue = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
+  assert.ok(readerVue.includes("ReaderTurnOutline"), "ReaderPage.vue 须挂载大屏右侧常驻轮次大纲 ReaderTurnOutline");
+
+  const chatCss = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
+  const wrapIdx = chatCss.indexOf(".reader-floating-wrap {");
+  assert.ok(wrapIdx >= 0, "chat.css 缺少 .reader-floating-wrap");
+  const { body: wrapBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", wrapIdx));
+  assert.ok(/position\s*:\s*sticky\b/i.test(wrapBody), ".reader-floating-wrap 须采用文档流 position: sticky 底部停靠推挤正文，不得 fixed 悬浮遮挡末行");
+
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  assert.ok(
+    componentsCss.includes(".md3e-connected-group:empty"),
+    "components.css 须为 .md3e-connected-group:empty 声明 display: none 兜底防止空白分段槽",
+  );
+  const searchDialogVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/SearchDialog.vue"), "utf8"),
+  );
+  const searchGroupIdx = searchDialogVue.indexOf('class="md3e-connected-group"');
+  assert.ok(searchGroupIdx >= 0, "SearchDialog.vue 缺少 .md3e-connected-group");
+  const searchGroupTagStart = searchDialogVue.lastIndexOf("<div", searchGroupIdx);
+  const searchGroupTagSlice = searchDialogVue.slice(searchGroupTagStart, searchGroupIdx + 40);
+  assert.ok(
+    searchGroupTagSlice.includes('v-if="sources.enabledPlugins.value.length > 1"'),
+    "SearchDialog.vue 来源分段筛选栏仅可在启用数据源 > 1 时渲染，禁止空骨架出现空槽",
+  );
+
+  const badgeMonoIdx = componentsCss.indexOf(".md3e-badge--mono {");
+  assert.ok(badgeMonoIdx >= 0, "components.css 缺少 .md3e-badge--mono");
+  const { body: badgeMonoBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", badgeMonoIdx));
+  assert.ok(
+    !badgeMonoBody.includes("--m3-font-mono") && badgeMonoBody.includes("tabular-nums"),
+    ".md3e-badge--mono 须使用正文字体配合 tabular-nums，禁止套用终端等宽字体导致行内徽章下沉错位",
+  );
+  for (const sel of [".msg-time", ".chat-turn-role", ".chat-role-avatar", ".chat-turn-meta"]) {
+    const idx = chatCss.indexOf(`${sel} {`);
+    assert.ok(idx >= 0, `chat.css 缺少 ${sel}`);
+    const { body } = extractBalancedBlock(chatCss, chatCss.indexOf("{", idx));
+    assert.ok(/\bline-height\s*:\s*1\b/.test(body), `chat.css ${sel} 须显式声明 line-height: 1 对齐水平中轴线`);
+  }
+});
