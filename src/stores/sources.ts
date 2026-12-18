@@ -19,6 +19,7 @@ import type {
   SourceId,
   SourcePluginSummary,
   StandbySessionInfo,
+  UsageStatsSnapshot,
 } from "../../shared/types";
 import { clearPluginIcon, refreshPluginIcon } from "../components/PluginIcon.vue";
 import {
@@ -29,11 +30,13 @@ import {
   fetchSourceConversations,
   fetchSourceDetail,
   fetchSourcesStatus,
+  fetchUsageStats,
   installGithubPlugin,
   installLocalPlugin,
   patchMcpConfig,
   patchPluginPackage,
   patchSourceMeta,
+  recordUsageVisit,
   reloadPluginPackage,
   removePluginPackage,
   stopMailboxStandby,
@@ -69,6 +72,7 @@ interface SourcesStoreState {
   statusError: string;
   buckets: Record<SourceId, SourceBucket>;
   lastVisitedBySource: Record<SourceId, string>;
+  usageStats: UsageStatsSnapshot | null;
 }
 
 function createEmptyBucket(): SourceBucket {
@@ -105,6 +109,7 @@ const state = reactive<SourcesStoreState>({
   statusError: "",
   buckets: {},
   lastVisitedBySource: {},
+  usageStats: null,
 });
 
 // 使用模块级非响应式 Map + markRaw + LRU 限制承载大型 ConversationDetail，避免深层 Proxy 膨胀
@@ -250,12 +255,20 @@ let inFlightStatusPromise: Promise<void> | null = null;
 let inFlightMcpPromise: Promise<void> | null = null;
 let mcpStatusSeq = 0;
 let mailboxSeq = 0;
+let lastRecordedVisitSource = "";
 const inFlightListPromises: Record<string, Promise<void> | undefined> = {};
 
 export function useSourcesStore() {
   const enabledPlugins = computed(() =>
     state.plugins.filter((p) => p.enabled),
   );
+  const preferredSourceId = computed(() => {
+    const pref = state.usageStats?.preferredSourceId;
+    if (pref && enabledPlugins.value.some((p) => p.id === pref)) {
+      return pref;
+    }
+    return enabledPlugins.value[0]?.id ?? "";
+  });
   const exporters = computed<ExporterPluginSummary[]>(() =>
     state.packages
       .filter(
@@ -363,10 +376,30 @@ export function useSourcesStore() {
     })();
     inFlightStatusPromise = run;
     await run;
+    await loadUsageStats();
     void loadPackages();
     void loadMcpStatus(force);
     void loadMailbox();
     void loadClientConnections();
+  }
+
+  async function loadUsageStats(): Promise<void> {
+    try {
+      state.usageStats = await fetchUsageStats();
+    } catch {
+      // ignore usage stats transient failure
+    }
+  }
+
+  async function recordSourceVisit(sourceId: SourceId): Promise<void> {
+    const trimmed = sourceId.trim();
+    if (!trimmed || trimmed === lastRecordedVisitSource) return;
+    lastRecordedVisitSource = trimmed;
+    try {
+      state.usageStats = await recordUsageVisit(trimmed);
+    } catch {
+      if (lastRecordedVisitSource === trimmed) lastRecordedVisitSource = "";
+    }
   }
 
   async function loadPackages(): Promise<void> {
@@ -790,6 +823,7 @@ export function useSourcesStore() {
   return {
     state,
     enabledPlugins,
+    preferredSourceId,
     exporters,
     collaborativePlugins,
     connectablePlugins,
@@ -805,6 +839,8 @@ export function useSourcesStore() {
     isLocalOverlay,
     firstConversationId,
     loadStatus,
+    loadUsageStats,
+    recordSourceVisit,
     loadPackages,
     loadMcpStatus,
     loadMailbox,

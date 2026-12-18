@@ -6,6 +6,24 @@ function isBridgeCommand(cmd: unknown): cmd is string {
   return typeof cmd === "string" && (cmd.includes("hook-bridge.mjs") || cmd.includes("hook-bridge.cmd")) && cmd.includes(marker);
 }
 
+function findBridgeCommand(node: unknown): string | undefined {
+  if (isBridgeCommand(node)) return node;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findBridgeCommand(item);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (node && typeof node === "object") {
+    for (const value of Object.values(node)) {
+      const found = findBridgeCommand(value);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 function checkKeys(node: Node) {
   if (node.type === "object") {
     const keys = node.children?.map((n) => n.children?.[0].value) ?? [];
@@ -148,11 +166,27 @@ export function configHooks(format: Format) {
     const hooks = read(paths.global);
     const config = read(paths.mcp, format.parse);
     const enabled = format.enabled?.(config) ?? true;
-    const hookConnected = enabled && isBridgeCommand(JSON.stringify(hooks[format.flat ? marker : "hooks"] ?? {}));
-    const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as Record<string, { url?: unknown }> | undefined;
-    const url = servers?.[MCP_SERVER_KEY]?.url;
-    const mcpConnected = typeof url === "string" && !!url.trim();
-    return { harness: ctx.pluginId, hookConnected, mcpConnected, connected: hookConnected && mcpConnected };
+    const configuredHookCommand = enabled
+      ? findBridgeCommand(hooks[format.flat ? marker : "hooks"] ?? {})
+      : undefined;
+    const hookConnected = enabled && Boolean(configuredHookCommand);
+    const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as
+      | Record<string, { url?: unknown; command?: unknown }>
+      | undefined;
+    const serverEntry = servers?.[MCP_SERVER_KEY];
+    const url = typeof serverEntry?.url === "string" && serverEntry.url.trim() ? serverEntry.url.trim() : undefined;
+    const command =
+      typeof serverEntry?.command === "string" && serverEntry.command.trim() ? serverEntry.command.trim() : undefined;
+    const configuredEndpoint = url ?? (command ? "stdio" : undefined);
+    const mcpConnected = Boolean(configuredEndpoint);
+    return {
+      harness: ctx.pluginId,
+      hookConnected,
+      mcpConnected,
+      connected: hookConnected && mcpConnected,
+      configuredEndpoint,
+      configuredHookCommand,
+    };
   }
   return { planHooks: plan, planClientConnect: plan, inspectClient };
 }

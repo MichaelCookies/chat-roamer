@@ -5,10 +5,21 @@ export interface ProductCliOptions {
   configPath: string;
   dataFolder: string;
   outDir: string;
+  versionMeta: "auto" | "none";
   shareData: boolean;
   isolateData: boolean;
   select: boolean;
   noPrompt: boolean;
+  release: boolean;
+  clean: boolean;
+  cleanRelease: boolean;
+  cleanAll: boolean;
+  keepRelease: boolean;
+}
+
+export interface ProductBuildCleanupResult {
+  action: "clean-all" | "clean" | "clean-release" | "none";
+  removed: string[];
 }
 
 export interface ProductProfileSummary {
@@ -31,6 +42,14 @@ export interface ProductBuildPaths {
   resolvedProductPath: string;
 }
 
+export function readPackageVersion(rootDir?: string): string;
+
+export function probeGitVersionMeta(rootDir?: string): {
+  gitCommit: string | null;
+  gitBranch: string | null;
+  gitDirty: boolean;
+};
+
 export function validateProductConfig(candidate: unknown): ProductConfig;
 
 export function parseProductCliArgs(
@@ -48,6 +67,8 @@ export function resolveProductConfig(options?: {
   configPath?: string;
   dataFolder?: string;
   outDir?: string;
+  versionMeta?: "auto" | "none";
+  release?: boolean;
   shareData?: boolean;
   isolateData?: boolean;
   env?: NodeJS.ProcessEnv | Record<string, string | undefined>;
@@ -67,7 +88,15 @@ export function promptInteractiveProductConfig(options?: {
   profileId: string;
   sourcePath: string;
   paths: ProductBuildPaths;
+  cleanupOpts: Pick<ProductCliOptions, "clean" | "cleanRelease" | "cleanAll" | "keepRelease">;
 }>;
+
+export function applyBuildCleanup(
+  rootDir?: string,
+  buildPaths?: ProductBuildPaths,
+  cliOpts?: Partial<Pick<ProductCliOptions, "clean" | "cleanRelease" | "cleanAll" | "keepRelease">>,
+  options?: { isDesktopBuild?: boolean },
+): ProductBuildCleanupResult;
 
 export function buildElectronBuilderConfig(
   product: ProductConfig,

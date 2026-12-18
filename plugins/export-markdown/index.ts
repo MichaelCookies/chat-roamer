@@ -1,3 +1,4 @@
+import { exportConversationToMarkdown } from "../../shared/markdown-export";
 import type { ConversationDetail } from "../../shared/types";
 
 export function exportConversation(ctx: PluginContext, detail: ConversationDetail, options: Record<string, boolean> = {}) {

@@ -1,10 +1,13 @@
 import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import type { AppLogger } from "../../core/app-logger";
 import type { PluginInstaller } from "../../core/plugin-installer";
 import type { ModelCatalogStore } from "../../core/model-catalog";
 import { scopedFiles } from "../../core/plugin-toolbox";
-import type { ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
+import type { UserPreferencesStore } from "../../core/user-preferences";
+import type { UsageStatsStore } from "../../core/usage-stats";
+import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
 import { syncConnectedMcpEndpoint } from "../hook-config";
 import { isSameHostOrigin, MIME_TYPES, readJsonBody, sendJson } from "../http-utils";
 import { messageCursor } from "../live";
@@ -26,6 +29,9 @@ export interface PluginsSourcesRouteContext {
   installer: PluginInstaller;
   mcpGateway: McpGateway;
   modelCatalog: ModelCatalogStore;
+  usageStats?: UsageStatsStore;
+  appLogger?: AppLogger;
+  userPreferences?: UserPreferencesStore;
 }
 
 const recentModelsBySource = new Map<string, string[]>();
@@ -405,5 +411,50 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 }
 
 export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
+  const { req, res, method, pathname, url, guard, registry, usageStats, appLogger, userPreferences } = ctx;
+  if (method === "GET" && pathname === "/api/preferences" && userPreferences) {
+    sendJson(res, 200, userPreferences.getSnapshot());
+    return true;
+  }
+  if (method === "PATCH" && pathname === "/api/preferences" && userPreferences) {
+    if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+      sendJson(res, 403, { error: "用户偏好仅支持同源修改" });
+      return true;
+    }
+    const body = await readJsonBody(req);
+    const updated = userPreferences.update({
+      onboardingCompleted:
+        typeof body.onboardingCompleted === "boolean" ? body.onboardingCompleted : undefined,
+      lastSeenVersion:
+        typeof body.lastSeenVersion === "string" ? body.lastSeenVersion : undefined,
+    });
+    sendJson(res, 200, updated);
+    return true;
+  }
+  if (method === "GET" && pathname === "/api/stats/usage" && usageStats) {
+    const enabledIds = registry.listPlugins().filter((p) => p.enabled).map((p) => p.id);
+    sendJson(res, 200, usageStats.getSnapshot(enabledIds));
+    return true;
+  }
+  if (method === "POST" && pathname === "/api/stats/usage" && usageStats) {
+    const body = await readJsonBody(req);
+    const sourceId = typeof body.sourceId === "string" ? body.sourceId.trim() : "";
+    if (!sourceId || !registry.listPlugins().some((p) => p.id === sourceId)) {
+      sendJson(res, 400, { error: "无效的助手数据源标识" });
+      return true;
+    }
+    const enabledIds = registry.listPlugins().filter((p) => p.enabled).map((p) => p.id);
+    const snapshot = await usageStats.recordVisit(sourceId, enabledIds);
+    sendJson(res, 200, snapshot);
+    return true;
+  }
+  if (method === "GET" && pathname === "/api/logs" && appLogger) {
+    const limitParam = Number(url.searchParams.get("limit"));
+    const levelRaw = url.searchParams.get("level");
+    const level: AppLogLevel | undefined =
+      levelRaw === "info" || levelRaw === "warn" || levelRaw === "error" ? levelRaw : undefined;
+    sendJson(res, 200, appLogger.list(Number.isFinite(limitParam) ? limitParam : 100, level));
+    return true;
+  }
   return (await handleMcpRoutes(ctx)) || (await handlePluginRoutes(ctx)) || (await handleSourceRoutes(ctx));
 }

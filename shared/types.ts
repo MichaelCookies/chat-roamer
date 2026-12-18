@@ -466,11 +466,18 @@ export interface MailReference {
   summary?: string;
 }
 
+export type ClientHealthState = "unconfigured" | "active" | "waiting_handshake" | "drifted";
+
 export interface ClientConnectionStatus {
   harness: Harness;
   hookConnected: boolean;
   mcpConnected: boolean;
   connected: boolean;
+  healthState?: ClientHealthState;
+  driftReason?: string;
+  configuredEndpoint?: string;
+  configuredHookCommand?: string;
+  hasLiveSession?: boolean;
 }
 
 export interface ClientConnectionsResponse {
@@ -618,4 +625,31 @@ export interface PluginModelCatalog {
 export interface PluginModelCatalogResponse {
   catalog: PluginModelCatalog;
   refreshing?: boolean;
+}
+
+export interface SourceUsageStats {
+  visits: number;
+  lastVisitedAt: string;
+}
+
+export interface UsageStatsSnapshot {
+  lastActiveSourceId?: string;
+  sourceVisits: Record<string, SourceUsageStats>;
+  preferredSourceId?: string;
+  updatedAt: string;
+}
+
+export type AppLogLevel = "info" | "warn" | "error";
+
+export interface AppLogEntry {
+  ts: string;
+  level: AppLogLevel;
+  scope: string;
+  message: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface AppLogsResponse {
+  entries: AppLogEntry[];
+  logFilePath: string;
 }

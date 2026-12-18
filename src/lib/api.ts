@@ -330,3 +330,49 @@ export function createConversationViaMailbox(body: {
     body,
   );
 }
+
+export function fetchUsageStats(): Promise<import("../../shared/types").UsageStatsSnapshot> {
+  return requestJson<import("../../shared/types").UsageStatsSnapshot>("/api/stats/usage");
+}
+
+export function recordUsageVisit(
+  sourceId: SourceId,
+): Promise<import("../../shared/types").UsageStatsSnapshot> {
+  return post<import("../../shared/types").UsageStatsSnapshot>("/api/stats/usage", {
+    sourceId,
+  });
+}
+
+export function fetchAppLogs(options?: {
+  limit?: number;
+  level?: import("../../shared/types").AppLogLevel;
+}): Promise<import("../../shared/types").AppLogsResponse> {
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.level) params.set("level", options.level);
+  const qs = params.toString();
+  return requestJson<import("../../shared/types").AppLogsResponse>(
+    `/api/logs${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export interface UserPreferencesResponse {
+  onboardingCompleted: boolean;
+  lastSeenVersion: string;
+  updatedAt: string;
+}
+
+export function fetchUserPreferences(): Promise<UserPreferencesResponse> {
+  return requestJson<UserPreferencesResponse>("/api/preferences");
+}
+
+export function patchUserPreferences(patch: {
+  onboardingCompleted?: boolean;
+  lastSeenVersion?: string;
+}): Promise<UserPreferencesResponse> {
+  return requestJson<UserPreferencesResponse>("/api/preferences", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}

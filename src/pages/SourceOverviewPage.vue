@@ -82,7 +82,7 @@ const activeSourceId = computed(() => {
   if (!isPageActive.value && lastActiveSourceId.value) return lastActiveSourceId.value;
   const param = typeof route.params.sourceId === "string" ? route.params.sourceId : "";
   if (param) return param;
-  return sources.enabledPlugins.value[0]?.id ?? "";
+  return sources.preferredSourceId.value;
 });
 const activePlugin = computed(() => (activeSourceId.value ? sources.getPlugin(activeSourceId.value) : undefined));
 const bucket = computed(() => sources.getBucket(activeSourceId.value || ""));
@@ -97,17 +97,24 @@ async function ensureActiveSourceLoaded() {
   await sources.loadStatus();
   if (!isPageActive.value) return;
   const requested = typeof route.params.sourceId === "string" ? route.params.sourceId : "";
-  if (requested) {
+  if (!requested) {
+    const preferred = sources.preferredSourceId.value;
+    if (preferred) {
+      void router.replace(`/source/${preferred}`);
+      return;
+    }
+  } else {
     const p = sources.getPlugin(requested);
     if (!p || !p.enabled) {
-      const fallback = sources.enabledPlugins.value[0];
-      void router.replace(fallback ? `/source/${fallback.id}` : "/");
+      const fallbackId = sources.preferredSourceId.value;
+      void router.replace(fallbackId ? `/source/${fallbackId}` : "/");
       return;
     }
   }
   if (activeSourceId.value && activePlugin.value?.enabled) {
     document.title = `${activePlugin.value.title} ${PRODUCT.productName}`;
     readingProgress.value = getAllReadingProgress();
+    void sources.recordSourceVisit(activeSourceId.value);
     await sources.loadList(activeSourceId.value);
   } else {
     document.title = PRODUCT.productName;

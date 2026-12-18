@@ -1,11 +1,16 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { AppLogger } from "../core/app-logger";
 import { PluginInstaller, type GithubOptions } from "../core/plugin-installer";
 import { ModelCatalogStore } from "../core/model-catalog";
 import type { CliQueryRequest, CliQueryResult } from "../core/plugin-toolbox";
+import { UserPreferencesStore } from "../core/user-preferences";
+import { UsageStatsStore } from "../core/usage-stats";
+import { formatProductDisplayVersion } from "../shared/product";
 import type { ContextMail } from "../shared/types";
 import { CliSupervisor, runCliCreate, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
@@ -29,6 +34,7 @@ export interface ArchiveHttpServerOptions {
   mcpGateway?: McpGateway;
   serveStatic?: boolean;
   clientDistDir?: string;
+  builtinPluginsDir?: string;
   stdioEntryPath?: string;
   stdioCommand?: string;
   stdioArgs?: string[];
@@ -41,6 +47,8 @@ export interface ArchiveHttpServerOptions {
   cliCreateRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
   cliQueryRunner?: (req: CliQueryRequest) => Promise<CliQueryResult>;
   modelCatalog?: ModelCatalogStore;
+  usageStats?: UsageStatsStore;
+  appLogger?: AppLogger;
 }
 
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
@@ -64,6 +72,10 @@ export function createArchiveHttpServerWithContext(
   server: http.Server;
   registry: SourcePluginRegistry;
   mcpGateway: McpGateway;
+  getRunningTaskCount: () => number;
+  shutdownSupervisors: () => Promise<void>;
+  appLogger: AppLogger;
+  usageStats: UsageStatsStore;
 } {
   loadLocalEnv();
   const serveStatic = options.serveStatic ?? process.env.SERVE_STATIC !== "0";
@@ -80,13 +92,21 @@ export function createArchiveHttpServerWithContext(
   const clientDistDir = options.clientDistDir ?? resolveClientDistDir();
   const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
-      dataDir: options.dataDir,
-      cliQueryRunner: options.cliQueryRunner,
-    });
+    options.registry ??
+    new SourcePluginRegistry(
+      options.builtinPluginsDir ? [] : BUILTIN_SOURCE_PLUGINS,
+      {
+        dataDir: options.dataDir,
+        builtinDir: options.builtinPluginsDir,
+        cliQueryRunner: options.cliQueryRunner,
+      },
+    );
   const cliRunner = options.cliRunner;
   const createSupervisor = new CliSupervisor((mail, opts) => (options.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
   const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
+  const appLogger = options.appLogger ?? new AppLogger(dataDir);
+  const usageStats = options.usageStats ?? new UsageStatsStore(dataDir);
+  const userPreferences = new UserPreferencesStore(dataDir);
   const modelCatalog = options.modelCatalog ?? new ModelCatalogStore({
     dataDir,
     host: registry.pluginHost,
@@ -159,7 +179,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handlePluginsAndSourcesRoutes({
           req, res, method, pathname, url, bindAddress, baseUrl, userHome,
-          guard, registry, installer, mcpGateway, modelCatalog,
+          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, userPreferences,
         })
       ) {
         return;
@@ -172,6 +192,7 @@ export function createArchiveHttpServerWithContext(
       sendJson(res, 404, { error: "Not Found" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      appLogger.error("http", "请求处理失败", { method, pathname, error: message });
       sendJson(res, 500, { error: message });
     }
   });
@@ -202,7 +223,17 @@ export function createArchiveHttpServerWithContext(
     });
   });
 
-  return { server, registry, mcpGateway };
+  return {
+    server,
+    registry,
+    mcpGateway,
+    getRunningTaskCount: () => mcpGateway.cli.activeCount + createSupervisor.activeCount,
+    shutdownSupervisors: async () => {
+      await Promise.all([mcpGateway.cli.shutdown(), createSupervisor.shutdown()]);
+    },
+    appLogger,
+    usageStats,
+  };
 }
 
 export function createArchiveHttpServer(options: ArchiveHttpServerOptions = {}): http.Server {
@@ -219,6 +250,8 @@ export async function startArchiveServerAsync(
   bindAddress: string;
   port: number;
   url: string;
+  instanceId: string;
+  getRunningTaskCount: () => number;
   shutdown: () => Promise<void>;
 }> {
   loadLocalEnv();
@@ -234,25 +267,43 @@ export async function startArchiveServerAsync(
     );
   const ownsRegistry = !options.registry;
   const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
-      dataDir: options.dataDir,
-      cliQueryRunner: options.cliQueryRunner,
-    });
+    options.registry ??
+    new SourcePluginRegistry(
+      options.builtinPluginsDir ? [] : BUILTIN_SOURCE_PLUGINS,
+      {
+        dataDir: options.dataDir,
+        builtinDir: options.builtinPluginsDir,
+        cliQueryRunner: options.cliQueryRunner,
+      },
+    );
+  const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
+  const sharedUsageStats = options.usageStats ?? new UsageStatsStore(dataDir);
+  const sharedAppLogger = options.appLogger ?? new AppLogger(dataDir);
   const sharedModelCatalog = options.modelCatalog ?? new ModelCatalogStore({
-    dataDir: options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir(),
+    dataDir,
     host: registry.pluginHost,
     allowLiveProbe: !options.cliRunner || Boolean(options.cliQueryRunner),
   });
 
   const tryListen = (port: number) =>
-    new Promise<{ server: http.Server; mcpGateway: McpGateway; port: number }>((resolve, reject) => {
-      const { server, mcpGateway } = createArchiveHttpServerWithContext({
-        ...options,
-        registry,
-        modelCatalog: sharedModelCatalog,
-        bindAddress,
-        port,
-      });
+    new Promise<{
+      server: http.Server;
+      mcpGateway: McpGateway;
+      port: number;
+      getRunningTaskCount: () => number;
+      shutdownSupervisors: () => Promise<void>;
+    }>((resolve, reject) => {
+      const { server, mcpGateway, getRunningTaskCount, shutdownSupervisors } =
+        createArchiveHttpServerWithContext({
+          ...options,
+          dataDir,
+          registry,
+          modelCatalog: sharedModelCatalog,
+          usageStats: sharedUsageStats,
+          appLogger: sharedAppLogger,
+          bindAddress,
+          port,
+        });
       const onError = (err: NodeJS.ErrnoException) => {
         server.removeListener("listening", onListening);
         reject(err);
@@ -260,14 +311,26 @@ export async function startArchiveServerAsync(
       const onListening = () => {
         server.removeListener("error", onError);
         const addr = server.address();
-        resolve({ server, mcpGateway, port: addr && typeof addr === "object" ? addr.port : port });
+        resolve({
+          server,
+          mcpGateway,
+          port: addr && typeof addr === "object" ? addr.port : port,
+          getRunningTaskCount,
+          shutdownSupervisors,
+        });
       };
       server.once("error", onError);
       server.once("listening", onListening);
       server.listen(port, bindAddress);
     });
 
-  let bound: { server: http.Server; mcpGateway: McpGateway; port: number };
+  let bound: {
+    server: http.Server;
+    mcpGateway: McpGateway;
+    port: number;
+    getRunningTaskCount: () => number;
+    shutdownSupervisors: () => Promise<void>;
+  };
   try {
     bound = await tryListen(preferredPort);
   } catch (err) {
@@ -291,11 +354,12 @@ export async function startArchiveServerAsync(
 
   const enabled = registry.listPlugins().filter((s) => s.enabled).map((s) => `${s.id} (${s.rootDir})`).join(", ");
   const url = `http://${bindAddress}:${bound.port}`;
-  const dataDir = options.dataDir ?? resolveAppDataDir();
+  const instanceId = crypto.randomUUID();
   const shouldWriteRuntime = options.writeRuntimeFile ?? preferredPort !== 0;
 
   if (shouldWriteRuntime) {
     writeRuntimeInfo(dataDir, {
+      instanceId,
       pid: process.pid,
       bindAddress,
       port: bound.port,
@@ -305,22 +369,38 @@ export async function startArchiveServerAsync(
     });
   }
 
+  sharedAppLogger.info("server", "服务已启动", {
+    instanceId,
+    port: bound.port,
+    url,
+    version: formatProductDisplayVersion(),
+  });
   console.log(`[api] Archive Server listening at ${url}`);
   console.log(`[api] Enabled sources: ${enabled || "none"}`);
 
   let closing: Promise<void> | undefined;
   const shutdown = () =>
     (closing ??= (async () => {
-      if (shouldWriteRuntime) removeRuntimeInfo(dataDir, process.pid);
+      if (shouldWriteRuntime) removeRuntimeInfo(dataDir, process.pid, instanceId);
       const stopped = new Promise<void>((resolve) => bound.server.close(() => resolve()));
       bound.mcpGateway.closeAllStreams();
       bound.server.closeAllConnections?.();
-      await Promise.all([stopped, bound.mcpGateway.cli.shutdown()]);
+      await Promise.all([stopped, bound.shutdownSupervisors()]);
       await bound.mcpGateway.mailbox.drainExecutions();
       if (ownsRegistry) registry.pluginHost.dispose();
+      sharedAppLogger.info("server", "服务已停止", { instanceId, port: bound.port });
+      await sharedAppLogger.flush();
     })());
 
-  return { server: bound.server, bindAddress, port: bound.port, url, shutdown };
+  return {
+    server: bound.server,
+    bindAddress,
+    port: bound.port,
+    url,
+    instanceId,
+    getRunningTaskCount: bound.getRunningTaskCount,
+    shutdown,
+  };
 }
 
 export function startArchiveServer(options: ArchiveHttpServerOptions = {}): http.Server {

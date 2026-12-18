@@ -10,6 +10,16 @@ export interface ProductConfig {
   copyrightYear: string;
   version: string;
   repositoryUrl: string;
+  themeRepositoryUrl?: string;
+  displayVersion?: string;
+  gitCommit?: string | null;
+  gitBranch?: string | null;
+  gitDirty?: boolean;
+  buildTime?: string;
+  bundledPlugins?: string[];
+  bundledThemes?: string[];
+  defaultStyle?: string;
+  defaultThemeId?: string;
 }
 
 export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
@@ -43,4 +53,8 @@ export const PRODUCT: ProductConfig = getProductConfig();
 
 export function formatProductCopyright(product: ProductConfig = getProductConfig()): string {
   return `©${product.author}, ${product.copyrightYear}`;
+}
+
+export function formatProductDisplayVersion(product: ProductConfig = getProductConfig()): string {
+  return product.displayVersion?.trim() || product.version;
 }

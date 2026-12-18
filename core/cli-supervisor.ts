@@ -457,6 +457,10 @@ export class CliSupervisor {
 
   constructor(private readonly runner: typeof runCli = runCli) {}
 
+  get activeCount(): number {
+    return this.active.size;
+  }
+
   async run(item: ContextMail, options: CliRunOptions = {}) {
     if (this.controller.signal.aborted) throw new Error("服务正在退出，任务已保留");
     const task = this.runner(item, { ...options, signal: this.controller.signal });

@@ -52,13 +52,14 @@ export function sendJson(
 
 export function readJsonBody(
   req: http.IncomingMessage,
+  maxBytes = 1024 * 1024,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
-      if (total > 1024 * 1024) {
+      if (total > maxBytes) {
         req.destroy();
         reject(new Error("请求体过大"));
         return;

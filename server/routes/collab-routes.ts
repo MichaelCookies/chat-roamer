@@ -39,12 +39,16 @@ export interface CollabRouteContext {
 }
 
 async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
-  const { pathname, server, port, baseUrl, userHome, registry, mcpGateway, mailbox, url, res } = ctx;
+  const { pathname, server, port, baseUrl, userHome, registry, mcpGateway, mailbox, launch, url, res } = ctx;
   if (pathname === "/api/clients/status") {
     const address = server.address();
     const cfg = mcpGateway.getStatus(baseUrl).config;
     sendJson(res, 200, {
-      clients: await inspectClientConnections(userHome, registry.pluginHost),
+      clients: await inspectClientConnections(userHome, registry.pluginHost, {
+        expectedEndpoint: `${baseUrl}/mcp`,
+        expectedLaunch: launch,
+        activeClientIds: mcpGateway.getActiveClientHarnesses(),
+      }),
       activePort: address && typeof address === "object" ? address.port : port,
       preferredPort: cfg.preferredPort,
     });
@@ -188,7 +192,19 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const action = body.action;
       if (action !== "install" && action !== "uninstall") throw new Error("请选择连接或断开");
       const endpoint = `${baseUrl}/mcp`;
-      sendJson(res, 200, await connectClientGlobal(client, launch, endpoint, action, userHome, registry.pluginHost));
+      sendJson(
+        res,
+        200,
+        await connectClientGlobal(
+          client,
+          launch,
+          endpoint,
+          action,
+          userHome,
+          registry.pluginHost,
+          ctx.mcpGateway.getActiveClientHarnesses(),
+        ),
+      );
     } else if (pathname === "/api/mailbox/enqueue") {
       const enqueuePayload = await registry.withChannel(body);
       sendJson(res, 200, await mailbox.enqueue(enqueuePayload, "web"));

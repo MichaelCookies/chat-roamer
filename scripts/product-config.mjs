@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -38,6 +39,22 @@ function assertSafeIdentifier(value, field, pattern = SAFE_ID_RE) {
   return s;
 }
 
+function assertSafeIdentifierList(value, field) {
+  if (!Array.isArray(value)) {
+    throw new Error(`配置字段 "${field}" 必须是字符串数组`);
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of value) {
+    const valid = assertSafeIdentifier(item, field);
+    if (!seen.has(valid)) {
+      seen.add(valid);
+      out.push(valid);
+    }
+  }
+  return out;
+}
+
 export function validateProductConfig(candidate) {
   if (!candidate || typeof candidate !== "object") {
     throw new Error("无效的 product 配置对象");
@@ -46,10 +63,17 @@ export function validateProductConfig(candidate) {
     candidate.repositoryUrl === undefined || candidate.repositoryUrl === null
       ? ""
       : String(candidate.repositoryUrl).trim();
+  const rawThemeRepo =
+    candidate.themeRepositoryUrl === undefined || candidate.themeRepositoryUrl === null
+      ? ""
+      : String(candidate.themeRepositoryUrl).trim();
+  if (rawThemeRepo && !/^https?:\/\/\S+$/i.test(rawThemeRepo)) {
+    throw new Error(`配置字段 "themeRepositoryUrl" (${rawThemeRepo}) 必须是合法的 http(s):// URL 或空字符串`);
+  }
   if (rawRepo && !/^https?:\/\/\S+$/i.test(rawRepo)) {
     throw new Error(`配置字段 "repositoryUrl" (${rawRepo}) 必须是合法的 http(s):// URL 或空字符串`);
   }
-  return {
+  const out = {
     appId: assertSafeIdentifier(candidate.appId, "appId"),
     packageName: assertSafeIdentifier(candidate.packageName, "packageName", SAFE_PKG_RE),
     productName: assertNonEmptyString(candidate.productName, "productName"),
@@ -61,7 +85,66 @@ export function validateProductConfig(candidate) {
     copyrightYear: assertNonEmptyString(String(candidate.copyrightYear ?? ""), "copyrightYear"),
     version: assertNonEmptyString(candidate.version, "version"),
     repositoryUrl: rawRepo,
+    ...(rawThemeRepo ? { themeRepositoryUrl: rawThemeRepo } : {}),
   };
+  if (typeof candidate.displayVersion === "string" && candidate.displayVersion.trim()) {
+    out.displayVersion = candidate.displayVersion.trim();
+  }
+  if (candidate.gitCommit === null) out.gitCommit = null;
+  else if (typeof candidate.gitCommit === "string" && candidate.gitCommit.trim()) {
+    out.gitCommit = candidate.gitCommit.trim();
+  }
+  if (candidate.gitBranch === null) out.gitBranch = null;
+  else if (typeof candidate.gitBranch === "string" && candidate.gitBranch.trim()) {
+    out.gitBranch = candidate.gitBranch.trim();
+  }
+  if (typeof candidate.gitDirty === "boolean") {
+    out.gitDirty = candidate.gitDirty;
+  }
+  if (typeof candidate.buildTime === "string" && candidate.buildTime.trim()) {
+    out.buildTime = candidate.buildTime.trim();
+  }
+  if (candidate.bundledPlugins !== undefined) {
+    out.bundledPlugins = assertSafeIdentifierList(candidate.bundledPlugins, "bundledPlugins");
+  }
+  if (candidate.bundledThemes !== undefined) {
+    out.bundledThemes = assertSafeIdentifierList(candidate.bundledThemes, "bundledThemes");
+  }
+  if (typeof candidate.defaultStyle === "string" && candidate.defaultStyle.trim()) {
+    out.defaultStyle = assertSafeIdentifier(candidate.defaultStyle, "defaultStyle");
+  }
+  if (typeof candidate.defaultThemeId === "string" && candidate.defaultThemeId.trim()) {
+    out.defaultThemeId = assertSafeIdentifier(candidate.defaultThemeId, "defaultThemeId");
+  }
+  return out;
+}
+
+export function probeGitVersionMeta(rootDir = process.cwd()) {
+  const absRoot = path.resolve(rootDir);
+  if (!fs.existsSync(path.join(absRoot, ".git"))) {
+    return { gitCommit: null, gitBranch: null, gitDirty: false };
+  }
+  try {
+    const opts = { cwd: absRoot, encoding: "utf-8", timeout: 2500, windowsHide: true };
+    const rev = spawnSync("git", ["rev-parse", "--short=7", "HEAD"], opts);
+    if (rev.status !== 0 || typeof rev.stdout !== "string" || !rev.stdout.trim()) {
+      return { gitCommit: null, gitBranch: null, gitDirty: false };
+    }
+    const gitCommit = rev.stdout.trim();
+    const branchRes = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], opts);
+    const gitBranch =
+      branchRes.status === 0 && typeof branchRes.stdout === "string" && branchRes.stdout.trim()
+        ? branchRes.stdout.trim()
+        : null;
+    const statusRes = spawnSync("git", ["status", "--porcelain"], opts);
+    const gitDirty =
+      statusRes.status === 0 && typeof statusRes.stdout === "string"
+        ? statusRes.stdout.trim().length > 0
+        : false;
+    return { gitCommit, gitBranch, gitDirty };
+  } catch {
+    return { gitCommit: null, gitBranch: null, gitDirty: false };
+  }
 }
 
 export function parseProductCliArgs(argv = process.argv.slice(2), env = process.env) {
@@ -69,10 +152,16 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
   let configPath = env.ROAMER_CONFIG?.trim() || "";
   let dataFolder = env.ROAMER_DATA_FOLDER?.trim() || "";
   let outDir = env.ROAMER_OUT_DIR?.trim() || "";
+  let versionMeta = env.ROAMER_VERSION_META?.trim() || "auto";
   let shareData = false;
   let isolateData = false;
   let select = false;
   let noPrompt = false;
+  let release = false;
+  let clean = false;
+  let cleanRelease = false;
+  let cleanAll = false;
+  let keepRelease = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -94,6 +183,10 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
       outDir = arg.slice("--out-dir=".length).trim();
     } else if (arg.startsWith("O=")) {
       outDir = arg.slice("O=".length).trim();
+    } else if (arg === "--version-meta" && i + 1 < argv.length) {
+      versionMeta = argv[++i].trim();
+    } else if (arg.startsWith("--version-meta=")) {
+      versionMeta = arg.slice("--version-meta=".length).trim();
     } else if (arg === "--share-data") {
       shareData = true;
     } else if (arg === "--isolate-data") {
@@ -102,10 +195,39 @@ export function parseProductCliArgs(argv = process.argv.slice(2), env = process.
       select = true;
     } else if (arg === "--no-prompt") {
       noPrompt = true;
+    } else if (arg === "--release") {
+      release = true;
+    } else if (arg === "--clean" || arg === "--rebuild") {
+      clean = true;
+    } else if (arg === "--clean-release") {
+      cleanRelease = true;
+    } else if (arg === "--clean-all") {
+      cleanAll = true;
+    } else if (arg === "--keep-release") {
+      keepRelease = true;
     }
   }
 
-  return { profile, configPath, dataFolder, outDir, shareData, isolateData, select, noPrompt };
+  if (versionMeta !== "auto" && versionMeta !== "none") {
+    throw new Error(`--version-meta 仅支持 auto 或 none，收到：${versionMeta}`);
+  }
+
+  return {
+    profile,
+    configPath,
+    dataFolder,
+    outDir,
+    versionMeta,
+    shareData,
+    isolateData,
+    select,
+    noPrompt,
+    release,
+    clean,
+    cleanRelease,
+    cleanAll,
+    keepRelease,
+  };
 }
 
 export function resolveBuildPaths(rootDir = process.cwd(), profileId = "default", outDir = "") {
@@ -137,7 +259,7 @@ export function resolveBuildPaths(rootDir = process.cwd(), profileId = "default"
   };
 }
 
-function readPackageVersion(rootDir) {
+export function readPackageVersion(rootDir = process.cwd()) {
   const pkgPath = path.join(rootDir, "package.json");
   if (!fs.existsSync(pkgPath)) return "1.1.0";
   const pkg = readJsonObject(pkgPath, "package.json");
@@ -241,6 +363,13 @@ export function resolveProductConfig(options = {}) {
   const configPath = options.configPath?.trim() || "";
   const dataFolder = options.dataFolder?.trim() || "";
   const outDir = options.outDir?.trim() || "";
+  const versionMeta =
+    options.versionMeta === "none" || options.versionMeta === "auto"
+      ? options.versionMeta
+      : env.ROAMER_VERSION_META?.trim() === "none"
+        ? "none"
+        : "auto";
+  const release = Boolean(options.release);
   const shareData = Boolean(options.shareData);
   const isolateData = Boolean(options.isolateData);
 
@@ -248,7 +377,16 @@ export function resolveProductConfig(options = {}) {
     throw new Error("--share-data 与 --isolate-data 不能同时使用");
   }
 
-  const hasExplicitOverride = Boolean(profile || configPath || dataFolder || outDir || shareData || isolateData);
+  const hasExplicitOverride = Boolean(
+    profile ||
+      configPath ||
+      dataFolder ||
+      outDir ||
+      shareData ||
+      isolateData ||
+      options.versionMeta ||
+      release,
+  );
   if (!hasExplicitOverride && env.ROAMER_PRODUCT_JSON?.trim()) {
     const parsed = JSON.parse(env.ROAMER_PRODUCT_JSON);
     const valid = validateProductConfig(parsed);
@@ -296,6 +434,20 @@ export function resolveProductConfig(options = {}) {
     merged.dataFolderName = dataFolder;
   }
 
+  const gitMeta = probeGitVersionMeta(rootDir);
+  if (release && gitMeta.gitDirty) {
+    throw new Error("正式发版模式 (--release) 要求 Git 工作区干净，请先提交或清理未提交更改");
+  }
+  const displayVersion =
+    versionMeta === "auto" && gitMeta.gitCommit
+      ? `${merged.version}+g${gitMeta.gitCommit}${gitMeta.gitDirty ? ".dirty" : ""}`
+      : merged.version;
+  merged.displayVersion = displayVersion;
+  merged.gitCommit = gitMeta.gitCommit;
+  merged.gitBranch = gitMeta.gitBranch;
+  merged.gitDirty = gitMeta.gitDirty;
+  merged.buildTime = merged.buildTime || new Date().toISOString();
+
   return {
     product: validateProductConfig(merged),
     profileId,
@@ -322,7 +474,15 @@ export async function promptInteractiveProductConfig({
   if (!shouldPrompt) {
     const resolved = resolveProductConfig({ rootDir, ...cliOpts });
     printProductSummary(resolved);
-    return resolved;
+    return {
+      ...resolved,
+      cleanupOpts: {
+        clean: Boolean(cliOpts.clean),
+        cleanRelease: Boolean(cliOpts.cleanRelease),
+        cleanAll: Boolean(cliOpts.cleanAll),
+        keepRelease: Boolean(cliOpts.keepRelease),
+      },
+    };
   }
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -380,17 +540,42 @@ export async function promptInteractiveProductConfig({
       }
     }
 
+    let clean = Boolean(cliOpts.clean);
+    let cleanRelease = Boolean(cliOpts.cleanRelease);
+    const cleanAll = Boolean(cliOpts.cleanAll);
+    let keepRelease = Boolean(cliOpts.keepRelease);
+
+    if (isDesktopBuild && !clean && !cleanRelease && !cleanAll && !keepRelease) {
+      console.log("\n=== 选择安装包输出目录清理策略（直接回车默认 [0]）===");
+      console.log("  [0] 仅覆盖当前版本（默认清理旧安装包成品 release/）");
+      console.log("  [1] 整目录彻底重建（--clean，清空当前 Profile 的 dist/ 与 release/）");
+      console.log("  [2] 保留历史安装包成品（--keep-release）");
+      const cleanAnswer = (await rl.question("请输入编号 [0]: ")).trim();
+      if (cleanAnswer === "1") {
+        clean = true;
+      } else if (cleanAnswer === "2") {
+        keepRelease = true;
+      } else if (cleanAnswer && cleanAnswer !== "0") {
+        throw new Error(`无效编号: ${cleanAnswer}`);
+      }
+    }
+
     const resolved = resolveProductConfig({
       rootDir,
       profile: selectedProfile,
       configPath: cliOpts.configPath,
       outDir: cliOpts.outDir,
+      versionMeta: cliOpts.versionMeta,
+      release: cliOpts.release,
       shareData,
       isolateData,
       dataFolder,
     });
     printProductSummary(resolved);
-    return resolved;
+    return {
+      ...resolved,
+      cleanupOpts: { clean, cleanRelease, cleanAll, keepRelease },
+    };
   } finally {
     rl.close();
   }
@@ -399,9 +584,47 @@ export async function promptInteractiveProductConfig({
 export function printProductSummary({ product, profileId, paths }) {
   const outLabel = paths?.relOutRoot || `build/${profileId}`;
   const releaseLabel = paths?.relReleaseDir || `build/${profileId}/release`;
+  const displayVer = product.displayVersion || product.version;
   console.log(
-    `[product] profile=${profileId} | out=${outLabel} | name=${product.productName} | appId=${product.appId} | data=%APPDATA%/${product.dataFolderName} | artifact=${releaseLabel}/${product.artifactPrefix}-Setup-${product.version}.exe`,
+    `[product] profile=${profileId} | out=${outLabel} | name=${product.productName} | version=${displayVer} | appId=${product.appId} | data=%APPDATA%/${product.dataFolderName} | artifact=${releaseLabel}/${product.artifactPrefix}-Setup-${product.version}.exe`,
   );
+}
+
+export function applyBuildCleanup(
+  rootDir = process.cwd(),
+  buildPaths = resolveBuildPaths(rootDir),
+  cliOpts = {},
+  options = {},
+) {
+  const absRoot = path.resolve(rootDir);
+  const removed = [];
+  const safeRemove = (targetPath) => {
+    const resolved = path.resolve(targetPath);
+    const rel = path.relative(absRoot, resolved);
+    if (!rel || rel === "." || rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new Error(`拒绝清理工作区外的路径：${targetPath}`);
+    }
+    if (fs.existsSync(resolved)) {
+      fs.rmSync(resolved, { recursive: true, force: true });
+      removed.push(resolved);
+    }
+  };
+
+  if (cliOpts.cleanAll) {
+    for (const dir of ["build", "dist", "release"]) {
+      safeRemove(path.join(absRoot, dir));
+    }
+    return { action: "clean-all", removed };
+  }
+  if (cliOpts.clean) {
+    safeRemove(buildPaths.outRoot);
+    return { action: "clean", removed };
+  }
+  if (cliOpts.cleanRelease || (options.isDesktopBuild && !cliOpts.keepRelease)) {
+    safeRemove(buildPaths.releaseDir);
+    return { action: "clean-release", removed };
+  }
+  return { action: "none", removed };
 }
 
 export function buildElectronBuilderConfig(
@@ -431,12 +654,14 @@ export function buildElectronBuilderConfig(
       "!node_modules/**/*",
       { from: `${relDist}/client`, to: "dist/client", filter: ["**/*"] },
       { from: `${relDist}/server`, to: "dist/server", filter: ["**/*"] },
+      { from: `${relDist}/cli`, to: "dist/cli", filter: ["**/*"] },
       { from: `${relDist}/plugins`, to: "dist/plugins", filter: ["**/*"] },
     ],
     asar: true,
     asarUnpack: [
       `${relDist}/client/**/*`,
       `${relDist}/server/**/*`,
+      `${relDist}/cli/**/*`,
       `${relDist}/plugins/**/*`,
       "desktop/server-worker.mjs",
     ],

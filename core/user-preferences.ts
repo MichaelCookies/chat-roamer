@@ -1,0 +1,66 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export interface UserPreferencesSnapshot {
+  onboardingCompleted: boolean;
+  lastSeenVersion: string;
+  updatedAt: string;
+}
+
+export interface UserPreferencesPatch {
+  onboardingCompleted?: boolean;
+  lastSeenVersion?: string;
+}
+
+export class UserPreferencesStore {
+  private readonly filePath: string;
+
+  constructor(dataDir: string) {
+    this.filePath = path.join(path.resolve(dataDir), "preferences.json");
+  }
+
+  getSnapshot(): UserPreferencesSnapshot {
+    try {
+      if (!fs.existsSync(this.filePath)) {
+        return {
+          onboardingCompleted: false,
+          lastSeenVersion: "",
+          updatedAt: "",
+        };
+      }
+      const raw = JSON.parse(fs.readFileSync(this.filePath, "utf-8")) as Partial<UserPreferencesSnapshot>;
+      return {
+        onboardingCompleted: Boolean(raw?.onboardingCompleted),
+        lastSeenVersion:
+          typeof raw?.lastSeenVersion === "string" ? raw.lastSeenVersion.trim().slice(0, 64) : "",
+        updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : "",
+      };
+    } catch {
+      return {
+        onboardingCompleted: false,
+        lastSeenVersion: "",
+        updatedAt: "",
+      };
+    }
+  }
+
+  update(patch: UserPreferencesPatch): UserPreferencesSnapshot {
+    const prev = this.getSnapshot();
+    const next: UserPreferencesSnapshot = {
+      onboardingCompleted:
+        typeof patch.onboardingCompleted === "boolean"
+          ? patch.onboardingCompleted
+          : prev.onboardingCompleted,
+      lastSeenVersion:
+        typeof patch.lastSeenVersion === "string"
+          ? patch.lastSeenVersion.trim().slice(0, 64)
+          : prev.lastSeenVersion,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+    const tmp = `${this.filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf-8");
+    fs.renameSync(tmp, this.filePath);
+    return next;
+  }
+}

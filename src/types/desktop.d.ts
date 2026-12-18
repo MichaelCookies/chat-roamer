@@ -11,6 +11,15 @@ export interface SetDataDirectoryResult {
   error?: string;
 }
 
+export type DesktopCloseBehavior = "ask" | "tray" | "quit";
+
+export interface DesktopTraySettings {
+  closeBehavior: DesktopCloseBehavior;
+  closeToTray: boolean;
+  autoLaunch: boolean;
+  canAutoLaunch: boolean;
+}
+
 export interface ArchiveDesktopBridge {
   isDesktop: boolean;
   platform?: string;
@@ -18,6 +27,19 @@ export interface ArchiveDesktopBridge {
   getDataStorage?: () => Promise<DesktopDataStorageInfo | null>;
   openDataDirectory?: () => Promise<string | null>;
   setDataDirectory?: (targetDir: string | null) => Promise<SetDataDirectoryResult>;
+  getTraySettings?: () => Promise<DesktopTraySettings | null>;
+  setTraySettings?: (patch: {
+    closeBehavior?: DesktopCloseBehavior;
+    closeToTray?: boolean;
+    autoLaunch?: boolean;
+  }) => Promise<DesktopTraySettings | null>;
+  resolveClosePrompt?: (payload: {
+    action: "tray" | "quit" | "cancel";
+    remember: boolean;
+  }) => Promise<{ ok: boolean }>;
+  onCloseRequested?: (
+    listener: (payload: { runningTaskCount: number }) => void,
+  ) => () => void;
   restartApp?: () => Promise<void>;
   setTitleBarOverlay?: (opts: {
     color: string;

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 
 function resolveUnpackedDistDir(appPath, isPackaged) {
   if (isPackaged) {
@@ -65,6 +65,7 @@ const BASE_USER_DATA_DIR = path.join(app.getPath("appData"), PRODUCT.dataFolderN
 app.setPath("userData", BASE_USER_DATA_DIR);
 const DEFAULT_APP_DATA_DIR = path.join(BASE_USER_DATA_DIR, "data");
 const STORAGE_CONFIG_FILE = path.join(BASE_USER_DATA_DIR, "storage-config.json");
+const DESKTOP_PREFS_FILE = path.join(BASE_USER_DATA_DIR, "desktop-prefs.json");
 
 const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) {
@@ -79,9 +80,91 @@ app.commandLine.appendSwitch(
 );
 
 let mainWindow = null;
+let closePromptListenerReady = false;
 let serverWorker = null;
 let workerShuttingDown = false;
 let appBaseUrl = "";
+let activePort = 0;
+let runningTaskCount = 0;
+let tray = null;
+let isQuitting = false;
+let sessionEnding = false;
+let serviceStartPromise = null;
+
+function hasTrayArg(argv) {
+  return Array.isArray(argv) && argv.some((arg) => arg === "--tray" || arg === "--background");
+}
+
+function normalizeCloseBehavior(rawBehavior, legacyCloseToTray) {
+  if (rawBehavior === "ask" || rawBehavior === "tray" || rawBehavior === "quit") {
+    return rawBehavior;
+  }
+  if (typeof legacyCloseToTray === "boolean") {
+    return legacyCloseToTray ? "tray" : "quit";
+  }
+  return "ask";
+}
+
+function readDesktopPrefs() {
+  const defaults = { closeBehavior: "ask", closeToTray: true, autoLaunch: false };
+  try {
+    if (!fs.existsSync(DESKTOP_PREFS_FILE)) return defaults;
+    const raw = JSON.parse(fs.readFileSync(DESKTOP_PREFS_FILE, "utf-8"));
+    const closeBehavior = normalizeCloseBehavior(raw?.closeBehavior, raw?.closeToTray);
+    return {
+      closeBehavior,
+      closeToTray: closeBehavior !== "quit",
+      autoLaunch: typeof raw?.autoLaunch === "boolean" ? raw.autoLaunch : defaults.autoLaunch,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeDesktopPrefs(patch) {
+  const prev = readDesktopPrefs();
+  const nextBehavior =
+    patch?.closeBehavior === "ask" || patch?.closeBehavior === "tray" || patch?.closeBehavior === "quit"
+      ? patch.closeBehavior
+      : typeof patch?.closeToTray === "boolean"
+        ? patch.closeToTray
+          ? "tray"
+          : "quit"
+        : prev.closeBehavior;
+  const next = {
+    closeBehavior: nextBehavior,
+    closeToTray: nextBehavior !== "quit",
+    autoLaunch: typeof patch?.autoLaunch === "boolean" ? patch.autoLaunch : prev.autoLaunch,
+  };
+  fs.mkdirSync(BASE_USER_DATA_DIR, { recursive: true });
+  const tmp = `${DESKTOP_PREFS_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf-8");
+  fs.renameSync(tmp, DESKTOP_PREFS_FILE);
+  return next;
+}
+
+function applyAutoLaunchSetting(prefs) {
+  if (!app.isPackaged || process.platform !== "win32") return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(prefs.autoLaunch),
+      path: process.execPath,
+      args: ["--tray"],
+    });
+  } catch {
+    // ignore OS login item update failures
+  }
+}
+
+function buildTraySettingsPayload() {
+  const prefs = readDesktopPrefs();
+  return {
+    closeBehavior: prefs.closeBehavior,
+    closeToTray: prefs.closeToTray,
+    autoLaunch: prefs.autoLaunch,
+    canAutoLaunch: Boolean(app.isPackaged && process.platform === "win32"),
+  };
+}
 
 function isDirectoryWritable(dirPath) {
   try {
@@ -226,6 +309,7 @@ function startServerWorker(paths, preferredPort) {
       if (msg.type === "ready") {
         settled = true;
         cleanupStartup();
+        runningTaskCount = Math.max(0, Number(msg.runningCount) || 0);
         resolve({ url: msg.url, port: msg.port });
       } else if (msg.type === "error") {
         settled = true;
@@ -249,6 +333,12 @@ function startServerWorker(paths, preferredPort) {
     };
 
     worker.on("message", onMessage);
+    worker.on("message", (msg) => {
+      if (msg && msg.type === "task-count") {
+        runningTaskCount = Math.max(0, Number(msg.count) || 0);
+        refreshTrayMenu();
+      }
+    });
     worker.on("error", onStartupError);
     worker.on("exit", onStartupExit);
     worker.on("error", (err) => {
@@ -320,17 +410,141 @@ function readPreferredDesktopPort(dataDir) {
   return 18180;
 }
 
-async function createMainWindow() {
+async function ensureService() {
+  if (serverWorker && appBaseUrl) {
+    return { url: appBaseUrl, port: activePort };
+  }
+  if (serviceStartPromise) {
+    return serviceStartPromise;
+  }
+  serviceStartPromise = (async () => {
+    const paths = resolveDesktopPaths();
+    process.env.ARCHIVE_DATA_DIR = paths.dataDir;
+    process.env.ARCHIVE_CLIENT_DIR = paths.clientDistDir;
+    const preferredPort = Number(
+      process.env.PORT || process.env.WEB_DEV_PORT || readPreferredDesktopPort(paths.dataDir),
+    );
+    const started = await startServerWorker(paths, preferredPort);
+    appBaseUrl = started.url;
+    activePort = started.port;
+    applyAutoLaunchSetting(readDesktopPrefs());
+    refreshTrayMenu();
+    return started;
+  })();
+  try {
+    return await serviceStartPromise;
+  } finally {
+    serviceStartPromise = null;
+  }
+}
+
+function createTrayIcon() {
   const paths = resolveDesktopPaths();
-  process.env.ARCHIVE_DATA_DIR = paths.dataDir;
-  process.env.ARCHIVE_CLIENT_DIR = paths.clientDistDir;
+  const iconPath = path.join(paths.appPath, "desktop", "assets", "icon.png");
+  let image = nativeImage.createFromPath(iconPath);
+  if (image.isEmpty()) {
+    return nativeImage.createEmpty();
+  }
+  if (process.platform === "win32") {
+    image = image.resize({ width: 16, height: 16 });
+  }
+  return image;
+}
 
-  const preferredPort = Number(
-    process.env.PORT || process.env.WEB_DEV_PORT || readPreferredDesktopPort(paths.dataDir),
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const statusLabel =
+    runningTaskCount > 0
+      ? `后台任务执行中 (${runningTaskCount})`
+      : activePort
+        ? `后台服务运行中 (端口 ${activePort})`
+        : "后台服务准备中";
+  tray.setToolTip(
+    runningTaskCount > 0
+      ? `${PRODUCT.productName}（${runningTaskCount} 个后台任务运行中）`
+      : PRODUCT.productName,
   );
-  const started = await startServerWorker(paths, preferredPort);
-  appBaseUrl = started.url;
+  const menu = Menu.buildFromTemplate([
+    {
+      label: "打开主界面",
+      click: () => {
+        void ensureWindow();
+      },
+    },
+    {
+      label: statusLabel,
+      enabled: false,
+    },
+    { type: "separator" },
+    {
+      label: `退出${PRODUCT.productName}`,
+      click: () => {
+        void requestQuit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
 
+function ensureTray() {
+  if (tray && !tray.isDestroyed()) {
+    refreshTrayMenu();
+    return tray;
+  }
+  tray = new Tray(createTrayIcon());
+  tray.on("click", () => {
+    void ensureWindow();
+  });
+  tray.on("double-click", () => {
+    void ensureWindow();
+  });
+  refreshTrayMenu();
+  return tray;
+}
+
+async function confirmProceedWithActiveTasks(actionLabel) {
+  if (runningTaskCount <= 0) return true;
+  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+  const result = await dialog.showMessageBox(owner, {
+    type: "warning",
+    buttons: ["继续并中断任务", "取消"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: `${PRODUCT.productName}正在执行后台任务`,
+    message: `当前有 ${runningTaskCount} 个本地 CLI 续跑或新建任务正在运行，${actionLabel}将中断这些任务。是否继续？`,
+  });
+  return result.response === 0;
+}
+
+async function requestQuit(options = {}) {
+  if (isQuitting) return;
+  if (!options.skipTaskConfirm) {
+    const proceed = await confirmProceedWithActiveTasks("退出程序");
+    if (!proceed) return;
+  }
+  isQuitting = true;
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
+  }
+  await stopServerWorker();
+  app.quit();
+}
+
+async function ensureWindow() {
+  await ensureService();
+  ensureTray();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    return mainWindow;
+  }
+
+  const paths = resolveDesktopPaths();
   const isWin = process.platform === "win32";
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -375,15 +589,51 @@ async function createMainWindow() {
     }
   });
 
+  closePromptListenerReady = false;
+  mainWindow.webContents.on("did-start-loading", () => {
+    closePromptListenerReady = false;
+  });
+
   mainWindow.once("ready-to-show", () => {
     mainWindow?.show();
   });
 
+  mainWindow.on("close", (event) => {
+    if (isQuitting || sessionEnding) return;
+    const prefs = readDesktopPrefs();
+    if (prefs.closeBehavior === "tray") {
+      event.preventDefault();
+      mainWindow?.hide();
+      ensureTray();
+      return;
+    }
+    if (prefs.closeBehavior === "quit") {
+      event.preventDefault();
+      void requestQuit();
+      return;
+    }
+    event.preventDefault();
+    if (!closePromptListenerReady) {
+      mainWindow?.hide();
+      ensureTray();
+      return;
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.webContents.send("archive:close-requested", {
+        runningTaskCount,
+      });
+    }
+  });
+
   mainWindow.on("closed", () => {
+    closePromptListenerReady = false;
     mainWindow = null;
   });
 
   await mainWindow.loadURL(appBaseUrl);
+  return mainWindow;
 }
 
 ipcMain.handle("archive:pick-directory", async (event, defaultPath) => {
@@ -472,6 +722,15 @@ ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
     return { ok: true, restarted: false };
   }
 
+  const proceed = await confirmProceedWithActiveTasks("切换数据目录并重启");
+  if (!proceed) {
+    return { ok: false, error: "已取消操作，后台任务仍在运行" };
+  }
+  isQuitting = true;
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
+  }
   await stopServerWorker();
   for (const filename of ["meta.json", "sources.json", "mcp.json", "mailbox.json"]) {
     const srcFile = path.join(paths.dataDir, filename);
@@ -498,27 +757,85 @@ ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
   return { ok: true, restarted: true };
 });
 
+ipcMain.on("archive:close-listener-ready", (event, ready) => {
+  if (!isTrustedIpcSender(event)) return;
+  closePromptListenerReady = Boolean(ready);
+});
+
+ipcMain.handle("archive:get-tray-settings", (event) => {
+  if (!isTrustedIpcSender(event)) return null;
+  return buildTraySettingsPayload();
+});
+
+ipcMain.handle("archive:set-tray-settings", (event, patch) => {
+  if (!isTrustedIpcSender(event) || !patch || typeof patch !== "object") return null;
+  const next = writeDesktopPrefs({
+    closeBehavior:
+      patch.closeBehavior === "ask" || patch.closeBehavior === "tray" || patch.closeBehavior === "quit"
+        ? patch.closeBehavior
+        : undefined,
+    closeToTray: typeof patch.closeToTray === "boolean" ? patch.closeToTray : undefined,
+    autoLaunch: typeof patch.autoLaunch === "boolean" ? patch.autoLaunch : undefined,
+  });
+  applyAutoLaunchSetting(next);
+  refreshTrayMenu();
+  return buildTraySettingsPayload();
+});
+
+ipcMain.handle("archive:resolve-close-prompt", async (event, payload) => {
+  if (!isTrustedIpcSender(event) || !payload || typeof payload !== "object") return { ok: false };
+  const action = payload.action;
+  if (action !== "tray" && action !== "quit" && action !== "cancel") {
+    return { ok: false };
+  }
+  if (action === "cancel") {
+    return { ok: true };
+  }
+  if (payload.remember === true) {
+    writeDesktopPrefs({ closeBehavior: action });
+    refreshTrayMenu();
+  }
+  if (action === "tray") {
+    mainWindow?.hide();
+    ensureTray();
+    return { ok: true };
+  }
+  setTimeout(() => {
+    void requestQuit({ skipTaskConfirm: true });
+  }, 10);
+  return { ok: true };
+});
+
 ipcMain.handle("archive:restart-app", async (event) => {
   if (!isTrustedIpcSender(event)) return;
+  const proceed = await confirmProceedWithActiveTasks("重启应用");
+  if (!proceed) return;
+  isQuitting = true;
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
+  }
   await stopServerWorker();
   app.relaunch();
   app.exit(0);
 });
 
-app.on("second-instance", () => {
-  if (!mainWindow) return;
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
-  }
-  mainWindow.focus();
+app.on("second-instance", (_event, commandLine) => {
+  if (hasTrayArg(commandLine)) return;
+  void ensureWindow();
 });
 
 app.whenReady().then(async () => {
   try {
-    await createMainWindow();
+    await ensureService();
+    ensureTray();
+    if (!hasTrayArg(process.argv)) {
+      await ensureWindow();
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     dialog.showErrorBox(`${PRODUCT.productName}启动失败`, msg);
+    isQuitting = true;
     await stopServerWorker();
     app.quit();
   }
@@ -528,13 +845,26 @@ let quitHandled = false;
 app.on("before-quit", (event) => {
   if (quitHandled || !serverWorker) return;
   event.preventDefault();
+  isQuitting = true;
   quitHandled = true;
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
+  }
   void stopServerWorker().finally(() => {
     app.quit();
   });
 });
 
+app.on("session-end", () => {
+  sessionEnding = true;
+  isQuitting = true;
+});
+
 app.on("window-all-closed", () => {
+  if (!isQuitting && readDesktopPrefs().closeBehavior !== "quit") {
+    return;
+  }
   if (process.platform !== "darwin") {
     app.quit();
   }

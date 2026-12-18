@@ -22,6 +22,7 @@
     "check": "node scripts/tasks.mjs check",
     "build:client": "node scripts/tasks.mjs build:client",
     "build:server": "node scripts/tasks.mjs build:server",
+    "build:core": "node scripts/tasks.mjs build:core",
     "build": "node scripts/tasks.mjs build",
     "clean": "node scripts/tasks.mjs clean",
     "clean:all": "node scripts/tasks.mjs clean:all",

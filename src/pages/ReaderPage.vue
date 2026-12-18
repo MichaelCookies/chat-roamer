@@ -55,7 +55,7 @@ let unmounted = false;
 const sourceId = computed(() =>
   typeof route.params.sourceId === "string" && route.params.sourceId
     ? route.params.sourceId
-    : sources.enabledPlugins.value[0]?.id ?? "",
+    : sources.preferredSourceId.value,
 );
 const conversationId = computed(() => (typeof route.params.id === "string" ? route.params.id : ""));
 const activePlugin = computed(() => sources.getPlugin(sourceId.value));
@@ -235,6 +235,7 @@ async function loadConversation() {
 
     creatingWait.value = false;
     detail.value = loaded;
+    void sources.recordSourceVisit(sourceId.value);
     viewport.activeTurn.value = loaded.messages[0]?.turnNumber ?? 1;
     viewport.unlockManualScroll();
     document.title = `${loaded.title} ${activePlugin.value?.title || PRODUCT.productName}`;

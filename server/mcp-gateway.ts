@@ -20,8 +20,9 @@ import {
   resolveMailWorkspaceCwd,
   CliSupervisor,
 } from "./context-cli";
-import { resolveDefaultStdioEntryPath } from "./env";
+import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "./env";
 import { McpConfigStore } from "./mcp-config";
+import { formatProductDisplayVersion } from "../shared/product";
 import {
   buildEffectiveMcpTools,
   UNIFIED_MCP_TOOLS,
@@ -114,7 +115,7 @@ export class McpGateway {
       options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
   }
 
-  private resolveStdioLaunchSpec(baseUrl: string): {
+  private resolveStdioLaunchSpec(_baseUrl: string): {
     stdioCommand: string;
     stdioArgs: string[];
     stdioEnv: Record<string, string>;
@@ -125,10 +126,27 @@ export class McpGateway {
         ? [...this.stdioArgs]
         : ["--no-warnings", this.stdioEntryPath],
       stdioEnv: {
+        ARCHIVE_DATA_DIR: this.registry.pluginHost.dataDir ?? resolveAppDataDir(),
         ...(this.stdioEnv ?? {}),
-        ARCHIVE_MCP_URL: `${baseUrl}/mcp`,
       },
     };
+  }
+
+  getActiveClientHarnesses(): Set<string> {
+    const active = new Set<string>();
+    const plugins = this.registry.listPlugins();
+    for (const session of this.sessions.values()) {
+      const client = session.clientName.trim().toLowerCase();
+      if (!client) continue;
+      for (const plugin of plugins) {
+        const id = plugin.id.toLowerCase();
+        const name = plugin.name.toLowerCase();
+        if (client === id || client.includes(id) || (name && client.includes(name))) {
+          active.add(plugin.id);
+        }
+      }
+    }
+    return active;
   }
 
   private countActiveStreams(): number {
@@ -439,7 +457,7 @@ export class McpGateway {
           capabilities: { tools: { listChanged: true } },
           serverInfo: {
             name: "chat-roamer-mcp",
-            version: "2.0.0",
+            version: formatProductDisplayVersion(),
           },
         },
       };

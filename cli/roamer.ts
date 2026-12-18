@@ -2,8 +2,10 @@ import fs from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ChatRoamerCore } from "../core/headless-app";
 import { listConversationsForMcp, searchConversationsForMcp } from "../server/mcp-queries";
+import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 
 const help = `roamer [--data-dir <dir>] [--json] <command>
+  version | --version
   sources
   ls [--source <id>] [--query <kw>] [--archived] [--limit <n>]
   read <idOrUri> [--source <id>] [--turns <start-end|n>] [--include-thoughts]
@@ -33,11 +35,27 @@ async function run() {
   const { values: opts, positionals: [command, ...args] } = parseArgs({
     allowPositionals: true,
     options: {
-      help: { type: "boolean", short: "h" }, json: flag, "data-dir": str,
+      help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" }, json: flag, "data-dir": str,
       source: str, query: str, archived: flag, limit: str, turns: str, "include-thoughts": flag,
       format: str, out: str, target: str, message: str, mode: str, github: str, link: flag,
     },
   });
+  if (opts.version || command === "version") {
+    const prod = getProductConfig();
+    const displayVersion = formatProductDisplayVersion(prod);
+    if (opts.json) {
+      console.log(JSON.stringify({
+        version: prod.version,
+        displayVersion,
+        gitCommit: prod.gitCommit ?? null,
+        gitBranch: prod.gitBranch ?? null,
+        gitDirty: Boolean(prod.gitDirty),
+      }));
+    } else {
+      console.log(displayVersion);
+    }
+    return;
+  }
   if (opts.help || !command) return console.log(help);
   const output = (data: unknown, text: string) => console.log(opts.json ? JSON.stringify(data) : text);
   const check = (n: number, ...allowed: string[]) => {

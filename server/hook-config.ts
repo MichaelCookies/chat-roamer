@@ -93,11 +93,66 @@ async function planEdits(host: PluginHost, client: Harness, root: string, scope:
   });
 }
 
-export async function inspectClientConnections(home = os.homedir(), host = builtinHost): Promise<Record<Harness, ClientConnectionStatus>> {
+export interface InspectClientRuntimeContext {
+  expectedEndpoint?: string;
+  expectedLaunch?: BridgeLaunch;
+  activeClientIds?: ReadonlySet<string>;
+}
+
+function normalizePathKey(target: string): string {
+  const resolved = path.resolve(target);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function endpointsMatch(configured: string, expected: string): boolean {
+  if (configured === "stdio") return true;
+  try {
+    const a = new URL(configured);
+    const b = new URL(expected);
+    const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1"]);
+    const hostOk =
+      a.hostname === b.hostname ||
+      (loopbackHosts.has(a.hostname) && loopbackHosts.has(b.hostname));
+    return hostOk && a.port === b.port && a.pathname.replace(/\/+$/, "") === b.pathname.replace(/\/+$/, "");
+  } catch {
+    return configured.trim() === expected.trim();
+  }
+}
+
+function extractBridgeScriptPath(command: string): string | undefined {
+  const quoted = command.match(/"([^"]*?hook-bridge\.(?:mjs|cmd))"/i);
+  if (quoted?.[1]) return quoted[1];
+  const bare = command.match(/(\S*hook-bridge\.(?:mjs|cmd))/i);
+  return bare?.[1];
+}
+
+function hookCommandMatches(configuredCommand: string, launch: BridgeLaunch): boolean {
+  const scriptPath = extractBridgeScriptPath(configuredCommand);
+  if (!scriptPath || !fs.existsSync(scriptPath)) return false;
+  const normalized = normalizePathKey(scriptPath);
+  if (scriptPath.toLowerCase().endsWith(".mjs")) {
+    return normalized === normalizePathKey(launch.entry);
+  }
+  const expectedWrapper = windowsHookWrapperPath(launch.dataDir);
+  return normalized === normalizePathKey(expectedWrapper);
+}
+
+export async function inspectClientConnections(
+  home = os.homedir(),
+  host = builtinHost,
+  runtimeContext?: InspectClientRuntimeContext,
+): Promise<Record<Harness, ClientConnectionStatus>> {
   const root = fs.existsSync(home) ? fs.realpathSync.native(home) : home;
   const clients: Record<string, ClientConnectionStatus> = {};
   await Promise.all(host.collaborators().map(async ({ id }) => {
-    clients[id] = { harness: id, connected: false, mcpConnected: false, hookConnected: false };
+    clients[id] = {
+      harness: id,
+      connected: false,
+      mcpConnected: false,
+      hookConnected: false,
+      healthState: "unconfigured",
+      hasLiveSession: false,
+    };
     try {
       const { paths } = requireConfig(host, id);
       const files = Object.fromEntries([paths.global, paths.mcp].map(rel => {
@@ -105,20 +160,68 @@ export async function inspectClientConnections(home = os.homedir(), host = built
       }));
       const status = await host.invoke<ClientConnectionStatus>(id, "inspectClient", files);
       const mcpConnected = status.mcpConnected === true, hookConnected = status.hookConnected === true;
-      clients[id] = { harness: id, connected: mcpConnected && hookConnected, mcpConnected, hookConnected };
+      const connected = mcpConnected && hookConnected;
+      const hasLiveSession = Boolean(runtimeContext?.activeClientIds?.has(id));
+      let driftReason: string | undefined;
+      let healthState: ClientConnectionStatus["healthState"];
+
+      if (!mcpConnected && !hookConnected) {
+        healthState = "unconfigured";
+      } else if (mcpConnected !== hookConnected) {
+        healthState = "drifted";
+        driftReason = mcpConnected ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
+      } else {
+        if (
+          runtimeContext?.expectedEndpoint &&
+          status.configuredEndpoint &&
+          !endpointsMatch(status.configuredEndpoint, runtimeContext.expectedEndpoint)
+        ) {
+          driftReason = "MCP 配置端口或地址与当前运行实例不一致";
+        } else if (
+          runtimeContext?.expectedLaunch &&
+          status.configuredHookCommand &&
+          !hookCommandMatches(status.configuredHookCommand, runtimeContext.expectedLaunch)
+        ) {
+          driftReason = "Hook 桥接脚本路径失效或指向旧版本";
+        }
+        healthState = driftReason
+          ? "drifted"
+          : hasLiveSession
+            ? "active"
+            : "waiting_handshake";
+      }
+
+      clients[id] = {
+        harness: id,
+        connected,
+        mcpConnected,
+        hookConnected,
+        healthState,
+        driftReason,
+        configuredEndpoint: status.configuredEndpoint,
+        configuredHookCommand: status.configuredHookCommand,
+        hasLiveSession,
+      };
     } catch { /* 单个客户端未授权或配置损坏时保留未连接状态 */ }
   }));
   return clients;
 }
 
 export async function connectClientGlobal(client: Harness, launch: BridgeLaunch, endpoint: string, action: Action,
-  home = os.homedir(), host = builtinHost) {
+  home = os.homedir(), host = builtinHost, activeClientIds?: ReadonlySet<string>) {
   const root = configRoot("global", undefined, home);
   const plans = await planEdits(host, client, root, "global", action, launch, endpoint);
   checkBridge(launch, action);
   if (action === "install") writeWindowsHookWrapper(launch);
   const backups = Array.from(commitPlans(plans).values());
-  return { clients: await inspectClientConnections(root, host), backups };
+  return {
+    clients: await inspectClientConnections(root, host, {
+      expectedEndpoint: endpoint,
+      expectedLaunch: launch,
+      activeClientIds,
+    }),
+    backups,
+  };
 }
 
 export async function syncConnectedMcpEndpoint(endpoint: string, home = os.homedir(), host = builtinHost) {

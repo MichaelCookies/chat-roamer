@@ -4,8 +4,10 @@ import os from "node:os";
 import { build } from "esbuild";
 import path from "node:path";
 import {
+  applyBuildCleanup,
   parseProductCliArgs,
   promptInteractiveProductConfig,
+  readPackageVersion,
   resolveBuildPaths,
   writeResolvedProductArtifacts,
 } from "./product-config.mjs";
@@ -36,26 +38,63 @@ async function runSequence(steps, env = process.env) {
   }
 }
 
-// 两个纯函数库只参与构建。插件运行时既没有模块加载器，也不依赖宿主源码。
-async function buildPlugins(targetDistDir = "dist") {
+async function buildPluginWorker(targetDistDir = "dist") {
   await build({
-    entryPoints: ["core/plugin-worker.ts"], bundle: true, format: "esm", platform: "node",
-    target: "node22", outfile: path.join(targetDistDir, "server", "plugin-worker.mjs"),
+    entryPoints: ["core/plugin-worker.ts"],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node22",
+    outfile: path.join(targetDistDir, "server", "plugin-worker.mjs"),
   });
-  for (const dir of fs.readdirSync("plugins", { withFileTypes: true })) {
-    if (!dir.isDirectory()) continue;
+}
+
+// 插件构建期不再特权 inject 任何内部辅助库；公共模块须由各插件显式 import 后内联进 main.js。
+async function buildPlugins(targetDistDir = "dist", options = {}) {
+  if (options.clean) {
+    fs.rmSync(path.join(targetDistDir, "plugins"), { recursive: true, force: true });
+  }
+  fs.mkdirSync(path.join(targetDistDir, "plugins"), { recursive: true });
+  await buildPluginWorker(targetDistDir);
+  const dirs = fs.readdirSync("plugins", { withFileTypes: true })
+    .filter((dir) => dir.isDirectory() && fs.existsSync(path.join("plugins", dir.name, "manifest.json")));
+
+  // 空数组 [] 显式表示不内置任何插件（裸骨架构建模式）
+  const filterSet = Array.isArray(options.bundledPlugins)
+    ? new Set(options.bundledPlugins)
+    : null;
+  if (filterSet && filterSet.size > 0) {
+    const available = new Set(dirs.map((d) => d.name));
+    for (const id of filterSet) {
+      if (!available.has(id)) {
+        throw new Error(`Profile bundledPlugins 中声明的内置插件不存在：${id}`);
+      }
+    }
+  }
+
+  const stampedVersion = options.version || readPackageVersion(root);
+  for (const dir of dirs) {
+    if (filterSet && !filterSet.has(dir.name)) continue;
     const source = path.join("plugins", dir.name);
-    if (!fs.existsSync(path.join(source, "manifest.json"))) continue;
     const out = path.join(targetDistDir, "plugins", dir.name);
+    fs.mkdirSync(out, { recursive: true });
     const result = await build({
-      entryPoints: [path.join(source, "index.ts")], outfile: path.join(out, "main.js"),
-      bundle: true, platform: "neutral", format: "cjs", mainFields: ["module", "main"], target: "es2022", metafile: true,
-      inject: ["shared/providers/aistudio-parser.ts", "shared/markdown-export.ts"],
+      entryPoints: [path.join(source, "index.ts")],
+      outfile: path.join(out, "main.js"),
+      bundle: true,
+      platform: "neutral",
+      format: "cjs",
+      mainFields: ["module", "main"],
+      target: "es2022",
+      metafile: true,
     });
-    if (Object.values(result.metafile.outputs).some(file => file.imports.length)) {
+    if (Object.values(result.metafile.outputs).some((file) => file.imports.length)) {
       throw new Error(`插件 ${dir.name} 包含外部依赖`);
     }
-    for (const file of ["manifest.json", "icon.svg"]) fs.copyFileSync(path.join(source, file), path.join(out, file));
+    const manifest = JSON.parse(fs.readFileSync(path.join(source, "manifest.json"), "utf-8"));
+    manifest.version = stampedVersion;
+    fs.writeFileSync(path.join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
+    fs.copyFileSync(path.join(source, "icon.svg"), path.join(out, "icon.svg"));
   }
 }
 
@@ -69,9 +108,35 @@ async function buildCli(targetDistDir = "dist", roamerDefine) {
   if (process.platform !== "win32") fs.chmodSync(outfile, 0o755);
 }
 
+async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient = true, includeServer = true } = {}) {
+  await buildPluginWorker(buildPaths.distDir);
+  if (includeServer) {
+    await buildCli(buildPaths.distDir, roamerDefine);
+  }
+  if (includeClient) {
+    await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
+  }
+  if (includeServer) {
+    const entries = ["index", "mcp", "mcp-codex", "hook-bridge"];
+    await build({
+      entryPoints: entries.map((name) => `server/${name}.ts`),
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      external: ["node:sqlite"],
+      mainFields: ["module", "main"],
+      outdir: path.join(buildPaths.distDir, "server"),
+      outExtension: { ".js": ".mjs" },
+      ...(roamerDefine ? { define: roamerDefine } : {}),
+    });
+  }
+  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
+}
+
 const task = process.argv[2] || "";
 const cliOpts = parseProductCliArgs(process.argv.slice(3));
-const needsProduct = ["build", "build:client", "build:server", "desktop", "desktop:build"].includes(task);
+const needsProduct = ["build", "build:core", "build:client", "build:server", "desktop", "desktop:build"].includes(task);
 const resolvedProduct = needsProduct
   ? await promptInteractiveProductConfig({
       rootDir: root,
@@ -81,6 +146,12 @@ const resolvedProduct = needsProduct
   : null;
 const product = resolvedProduct?.product ?? null;
 const buildPaths = resolvedProduct?.paths ?? null;
+const cleanupOpts = resolvedProduct?.cleanupOpts ?? {
+  clean: cliOpts.clean,
+  cleanRelease: cliOpts.cleanRelease,
+  cleanAll: cliOpts.cleanAll,
+  keepRelease: cliOpts.keepRelease,
+};
 const buildEnv = product && buildPaths
   ? {
       ...process.env,
@@ -95,8 +166,15 @@ const buildEnv = product && buildPaths
 const roamerDefine = product ? { __ROAMER_PRODUCT__: JSON.stringify(product) } : undefined;
 
 if (task === "build:plugins") {
-  await buildPlugins("dist");
-  console.log("Built dist/plugins");
+  const targetDistDir =
+    cliOpts.profile || cliOpts.outDir
+      ? resolveBuildPaths(root, cliOpts.profile || "default", cliOpts.outDir).distDir
+      : "dist";
+  if (cliOpts.cleanAll) {
+    applyBuildCleanup(root, resolveBuildPaths(root), { cleanAll: true });
+  }
+  await buildPlugins(targetDistDir, { clean: cliOpts.clean });
+  console.log(`Built ${targetDistDir}/plugins`);
 } else if (task === "check:client") {
   await runSequence([
     [resolveBin("vue-tsc"), ["--noEmit", "-p", "tsconfig.client.json"]],
@@ -110,31 +188,30 @@ if (task === "build:plugins") {
     [resolveBin("vue-tsc"), ["--noEmit", "-p", "tsconfig.client.json"]],
     [resolveBin("tsc"), ["--noEmit", "-p", "core/tsconfig.json"]],
   ]);
+} else if (task === "build:core") {
+  applyBuildCleanup(root, buildPaths, cleanupOpts, { isDesktopBuild: false });
+  await buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient: true, includeServer: true });
 } else if (task === "build:client") {
-  await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
-  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
+  applyBuildCleanup(root, buildPaths, cleanupOpts, { isDesktopBuild: false });
+  await buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient: true, includeServer: false });
 } else if (task === "build:server" || task === "build") {
-  const entries = ["index", "mcp", "mcp-codex", "hook-bridge"];
-  await buildPlugins(buildPaths.distDir);
-  await buildCli(buildPaths.distDir, roamerDefine);
-  if (task === "build") {
-    await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
-  }
-  await build({
-    entryPoints: entries.map((name) => `server/${name}.ts`),
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "node22",
-    external: ["node:sqlite"],
-    mainFields: ["module", "main"],
-    outdir: path.join(buildPaths.distDir, "server"),
-    outExtension: { ".js": ".mjs" },
-    ...(roamerDefine ? { define: roamerDefine } : {}),
+  applyBuildCleanup(root, buildPaths, cleanupOpts, { isDesktopBuild: false });
+  await buildPlugins(buildPaths.distDir, {
+    version: product.version,
+    bundledPlugins: product.bundledPlugins,
   });
-  if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
+  await buildCore(buildPaths, buildEnv, product, roamerDefine, {
+    includeClient: task === "build",
+    includeServer: true,
+  });
 } else if (task === "desktop") {
-  await buildPlugins(buildPaths.distDir);
+  if (cleanupOpts.cleanAll || cleanupOpts.clean || cleanupOpts.cleanRelease) {
+    applyBuildCleanup(root, buildPaths, cleanupOpts, { isDesktopBuild: false });
+  }
+  await buildPlugins(buildPaths.distDir, {
+    version: product.version,
+    bundledPlugins: product.bundledPlugins,
+  });
   const clientHtml = path.join(buildPaths.distDir, "client", "index.html");
   const serverEntry = path.join(buildPaths.distDir, "server", "index.mjs");
   const hasExplicitProduct = Boolean(
@@ -142,19 +219,28 @@ if (task === "build:plugins") {
   );
   if (
     hasExplicitProduct ||
+    cleanupOpts.clean ||
+    cleanupOpts.cleanAll ||
     !fs.existsSync(clientHtml) ||
     !fs.existsSync(serverEntry) ||
     !fs.existsSync(path.join(buildPaths.distDir, "server", "hook-bridge.mjs"))
   ) {
     await runSequence([
-      [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--out-dir", buildPaths.relOutRoot]],
+      [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--keep-release", "--out-dir", buildPaths.relOutRoot]],
     ], buildEnv);
   }
   if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
-  await runSequence([[resolveBin("electron"), ["."]]], buildEnv);
+  const electronArgs = ["."];
+  if (process.argv.includes("--tray")) electronArgs.push("--tray");
+  if (process.argv.includes("--background")) electronArgs.push("--background");
+  await runSequence([[resolveBin("electron"), electronArgs]], buildEnv);
 } else if (task === "desktop:build") {
+  const cleaned = applyBuildCleanup(root, buildPaths, cleanupOpts, { isDesktopBuild: true });
+  if (cleaned.action !== "none") {
+    console.log(`[cleanup] action=${cleaned.action} (${cleaned.removed.map((p) => path.relative(root, p)).join(", ") || "already empty"})`);
+  }
   await runSequence([
-    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--out-dir", buildPaths.relOutRoot]],
+    [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--keep-release", "--out-dir", buildPaths.relOutRoot]],
     [process.execPath, [path.join(root, "scripts", "generate-icon.mjs")]],
   ], buildEnv);
   if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);

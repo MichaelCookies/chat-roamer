@@ -4,6 +4,7 @@ import { getProductConfig } from "../shared/product";
 import { resolveAppDataDir } from "./env";
 
 export interface ArchiveRuntimeInfo {
+  instanceId?: string;
   pid: number;
   bindAddress: string;
   port: number;
@@ -55,15 +56,22 @@ export function writeRuntimeInfo(
 export function removeRuntimeInfo(
   dataDir: string,
   expectedPid = process.pid,
+  expectedInstanceId?: string,
 ): void {
   const target = runtimeFilePath(dataDir);
   try {
     if (!fs.existsSync(target)) return;
     const raw = fs.readFileSync(target, "utf-8");
     const parsed = JSON.parse(raw) as Partial<ArchiveRuntimeInfo>;
-    if (parsed && parsed.pid === expectedPid) {
-      fs.rmSync(target, { force: true });
+    if (!parsed || parsed.pid !== expectedPid) return;
+    if (
+      expectedInstanceId &&
+      typeof parsed.instanceId === "string" &&
+      parsed.instanceId !== expectedInstanceId
+    ) {
+      return;
     }
+    fs.rmSync(target, { force: true });
   } catch {
     // ignore cleanup error
   }
@@ -99,20 +107,23 @@ export function resolveWindowsDesktopDataDirs(
  */
 export function discoverRunningMcpUrl(dataDirs?: string[]): string | null {
   const activeFolder = getProductConfig().dataFolderName;
+  const hasExplicitDataDir = Boolean(process.env.ARCHIVE_DATA_DIR?.trim());
   const candidates =
     dataDirs && dataDirs.length > 0
       ? dataDirs
-      : [
-          resolveAppDataDir(),
-          ...(process.platform === "win32" && process.env.APPDATA
-            ? [
-                ...resolveWindowsDesktopDataDirs(process.env.APPDATA, activeFolder),
-                ...(activeFolder !== "ChatRoamer"
-                  ? resolveWindowsDesktopDataDirs(process.env.APPDATA, "ChatRoamer")
-                  : []),
-              ]
-            : []),
-        ];
+      : hasExplicitDataDir
+        ? [resolveAppDataDir()]
+        : [
+            resolveAppDataDir(),
+            ...(process.platform === "win32" && process.env.APPDATA
+              ? [
+                  ...resolveWindowsDesktopDataDirs(process.env.APPDATA, activeFolder),
+                  ...(activeFolder !== "ChatRoamer"
+                    ? resolveWindowsDesktopDataDirs(process.env.APPDATA, "ChatRoamer")
+                    : []),
+                ]
+              : []),
+          ];
 
   const seen = new Set<string>();
   for (const dir of candidates) {

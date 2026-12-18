@@ -1,4 +1,2 @@
-// 仅在编译期提供类型。纯解析函数由 esbuild 内联，VM 中没有宿主模块解析器。
+// 仅在编译期提供类型；插件辅助函数须通过常规模块显式导入并在构建期由 esbuild 内联。
 type PluginContext = import("./plugin-toolbox").PluginContext;
-declare const toConversationSummary: typeof import("../shared/markdown-export").toConversationSummary;
-declare const exportConversationToMarkdown: typeof import("../shared/markdown-export").exportConversationToMarkdown;

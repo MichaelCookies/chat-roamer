@@ -35,6 +35,7 @@ export class SourcePluginRegistry {
     initialPlugins: ArchiveSourcePlugin[],
     options: {
       dataDir?: string;
+      builtinDir?: string;
       pluginHost?: PluginHost;
       configStore?: SourceConfigStore;
       metaStore?: LocalMetaStore;
@@ -64,7 +65,13 @@ export class SourcePluginRegistry {
         return executeCliQuery(req, hostRef);
       },
     };
-    createdHost = options.pluginHost ?? new PluginHost({ dataDir: this.configStore.dataDir, cli: defaultCli });
+    createdHost =
+      options.pluginHost ??
+      new PluginHost({
+        dataDir: this.configStore.dataDir,
+        ...(options.builtinDir ? { builtinDir: options.builtinDir } : {}),
+        cli: defaultCli,
+      });
     this.pluginHost = createdHost;
     this.metaStore = options.metaStore ?? new LocalMetaStore(this.configStore.dataDir);
     this.env = options.env ?? process.env;
