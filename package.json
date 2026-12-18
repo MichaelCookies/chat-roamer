@@ -16,6 +16,7 @@
     "roamer": "node --no-warnings build/default/dist/cli/roamer.mjs",
     "predev": "node scripts/tasks.mjs build:plugins",
     "build:plugins": "node scripts/tasks.mjs build:plugins",
+    "build:themes": "node scripts/tasks.mjs build:themes",
     "dev": "node scripts/dev.mjs",
     "check:client": "node scripts/tasks.mjs check:client",
     "check:server": "node scripts/tasks.mjs check:server",

@@ -5,6 +5,7 @@ import { PRODUCT } from "../../shared/product";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
+import AppSpinner from "../components/AppSpinner.vue";
 import type { SelectMenuOption } from "../components/AppSelectMenu.vue";
 import ArchiveHeroCard from "../components/overview/ArchiveHeroCard.vue";
 import CreateConversationDialog from "../components/CreateConversationDialog.vue";
@@ -425,14 +426,14 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
 
 <template>
   <div v-if="!sources.state.statusLoaded && sources.state.loadingStatus" class="loading-state">
-    <div class="md3e-spinner" role="status" aria-label="加载插件状态" />
+    <AppSpinner label="加载插件状态" />
     <span>正在初始化数据源插件...</span>
   </div>
 
   <div v-else-if="sources.enabledPlugins.value.length === 0" class="md3e-card md3e-card--shape-xl" style="max-width: 640px; margin: 40px auto; text-align: center; align-items: center">
     <span class="brand-badge" style="width: 48px; height: 48px"><AppIcon name="puzzle" :size="24" /></span>
     <h1 style="margin: 0; font-size: 22px">当前未启用任何数据源插件</h1>
-    <p style="font-size: 14px; color: var(--m3-on-surface-variant)">请在「插件中心与存储管理」面板中勾选需要读取的本地对话来源并配置目录路径。</p>
+    <p style="font-size: 14px; color: var(--m3-on-surface-variant)">请在「插件中心」导入或启用需要读取的本地对话来源。</p>
     <button type="button" class="md3e-btn md3e-btn--filled" @click="openPluginsDialog">
       <AppIcon name="puzzle" :size="18" />
       管理数据源插件
@@ -512,7 +513,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
       </div>
 
       <div v-else-if="bucket.loadingList && bucket.items.length === 0" class="loading-state">
-        <div class="md3e-spinner" role="status" aria-label="加载对话列表" />
+        <AppSpinner label="加载对话列表" />
         <span>正在解析本地 {{ activePlugin.name }} 对话记录...</span>
       </div>
 

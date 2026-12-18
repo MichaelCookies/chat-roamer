@@ -5,6 +5,8 @@ import type { AppLogger } from "../../core/app-logger";
 import type { PluginInstaller } from "../../core/plugin-installer";
 import type { ModelCatalogStore } from "../../core/model-catalog";
 import { scopedFiles } from "../../core/plugin-toolbox";
+import type { ThemeInstaller } from "../../core/theme-installer";
+import type { ThemePackLoader } from "../../core/theme-loader";
 import type { UserPreferencesStore } from "../../core/user-preferences";
 import type { UsageStatsStore } from "../../core/usage-stats";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
@@ -14,6 +16,7 @@ import { messageCursor } from "../live";
 import type { McpGateway } from "../mcp-gateway";
 import type { SourcePluginRegistry } from "../providers/registry";
 import { buildLoopbackCorsHeaders, type LocalHttpGuardResult } from "../security";
+import { handleThemeRoutes } from "./theme-routes";
 
 export interface PluginsSourcesRouteContext {
   req: http.IncomingMessage;
@@ -31,6 +34,8 @@ export interface PluginsSourcesRouteContext {
   modelCatalog: ModelCatalogStore;
   usageStats?: UsageStatsStore;
   appLogger?: AppLogger;
+  themeLoader?: ThemePackLoader;
+  themeInstaller?: ThemeInstaller;
   userPreferences?: UserPreferencesStore;
 }
 
@@ -411,7 +416,7 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 }
 
 export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, url, guard, registry, usageStats, appLogger, userPreferences } = ctx;
+  const { req, res, method, pathname, url, guard, registry, usageStats, appLogger, themeLoader, themeInstaller, userPreferences } = ctx;
   if (method === "GET" && pathname === "/api/preferences" && userPreferences) {
     sendJson(res, 200, userPreferences.getSnapshot());
     return true;
@@ -429,6 +434,19 @@ export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteCont
         typeof body.lastSeenVersion === "string" ? body.lastSeenVersion : undefined,
     });
     sendJson(res, 200, updated);
+    return true;
+  }
+  if (
+    await handleThemeRoutes({
+      req,
+      res,
+      method,
+      pathname,
+      guard,
+      themeLoader,
+      themeInstaller,
+    })
+  ) {
     return true;
   }
   if (method === "GET" && pathname === "/api/stats/usage" && usageStats) {

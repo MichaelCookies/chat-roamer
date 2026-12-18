@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
-import { RouterView, useRouter } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from "vue";
+import { RouterView, useRoute, useRouter } from "vue-router";
+import { PRODUCT } from "../shared/product";
 import type { MailReference } from "../shared/types";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
+import AppTeachingTip, { type TeachingTipStep } from "./components/AppTeachingTip.vue";
 import AppToastHost from "./components/AppToastHost.vue";
 import AppearanceDialog from "./components/AppearanceDialog.vue";
+import ClosePromptDialog from "./components/ClosePromptDialog.vue";
 import CreateConversationDialog from "./components/CreateConversationDialog.vue";
 import McpConsoleDialog from "./components/McpConsoleDialog.vue";
 import OverlayScrollThumb from "./components/OverlayScrollThumb.vue";
 import QueueDialog from "./components/QueueDialog.vue";
 import SearchDialog from "./components/SearchDialog.vue";
 import SourcePluginsDialog from "./components/SourcePluginsDialog.vue";
+import { fetchUserPreferences, patchUserPreferences } from "./lib/api";
 import { useSourcesStore } from "./stores/sources";
 
 export interface CreateConversationDraft {
@@ -26,6 +30,7 @@ export interface CreateConversationDraft {
 
 const sources = useSourcesStore();
 const router = useRouter();
+const currentRoute = useRoute();
 
 const aboutOpen = ref(false);
 const searchOpen = ref(false);
@@ -35,6 +40,20 @@ const mcpOpen = ref(false);
 const appearanceOpen = ref(false);
 const createRefillOpen = ref(false);
 const refillDraft = ref<CreateConversationDraft | null>(null);
+
+const closePromptOpen = ref(false);
+const closeRunningTasks = ref(0);
+let unsubscribeClosePrompt: (() => void) | null = null;
+
+const hasUpgradeNotice = ref(false);
+const tourSteps = ref<TeachingTipStep[]>([]);
+const tourIndex = ref(0);
+const tourPersistOnFinish = ref(false);
+
+const activeTourStep = computed<TeachingTipStep | null>(() => {
+  if (isViewportUnsupported.value) return null;
+  return tourSteps.value[tourIndex.value] ?? null;
+});
 
 const MIN_VIEWPORT_WIDTH = 768;
 const MIN_VIEWPORT_HEIGHT = 480;
@@ -63,6 +82,201 @@ provide("openCreateWithDraft", (draft: CreateConversationDraft) => {
   createRefillOpen.value = true;
 });
 
+function buildOnboardingSteps(): TeachingTipStep[] {
+  const hasPlugins = sources.state.packages.length > 0 || sources.state.plugins.length > 0;
+  if (!hasPlugins) {
+    return [
+      {
+        id: "bare-sources",
+        anchor: "sources",
+        title: "安装对话来源插件",
+        body: "从这里打开插件中心，导入本地或 GitHub 上的 AI 助手插件。",
+        actionKey: "plugins",
+        actionLabel: "打开插件中心",
+      },
+      {
+        id: "bare-settings",
+        anchor: "settings",
+        title: "主题包与系统设置",
+        body: "在此导入主题包，配置关闭窗口行为与本地数据存储目录。",
+        actionKey: "settings",
+        actionLabel: "打开设置",
+      },
+      {
+        id: "bare-brand",
+        anchor: "brand",
+        title: "版本动态与引导重看",
+        body: "点击左上角应用图标可随时查看版本新功能或重新开始引导。",
+      },
+    ];
+  }
+
+  return [
+    {
+      id: "tour-sources",
+      anchor: "sources",
+      title: "切换与管理对话源",
+      body: "在此切换不同 AI 助手的历史会话，或打开插件中心管理扩展。",
+    },
+    {
+      id: "tour-search",
+      anchor: "search",
+      title: "跨助手全文检索",
+      body: "按 Ctrl + K 一键搜索所有已启用助手的提问、回复与代码。",
+    },
+    {
+      id: "tour-mcp",
+      anchor: "mcp",
+      title: "连接本地 AI 客户端",
+      body: "将漫游机接入本地编程助手，跨窗口查阅上下文与联动对话。",
+    },
+    {
+      id: "tour-settings",
+      anchor: "settings",
+      title: "外观、托盘与存储",
+      body: "切换主题与配色，设置关闭按钮最小化到托盘或更改数据目录。",
+    },
+  ];
+}
+
+async function markOnboardingSeen() {
+  try {
+    await patchUserPreferences({
+      onboardingCompleted: true,
+      lastSeenVersion: PRODUCT.version,
+    });
+  } catch {
+    // 忽略离线预览或临时写入失败
+  }
+}
+
+function finishTour() {
+  const shouldPersist = tourPersistOnFinish.value;
+  tourSteps.value = [];
+  tourIndex.value = 0;
+  tourPersistOnFinish.value = false;
+  if (shouldPersist) {
+    void markOnboardingSeen();
+  }
+}
+
+function nextTourStep() {
+  if (tourIndex.value + 1 < tourSteps.value.length) {
+    tourIndex.value += 1;
+    return;
+  }
+  finishTour();
+}
+
+function handleTourAction(actionKey: NonNullable<TeachingTipStep["actionKey"]>) {
+  finishTour();
+  if (actionKey === "plugins") pluginsOpen.value = true;
+  else if (actionKey === "mcp") mcpOpen.value = true;
+  else if (actionKey === "settings") appearanceOpen.value = true;
+}
+
+async function ensureOverviewForTour() {
+  if (currentRoute.name === "reader") {
+    const preferred = sources.preferredSourceId.value;
+    await router.push(preferred ? `/source/${preferred}` : "/");
+    await nextTick();
+  }
+}
+
+async function handleOpenAbout() {
+  tourSteps.value = [];
+  aboutOpen.value = true;
+  if (hasUpgradeNotice.value) {
+    hasUpgradeNotice.value = false;
+    void markOnboardingSeen();
+  }
+}
+
+async function startReplayOnboarding() {
+  aboutOpen.value = false;
+  await ensureOverviewForTour();
+  tourPersistOnFinish.value = false;
+  tourIndex.value = 0;
+  tourSteps.value = buildOnboardingSteps();
+}
+
+async function startFeatureSpotlight(target: "sources" | "mcp" | "settings") {
+  aboutOpen.value = false;
+  await ensureOverviewForTour();
+  tourPersistOnFinish.value = false;
+  tourIndex.value = 0;
+  if (target === "mcp") {
+    tourSteps.value = [
+      {
+        id: "spot-mcp",
+        anchor: "mcp",
+        title: "MCP 客户端连接自检",
+        body: "实时检测客户端连接状态与端口漂移，支持一键重新同步配置。",
+        actionKey: "mcp",
+        actionLabel: "打开 MCP",
+      },
+    ];
+    return;
+  }
+  if (target === "sources") {
+    tourSteps.value = [
+      {
+        id: "spot-sources",
+        anchor: "sources",
+        title: "对话来源与插件中心",
+        body: "在此切换已启用的助手来源，或打开插件中心安装新插件。",
+        actionKey: "plugins",
+        actionLabel: "打开插件中心",
+      },
+    ];
+    return;
+  }
+  tourSteps.value = [
+    {
+      id: "spot-settings",
+      anchor: "settings",
+      title: "统一设置入口",
+      body: "在此切换主题包与纯色块，管理关闭按钮托盘行为与数据存储目录。",
+      actionKey: "settings",
+      actionLabel: "打开设置",
+    },
+  ];
+}
+
+async function initOnboardingAndUpgradeState() {
+  try {
+    await Promise.all([sources.loadStatus(), sources.loadPackages()]);
+    const prefs = await fetchUserPreferences();
+    if (!prefs.onboardingCompleted) {
+      await nextTick();
+      setTimeout(() => {
+        if (aboutOpen.value || pluginsOpen.value || appearanceOpen.value || mcpOpen.value) {
+          return;
+        }
+        tourPersistOnFinish.value = true;
+        tourIndex.value = 0;
+        tourSteps.value = buildOnboardingSteps();
+      }, 180);
+      return;
+    }
+    if (prefs.lastSeenVersion && prefs.lastSeenVersion !== PRODUCT.version) {
+      hasUpgradeNotice.value = true;
+    } else if (!prefs.lastSeenVersion) {
+      void markOnboardingSeen();
+    }
+  } catch {
+    // 忽略初始化探测失败
+  }
+}
+
+async function handleCloseChoice(payload: {
+  action: "tray" | "quit" | "cancel";
+  remember: boolean;
+}) {
+  closePromptOpen.value = false;
+  await window.archiveDesktop?.resolveClosePrompt?.(payload);
+}
+
 function onRefillCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {
   createRefillOpen.value = false;
   if (payload.openAfter && payload.conversationId) {
@@ -83,12 +297,21 @@ function onKeyDown(event: KeyboardEvent) {
 
 onMounted(() => {
   updateViewport();
-  void sources.loadStatus();
+  void initOnboardingAndUpgradeState();
+  if (window.archiveDesktop?.onCloseRequested) {
+    unsubscribeClosePrompt = window.archiveDesktop.onCloseRequested((payload) => {
+      tourSteps.value = [];
+      closeRunningTasks.value = Math.max(0, Number(payload?.runningTaskCount) || 0);
+      closePromptOpen.value = true;
+    });
+  }
   window.addEventListener("resize", updateViewport);
   window.addEventListener("keydown", onKeyDown);
 });
 
 onBeforeUnmount(() => {
+  unsubscribeClosePrompt?.();
+  unsubscribeClosePrompt = null;
   window.removeEventListener("resize", updateViewport);
   window.removeEventListener("keydown", onKeyDown);
 });
@@ -107,7 +330,7 @@ onBeforeUnmount(() => {
         alt=""
         width="48"
         height="48"
-        style="width: 48px; height: 48px; border-radius: 12px; display: block; flex-shrink: 0"
+        style="width: 48px; height: 48px; border-radius: var(--m3-shape-md); display: block; flex-shrink: 0"
         aria-hidden="true"
       />
       <h1 class="viewport-guard-title">仅支持桌面与平板视口</h1>
@@ -127,12 +350,13 @@ onBeforeUnmount(() => {
 
   <div v-show="!isViewportUnsupported" class="app-shell">
     <AppHeader
-      :on-open-about="() => (aboutOpen = true)"
-      :on-open-search="() => (searchOpen = true)"
-      :on-open-plugins="() => (pluginsOpen = true)"
-      :on-open-queue="() => (queueOpen = true)"
-      :on-open-mcp="() => (mcpOpen = true)"
-      :on-open-appearance="() => (appearanceOpen = true)"
+      :has-upgrade-notice="hasUpgradeNotice"
+      :on-open-about="handleOpenAbout"
+      :on-open-search="() => { tourSteps = []; searchOpen = true; }"
+      :on-open-plugins="() => { tourSteps = []; pluginsOpen = true; }"
+      :on-open-queue="() => { tourSteps = []; queueOpen = true; }"
+      :on-open-mcp="() => { tourSteps = []; mcpOpen = true; }"
+      :on-open-appearance="() => { tourSteps = []; appearanceOpen = true; }"
     />
 
     <main class="app-main">
@@ -157,7 +381,21 @@ onBeforeUnmount(() => {
     <OverlayScrollThumb />
     <AppToastHost />
 
-    <AboutDialog :open="aboutOpen" @close="aboutOpen = false" />
+    <AppTeachingTip
+      :step="activeTourStep"
+      :step-index="tourIndex"
+      :total-steps="tourSteps.length"
+      @next="nextTourStep"
+      @skip="finishTour"
+      @action="handleTourAction"
+    />
+
+    <AboutDialog
+      :open="aboutOpen"
+      @close="aboutOpen = false"
+      @replay-onboarding="startReplayOnboarding"
+      @spotlight-feature="startFeatureSpotlight"
+    />
     <SearchDialog :open="searchOpen" @close="searchOpen = false" />
     <SourcePluginsDialog :open="pluginsOpen" @close="pluginsOpen = false" />
     <QueueDialog :open="queueOpen" @close="queueOpen = false" />
@@ -165,6 +403,11 @@ onBeforeUnmount(() => {
     <AppearanceDialog
       :open="appearanceOpen"
       @close="appearanceOpen = false"
+    />
+    <ClosePromptDialog
+      :open="closePromptOpen"
+      :running-task-count="closeRunningTasks"
+      @choose="handleCloseChoice"
     />
     <CreateConversationDialog
       :open="createRefillOpen"

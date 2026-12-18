@@ -656,6 +656,7 @@ export function buildElectronBuilderConfig(
       { from: `${relDist}/server`, to: "dist/server", filter: ["**/*"] },
       { from: `${relDist}/cli`, to: "dist/cli", filter: ["**/*"] },
       { from: `${relDist}/plugins`, to: "dist/plugins", filter: ["**/*"] },
+      { from: `${relDist}/themes`, to: "dist/themes", filter: ["**/*"] },
     ],
     asar: true,
     asarUnpack: [
@@ -663,6 +664,7 @@ export function buildElectronBuilderConfig(
       `${relDist}/server/**/*`,
       `${relDist}/cli/**/*`,
       `${relDist}/plugins/**/*`,
+      `${relDist}/themes/**/*`,
       "desktop/server-worker.mjs",
     ],
     win: {

@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
+import AppSpinner from "../components/AppSpinner.vue";
 import AutoCollabDialog from "../components/AutoCollabDialog.vue";
 import ConversationMessage from "../components/ConversationMessage.vue";
 import CreateConversationDialog from "../components/CreateConversationDialog.vue";
@@ -332,7 +333,7 @@ onBeforeUnmount(() => {
   <div class="reader-shell">
     <main class="reader-main">
       <div v-if="loading && !detail" class="loading-state">
-        <div class="md3e-spinner" role="status" aria-label="加载对话" />
+        <AppSpinner label="加载对话" />
         <span>{{ creatingWait ? "正在初始化新对话并等待首轮响应…" : "正在加载对话正文与公式排版..." }}</span>
       </div>
 

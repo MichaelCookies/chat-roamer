@@ -1,0 +1,13 @@
+{
+  // Material You (Material Design 3 Expressive) 官方主题包清单
+  "schemaVersion": 1,
+  "kind": "style-pack",
+  "id": "material-you",
+  "name": "Material You",
+  "order": 20,
+  "author": "Michael Cookies",
+  "version": "1.3.0",
+  "defaultScheme": "indigo",
+  "colorSystem": "custom",
+  "schemeOrder": ["indigo", "deepslate", "emerald", "terracotta", "lapis-azure"]
+}

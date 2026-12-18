@@ -10,6 +10,7 @@ import { resolveSourceDeepLink, searchSources } from "../lib/api";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import AppSpinner from "./AppSpinner.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -234,7 +235,7 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
       </div>
 
       <div v-else-if="loading" class="loading-state" style="min-height: 120px">
-        <div class="md3e-spinner" role="status" aria-label="搜索中" />
+        <AppSpinner label="搜索中" />
       </div>
 
       <div v-else-if="query.trim() && hits.length === 0" class="md3e-alert">

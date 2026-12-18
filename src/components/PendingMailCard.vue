@@ -5,6 +5,7 @@ import type { ContextMail, MailReference } from "../../shared/types";
 import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
 import AppIcon from "./AppIcon.vue";
+import AppSpinner from "./AppSpinner.vue";
 import PluginIcon from "./PluginIcon.vue";
 
 const props = withDefaults(
@@ -233,7 +234,7 @@ function handleDangerClick() {
             style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; flex-shrink: 0"
             :style="{ color: statusColor, fontWeight: statusWeight }"
           >
-            <span v-if="running" class="md3e-inline-spinner" aria-hidden="true" />
+            <AppSpinner v-if="running" inline />
             <span>{{ statusText }}</span>
           </span>
         </template>
@@ -298,7 +299,7 @@ function handleDangerClick() {
         style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"
         :style="{ color: statusColor, fontWeight: statusWeight }"
       >
-        <span v-if="running" class="md3e-inline-spinner" aria-hidden="true" />
+        <AppSpinner v-if="running" inline />
         <span>{{ statusText }}</span>
       </span>
       <template v-for="act in cardActions" :key="act.key">

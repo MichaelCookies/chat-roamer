@@ -1,0 +1,20 @@
+{
+  // Google Material Design 3 表面色调容器、胶囊控件与 Basic Dialog 交互范式
+  "craft": {
+    "surfaceMaterial": "tonal",
+    "controlChrome": "md3",
+    "headerChrome": "elevated",
+    "turnLayout": "cards",
+    "settingsLayout": "separated",
+    // M3 Basic Dialog 标准：28px 大圆角同色系容器、无底栏分隔色带、正文单选 + 双文本按钮
+    "dialogLayout": "choice-confirm",
+    "focusRingStyle": "md3-outline",
+    "borderWidth": 0,
+    "controlRadius": 9999,
+    "searchRadius": 9999,
+    "flyoutRadius": 20,
+    "backdropBlur": 0,
+    "cardOpacity": 100,
+    "progressTrackHeight": 10
+  }
+}

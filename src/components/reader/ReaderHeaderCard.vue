@@ -6,6 +6,7 @@ import { formatDateTime } from "../../lib/format";
 import { writeClipboard } from "../../lib/markdown";
 import { useSourcesStore } from "../../stores/sources";
 import AppIcon from "../AppIcon.vue";
+import AppSpinner from "../AppSpinner.vue";
 import PluginIcon from "../PluginIcon.vue";
 
 const props = defineProps<{
@@ -296,11 +297,7 @@ onBeforeUnmount(() => {
     <div class="reader-meta-line">
       <template v-if="isLocalAssistant">
         <span class="reader-status-inline" :class="{ 'is-running': isConversationRunning || isCurrentStandby }">
-          <span v-if="isConversationRunning" class="md3e-loading-shape" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2.2c1.1 0 1.8.9 2.3 1.9.4.7 1 1 1.8.8 1.1-.3 2.2-.1 2.9.6.7.7.9 1.8.6 2.9-.2.8.1 1.4.8 1.8 1 .5 1.9 1.2 1.9 2.3s-.9 1.8-1.9 2.3c-.7.4-1 1-.8 1.8.3 1.1.1 2.2-.6 2.9-.7.7-1.8.9-2.9.6-.8-.2-1.4.1-1.8.8-.5 1-1.2 1.9-2.3 1.9s-1.8-.9-2.3-1.9c-.4-.7-1-1-1.8-.8-1.1.3-2.2.1-2.9-.6-.7-.7-.9-1.8-.6-2.9.2-.8-.1-1.4-.8-1.8C2.9 13.8 2 13.1 2 12s.9-1.8 1.9-2.3c.7-.4 1-1 .8-1.8-.3-1.1-.1-2.2.6-2.9.7-.7 1.8-.9 2.9-.6.8.2 1.4-.1 1.8-.8C10.2 3.1 10.9 2.2 12 2.2z" />
-            </svg>
-          </span>
+          <AppSpinner v-if="isConversationRunning" inline />
           <AppIcon v-else-if="isCurrentStandby" name="sparkles" :size="16" />
           <AppIcon v-else name="check-circle" :size="16" />
           <span>{{ statusLabel }}</span>

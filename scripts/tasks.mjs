@@ -108,6 +108,12 @@ async function buildCli(targetDistDir = "dist", roamerDefine) {
   if (process.platform !== "win32") fs.chmodSync(outfile, 0o755);
 }
 
+async function buildThemes(targetDistDir = "dist", env = process.env, clean = false) {
+  const args = [path.join(root, "scripts", "build-themes.ts"), "--dist", targetDistDir];
+  if (clean) args.push("--clean");
+  await runSequence([[resolveBin("tsx"), args]], env);
+}
+
 async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient = true, includeServer = true } = {}) {
   await buildPluginWorker(buildPaths.distDir);
   if (includeServer) {
@@ -136,7 +142,7 @@ async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeC
 
 const task = process.argv[2] || "";
 const cliOpts = parseProductCliArgs(process.argv.slice(3));
-const needsProduct = ["build", "build:core", "build:client", "build:server", "desktop", "desktop:build"].includes(task);
+const needsProduct = ["build", "build:core", "build:client", "build:server", "build:themes", "desktop", "desktop:build"].includes(task);
 const resolvedProduct = needsProduct
   ? await promptInteractiveProductConfig({
       rootDir: root,
@@ -175,6 +181,13 @@ if (task === "build:plugins") {
   }
   await buildPlugins(targetDistDir, { clean: cliOpts.clean });
   console.log(`Built ${targetDistDir}/plugins`);
+} else if (task === "build:themes") {
+  const hasTargetProfile = Boolean(cliOpts.profile || cliOpts.outDir);
+  const targetDistDir = hasTargetProfile ? buildPaths.distDir : "dist";
+  if (cliOpts.cleanAll) {
+    applyBuildCleanup(root, resolveBuildPaths(root), { cleanAll: true });
+  }
+  await buildThemes(targetDistDir, buildEnv, cliOpts.clean);
 } else if (task === "check:client") {
   await runSequence([
     [resolveBin("vue-tsc"), ["--noEmit", "-p", "tsconfig.client.json"]],
@@ -200,6 +213,9 @@ if (task === "build:plugins") {
     version: product.version,
     bundledPlugins: product.bundledPlugins,
   });
+  if (task === "build") {
+    await buildThemes(buildPaths.distDir, buildEnv);
+  }
   await buildCore(buildPaths, buildEnv, product, roamerDefine, {
     includeClient: task === "build",
     includeServer: true,
@@ -249,6 +265,7 @@ if (task === "build:plugins") {
   ], buildEnv);
 } else if (task === "test") {
   await buildPlugins("dist");
+  await buildThemes("dist");
   await buildCli("dist");
   const testDir = path.join(root, "tests");
   const testFiles = fs

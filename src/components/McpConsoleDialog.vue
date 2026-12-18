@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type {
   ActiveTaskProbe,
+  ClientConnectionStatus,
   Harness,
   McpToolName,
   SendModePreference,
@@ -13,6 +14,7 @@ import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import AppSpinner from "./AppSpinner.vue";
 import HookManager from "./HookManager.vue";
 import PluginIcon from "./PluginIcon.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
@@ -72,6 +74,7 @@ watch(
       pollTimer = setInterval(() => {
         if (!document.hidden) {
           void sources.loadMcpStatus(true);
+          void sources.loadClientConnections();
         }
       }, 2500);
     }
@@ -286,6 +289,36 @@ async function handleClientToggle(harness: Harness, label: string) {
   }
 }
 
+async function handleClientResync(harness: Harness, label: string) {
+  await runWithTaskProbe(`重新同步 ${label} 配置`, async () => {
+    saving.value = true;
+    errorMsg.value = "";
+    noticeMsg.value = "";
+    try {
+      await sources.connectClient(harness, "install");
+      noticeMsg.value = `已将 ${label} 的配置同步至当前端口与脚本路径。`;
+    } catch (err) {
+      errorMsg.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      saving.value = false;
+    }
+  });
+}
+
+function clientStatusSummary(info?: ClientConnectionStatus): string {
+  if (!info) return "未配置自动接入";
+  if (info.healthState === "drifted") {
+    return info.driftReason || "配置与当前运行实例不一致，需重新同步";
+  }
+  if (!info.connected || info.healthState === "unconfigured") {
+    return "未配置自动接入";
+  }
+  if (info.healthState === "active") {
+    return "已连接且会话在线";
+  }
+  return "配置就绪，启动对应软件后自动握手";
+}
+
 async function applyPortAndRestart() {
   const nextPort = Number(portDraft.value);
   if (!Number.isInteger(nextPort) || nextPort < 1024 || nextPort > 65535) {
@@ -361,7 +394,7 @@ function formatShortTime(iso: string): string {
 <template>
   <AppDialog :open="open" title="MCP 与本地助手连接" @close="emit('close')">
     <div v-if="!status" class="loading-state" style="min-height: 160px">
-      <div class="md3e-spinner" role="status" aria-label="加载 MCP 状态" />
+      <AppSpinner label="加载 MCP 状态" />
       <span>正在读取连接状态…</span>
     </div>
 
@@ -384,77 +417,80 @@ function formatShortTime(iso: string): string {
       </div>
 
       <!-- 1. 允许外部 AI 查阅对话历史 -->
-      <section class="mcp-master-card">
-        <div class="mcp-master-top">
-          <div style="display: grid; gap: 6px; min-width: 0; flex: 1">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-              <AppIcon
-                :name="isEnabled && effectiveSources.length > 0 ? 'link' : 'link-off'"
-                :size="16"
-              />
-              <strong style="font-size: 15.5px">允许外部 AI 查阅对话历史</strong>
+      <section class="mcp-section">
+        <div class="settings-group">
+          <label class="settings-row settings-row--clickable">
+            <div class="settings-row-info">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                <AppIcon
+                  :name="isEnabled && effectiveSources.length > 0 ? 'link' : 'link-off'"
+                  :size="16"
+                />
+                <span class="settings-row-title" style="font-size: 14.5px">允许外部 AI 查阅对话历史</span>
+              </div>
+              <span class="settings-row-desc">
+                开启后，已接入的外部助手可通过本地 MCP 实时读取并检索下方勾选的对话来源
+              </span>
             </div>
-            <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant); line-height: 1.5">
-              开启后，已接入的外部助手可通过本地 MCP 实时读取并检索下方勾选的对话来源。
-            </p>
-          </div>
 
-          <label class="md3e-switch" aria-label="允许外部 AI 查阅对话历史">
             <input
               type="checkbox"
               class="md3e-switch-input"
               :checked="isEnabled"
               :disabled="saving"
+              aria-label="允许外部 AI 查阅对话历史"
               @change="toggleMasterEnabled"
             />
           </label>
-        </div>
 
-        <div class="mcp-endpoint-row" style="padding: 8px 12px">
-          <code class="mcp-endpoint-url">{{ endpointUrl }}</code>
-          <button
-            type="button"
-            class="reader-text-trigger"
-            @click="copyValue('endpoint', endpointUrl, 'MCP 服务地址')"
-          >
-            {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
-          </button>
-
-          <div class="mcp-copy-menu-wrap" style="position: relative">
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
-              :aria-expanded="copyMenuOpen"
-              aria-haspopup="menu"
-              @click.stop="copyMenuOpen = !copyMenuOpen"
-            >
-              <span>复制接入配置</span>
-              <AppIcon name="chevron-down" :size="14" />
-            </button>
-            <Transition name="md3e-menu">
-              <div
-                v-if="copyMenuOpen"
-                class="md3e-menu-surface is-vue-transition"
-                style="right: 0; top: calc(100% + 6px); min-width: 248px"
-                role="menu"
+          <div class="settings-row settings-row--wrap">
+            <code class="mcp-endpoint-url">{{ endpointUrl }}</code>
+            <div class="settings-row-control">
+              <button
+                type="button"
+                class="reader-text-trigger"
+                @click="copyValue('endpoint', endpointUrl, 'MCP 服务地址')"
               >
-                <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
-                  <div v-if="pIdx > 0" class="md3e-menu-divider" />
-                  <div class="md3e-menu-group">{{ plugin.name }}</div>
-                  <button
-                    v-for="snip in plugin.capabilities.mcpSnippets"
-                    :key="`${plugin.id}:${snip.key}`"
-                    type="button"
-                    class="md3e-menu-item"
-                    role="menuitem"
-                    @click="copyValue(`${plugin.id}:${snip.key}`, renderSnippet(snip.template), `${plugin.name} ${snip.label}`)"
+                {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
+              </button>
+
+              <div class="mcp-copy-menu-wrap" style="position: relative">
+                <button
+                  type="button"
+                  class="reader-text-trigger is-primary"
+                  :aria-expanded="copyMenuOpen"
+                  :aria-haspopup="'menu'"
+                  @click.stop="copyMenuOpen = !copyMenuOpen"
+                >
+                  <span>复制接入配置</span>
+                  <AppIcon name="chevron-down" :size="14" />
+                </button>
+                <Transition name="md3e-menu">
+                  <div
+                    v-if="copyMenuOpen"
+                    class="md3e-menu-surface is-vue-transition"
+                    style="right: 0; top: calc(100% + 6px); min-width: 248px"
+                    role="menu"
                   >
-                    <PluginIcon :plugin-id="plugin.id" :size="15" />
-                    <span>{{ snip.label }}</span>
-                  </button>
-                </template>
+                    <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
+                      <div v-if="pIdx > 0" class="md3e-menu-divider" />
+                      <div class="md3e-menu-group">{{ plugin.name }}</div>
+                      <button
+                        v-for="snip in plugin.capabilities.mcpSnippets"
+                        :key="`${plugin.id}:${snip.key}`"
+                        type="button"
+                        class="md3e-menu-item"
+                        role="menuitem"
+                        @click="copyValue(`${plugin.id}:${snip.key}`, renderSnippet(snip.template), `${plugin.name} ${snip.label}`)"
+                      >
+                        <PluginIcon :plugin-id="plugin.id" :size="15" />
+                        <span>{{ snip.label }}</span>
+                      </button>
+                    </template>
+                  </div>
+                </Transition>
               </div>
-            </Transition>
+            </div>
           </div>
         </div>
       </section>
@@ -495,72 +531,89 @@ function formatShortTime(iso: string): string {
       </section>
 
       <!-- 3. 本地编程助手消息联动 -->
-      <section class="mcp-master-card">
-        <div style="display: grid; gap: 4px">
-          <strong style="font-size: 14.5px">本地编程助手消息联动</strong>
-          <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant)">
-            点击一键连接将按各软件官方格式写入接入与自动接收配置；更改配置前会自动探测活跃任务。
-          </p>
+      <section class="mcp-section">
+        <div class="mcp-section-head">
+          <h3 class="mcp-section-title">本地编程助手消息联动</h3>
         </div>
 
-        <label
-          class="assistant-connect-row"
-          style="cursor: pointer"
-        >
-          <span style="font-size: 13.5px; font-weight: 500">允许 AI 助手之间互相发送消息</span>
-          <input
-            type="checkbox"
-            class="md3e-switch-input"
-            :checked="status.config.allowInjection"
-            :disabled="saving"
-            @change="applyPatch({ allowInjection: !status.config.allowInjection })"
-          />
-        </label>
-
-        <label
-          class="assistant-connect-row"
-          style="cursor: pointer"
-        >
-          <div style="display: grid; gap: 2px; min-width: 0; padding-inline-end: 12px">
-            <span style="font-size: 13.5px; font-weight: 500">允许外部 AI 自动唤醒空闲对话</span>
-            <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-              关闭时先进入待处理队列由你点按执行；开启后空闲对话将在联动上限内直接后台续跑
-            </span>
-          </div>
-          <input
-            type="checkbox"
-            class="md3e-switch-input"
-            :checked="status.config.allowAutoWake"
-            :disabled="saving || !status.config.allowInjection"
-            @change="applyPatch({ allowAutoWake: !status.config.allowAutoWake })"
-          />
-        </label>
-
-        <div class="assistant-connect-row" style="display: grid; gap: 10px">
-          <span style="font-size: 13px; font-weight: 500">默认发送方式</span>
-          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
-            <button
-              v-for="opt in sendModeOptions"
-              :key="opt.id"
-              type="button"
-              class="md3e-selectable"
-              :class="{ 'is-selected': status.config.defaultSendMode === opt.id }"
+        <div class="settings-group">
+          <label class="settings-row settings-row--clickable">
+            <div class="settings-row-info">
+              <span class="settings-row-title">允许 AI 助手之间互相发送消息</span>
+            </div>
+            <input
+              type="checkbox"
+              class="md3e-switch-input"
+              :checked="status.config.allowInjection"
               :disabled="saving"
-              style="padding: 8px 10px; border-radius: var(--m3-shape-md); font-size: 12.5px; font-weight: 500; text-align: center"
-              @click="setDefaultSendMode(opt.id)"
-            >
-              {{ opt.label }}
-            </button>
+              @change="applyPatch({ allowInjection: !status.config.allowInjection })"
+            />
+          </label>
+
+          <label class="settings-row settings-row--clickable">
+            <div class="settings-row-info">
+              <span class="settings-row-title">允许外部 AI 自动唤醒空闲对话</span>
+            </div>
+            <input
+              type="checkbox"
+              class="md3e-switch-input"
+              :checked="status.config.allowAutoWake"
+              :disabled="saving || !status.config.allowInjection"
+              @change="applyPatch({ allowAutoWake: !status.config.allowAutoWake })"
+            />
+          </label>
+
+          <div class="settings-row settings-row--wrap">
+            <div class="settings-row-info">
+              <span class="settings-row-title">默认发送方式</span>
+            </div>
+            <div class="md3e-connected-group" role="radiogroup" aria-label="默认发送方式">
+              <button
+                v-for="opt in sendModeOptions"
+                :key="opt.id"
+                type="button"
+                role="radio"
+                :aria-checked="status.config.defaultSendMode === opt.id"
+                class="md3e-connected-item md3e-connected-item--sm"
+                :class="{ 'is-active': status.config.defaultSendMode === opt.id }"
+                :disabled="saving"
+                @click="setDefaultSendMode(opt.id)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="assistant-connect-list">
-          <div v-for="item in assistantList" :key="item.id" class="assistant-connect-row">
+        <div class="settings-group">
+          <div v-for="item in assistantList" :key="item.id" class="settings-row">
             <div class="assistant-connect-name">
               <PluginIcon :plugin-id="item.id" :size="16" />
-              <span>{{ item.name }}</span>
+              <div style="display: grid; gap: 2px; min-width: 0">
+                <span>{{ item.name }}</span>
+                <span
+                  style="font-size: 11.5px; font-weight: 400"
+                  :style="{
+                    color:
+                      clients?.[item.id]?.healthState === 'drifted'
+                        ? 'var(--m3-error)'
+                        : 'var(--m3-on-surface-variant)',
+                  }"
+                >
+                  {{ clientStatusSummary(clients?.[item.id]) }}
+                </span>
+              </div>
             </div>
             <div class="assistant-connect-actions">
+              <button
+                v-if="clients?.[item.id]?.healthState === 'drifted'"
+                type="button"
+                class="reader-text-trigger is-primary"
+                :disabled="saving"
+                @click="handleClientResync(item.id, item.name)"
+              >
+                重新同步
+              </button>
               <button
                 type="button"
                 class="reader-text-trigger"
@@ -589,31 +642,57 @@ function formatShortTime(iso: string): string {
         <div class="md3e-collapse" :class="{ 'is-open': advancedOpen }">
           <div class="md3e-collapse-inner">
             <div style="display: grid; gap: 16px; padding: 6px 14px 14px">
-          <div class="assistant-connect-row" style="flex-wrap: wrap">
-            <div style="display: grid; gap: 2px">
-              <strong style="font-size: 13px">本地服务监听端口</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-                修改后同步更新已连接客户端的 MCP 地址，并按需重启服务生效
-              </span>
+          <div class="settings-group">
+            <div class="settings-row settings-row--wrap">
+              <div class="settings-row-info">
+                <span class="settings-row-title">本地服务监听端口</span>
+              </div>
+              <div class="settings-row-control">
+                <input
+                  v-model.number="portDraft"
+                  type="number"
+                  min="1024"
+                  max="65535"
+                  class="md3e-input"
+                  style="width: 96px; min-height: 32px; text-align: center; font-family: var(--m3-font-mono); font-size: 13px"
+                  aria-label="本地服务监听端口"
+                />
+                <button
+                  type="button"
+                  class="reader-text-trigger is-primary"
+                  :disabled="saving"
+                  @click="applyPortAndRestart"
+                >
+                  保存并重启服务
+                </button>
+              </div>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px">
-              <input
-                v-model.number="portDraft"
-                type="number"
-                min="1024"
-                max="65535"
-                class="md3e-input"
-                style="width: 96px; min-height: 34px; text-align: center; font-family: var(--m3-font-mono); font-size: 13px"
-                aria-label="本地服务监听端口"
-              />
-              <button
-                type="button"
-                class="md3e-btn md3e-btn--text md3e-btn--sm"
-                :disabled="saving"
-                @click="applyPortAndRestart"
-              >
-                保存并重启服务
-              </button>
+
+            <div class="settings-row settings-row--wrap">
+              <div class="settings-row-info">
+                <span class="settings-row-title">连续自动联动次数上限</span>
+              </div>
+              <div class="md3e-stepper" role="group" aria-label="连续自动联动次数上限">
+                <button
+                  type="button"
+                  class="md3e-stepper-btn"
+                  aria-label="减少次数上限"
+                  :disabled="saving || (status.config.defaultMaxHops ?? 3) <= 1"
+                  @click="stepMaxHops(-1)"
+                >
+                  −
+                </button>
+                <span class="md3e-stepper-val">{{ status.config.defaultMaxHops ?? 3 }}</span>
+                <button
+                  type="button"
+                  class="md3e-stepper-btn"
+                  aria-label="增加次数上限"
+                  :disabled="saving || (status.config.defaultMaxHops ?? 3) >= 10"
+                  @click="stepMaxHops(1)"
+                >
+                  +
+                </button>
+              </div>
             </div>
           </div>
 
@@ -627,7 +706,7 @@ function formatShortTime(iso: string): string {
                 class="md3e-selectable"
                 :class="{ 'is-selected': status.config.privacy.allowArchived }"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-shape-full); font-size: 12.5px"
+                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowArchived')"
               >
                 包含已归档对话
@@ -639,7 +718,7 @@ function formatShortTime(iso: string): string {
                 class="md3e-selectable"
                 :class="{ 'is-selected': status.config.privacy.allowThoughts }"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-shape-full); font-size: 12.5px"
+                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowThoughts')"
               >
                 包含模型思考过程
@@ -651,40 +730,10 @@ function formatShortTime(iso: string): string {
                 class="md3e-selectable"
                 :class="{ 'is-selected': status.config.privacy.allowInternal }"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-shape-full); font-size: 12.5px"
+                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowInternal')"
               >
                 包含子代理内部对话
-              </button>
-            </div>
-          </div>
-
-          <div class="assistant-connect-row" style="flex-wrap: wrap">
-            <div style="display: grid; gap: 2px">
-              <strong style="font-size: 13px">连续自动联动次数上限</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-                防止多个本地助手之间互相持续触发的安全上限（1 至 10）
-              </span>
-            </div>
-            <div class="md3e-stepper" role="group" aria-label="连续自动联动次数上限">
-              <button
-                type="button"
-                class="md3e-stepper-btn"
-                aria-label="减少次数上限"
-                :disabled="saving || (status.config.defaultMaxHops ?? 3) <= 1"
-                @click="stepMaxHops(-1)"
-              >
-                −
-              </button>
-              <span class="md3e-stepper-val">{{ status.config.defaultMaxHops ?? 3 }}</span>
-              <button
-                type="button"
-                class="md3e-stepper-btn"
-                aria-label="增加次数上限"
-                :disabled="saving || (status.config.defaultMaxHops ?? 3) >= 10"
-                @click="stepMaxHops(1)"
-              >
-                +
               </button>
             </div>
           </div>

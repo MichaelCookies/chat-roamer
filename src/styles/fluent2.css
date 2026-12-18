@@ -1,0 +1,1155 @@
+/* ============================================================
+   正交工艺样式库（纯能力属性驱动，零硬编码风格包 ID）
+   依托声明式主题契约：
+   - data-surface-material="mica | flat | tonal"
+   - data-control-chrome="fluent | md3"
+   - data-header-chrome="seamless | elevated"
+   - data-turn-layout="bubble-stream | cards"
+   - data-settings-layout="grouped | separated"
+   - data-dialog-layout="command-bar | choice-confirm"
+   - data-focus-ring="fluent-dual-ring | md3-outline"
+   分层作用于 @layer base / @layer components / @layer layout。
+   ============================================================ */
+
+@keyframes fluentPillGrow {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fluentRingRotate {
+  0% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(270deg);
+  }
+}
+
+@keyframes fluentRingArc {
+  0% {
+    stroke-dasharray: 7 100;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 54 100;
+    stroke-dashoffset: -24;
+  }
+  100% {
+    stroke-dasharray: 7 100;
+    stroke-dashoffset: -100;
+  }
+}
+
+@layer base {
+  html[data-focus-ring="fluent-dual-ring"] :focus-visible {
+    outline: 2px solid var(--m3-on-surface);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 1px var(--m3-surface);
+  }
+
+  html[data-control-chrome="fluent"] .page-main h1,
+  html[data-control-chrome="fluent"] .page-main h2,
+  html[data-control-chrome="fluent"] .page-main h3 {
+    letter-spacing: -0.015em;
+  }
+}
+
+@layer components {
+  /* 1. 表面与卡片材质（mica 半透叠层 / flat 纯平纸面，零阴影 + 1px 细描边） */
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card {
+    border-radius: var(--m3-flyout-radius);
+    border: var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+    box-shadow: none;
+    transition:
+      border-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
+      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+  }
+
+  html[data-surface-material="flat"] .md3e-card {
+    border-color: color-mix(in srgb, var(--m3-on-surface) 12%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-md {
+    border-radius: var(--m3-shape-md);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-lg,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-xl {
+    border-radius: var(--m3-flyout-radius);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--interactive:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 92%,
+      transparent
+    );
+    border-color: color-mix(in srgb, var(--m3-on-surface) 13%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"])[data-theme-variant="dark"] .md3e-card--interactive:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container) 88%,
+      transparent
+    );
+    border-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--selected {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-primary) 8%,
+      var(--m3-surface-container-lowest)
+    );
+    color: var(--m3-on-surface);
+    border-color: var(--craft-card-selected-border);
+    box-shadow: inset 0 0 0 1px var(--craft-card-selected-border);
+  }
+
+  /* 2. 紧凑桌面控件族（data-control-chrome="fluent"） */
+  html[data-control-chrome="fluent"] .md3e-btn {
+    min-height: 32px;
+    border-radius: var(--m3-control-radius);
+    font-weight: 500;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-btn--sm {
+    min-height: 30px;
+    padding: 0 12px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-btn--filled {
+    background-color: var(--m3-primary);
+    color: var(--m3-on-primary);
+    border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
+    border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
+    font-weight: 600;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-btn--tonal,
+  html[data-control-chrome="fluent"] .md3e-btn--outlined {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 82%,
+      transparent
+    );
+    color: var(--m3-on-surface);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--m3-on-surface) 16%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-btn--icon {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-btn--icon.md3e-btn--sm {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-btn {
+    gap: 1px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-leading,
+  html[data-control-chrome="fluent"] .md3e-split-trailing {
+    height: 32px;
+    background-color: var(--m3-primary);
+    color: var(--m3-on-primary);
+    border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
+    border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-leading {
+    border-radius: var(--m3-control-radius) 0 0 var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-trailing {
+    width: 32px;
+    border-radius: 0 var(--m3-control-radius) var(--m3-control-radius) 0;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-leading:hover:not(:disabled),
+  html[data-control-chrome="fluent"] .md3e-split-leading:active:not(:disabled) {
+    border-radius: var(--m3-control-radius) 0 0 var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-split-trailing:hover:not(:disabled),
+  html[data-control-chrome="fluent"] .md3e-split-trailing.is-open {
+    border-radius: 0 var(--m3-control-radius) var(--m3-control-radius) 0;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-chip {
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 76%,
+      transparent
+    );
+    color: var(--m3-on-surface);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-chip:hover {
+    background-color: var(--m3-surface-container-lowest);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-chip.is-active {
+    background-color: var(--m3-primary);
+    color: var(--m3-on-primary);
+    border-color: var(--m3-primary);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-badge {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--m3-control-radius);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-badge--tone-neutral,
+  html[data-control-chrome="fluent"] .md3e-badge--tone-tertiary,
+  html[data-control-chrome="fluent"] .md3e-badge--tone-secondary {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+    color: var(--m3-on-surface-variant);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-badge--tone-primary {
+    background-color: color-mix(in srgb, var(--m3-primary) 12%, transparent);
+    color: var(--m3-primary);
+  }
+
+  /* 槽式 Segmented 分段滑块（浅底内凹槽 + 浮起亮滑块） */
+  html[data-control-chrome="fluent"] .md3e-connected-group {
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--m3-shape-md);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-connected-item {
+    --connected-pill-radius: var(--m3-control-radius);
+    height: 28px;
+    padding: 0 12px;
+    border-radius: var(--m3-control-radius);
+    background: transparent;
+    color: var(--m3-on-surface-variant);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-connected-item--sm {
+    height: 26px;
+    padding: 0 10px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-connected-item:first-child,
+  html[data-control-chrome="fluent"] .md3e-connected-item:last-child {
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-connected-item:hover:not(.is-active):not(:disabled) {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 4.5%, transparent);
+    color: var(--m3-on-surface);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-connected-item.is-active {
+    background-color: var(--m3-surface-container-lowest);
+    color: var(--m3-on-surface);
+    font-weight: 600;
+    box-shadow:
+      0 1px 3px color-mix(in srgb, var(--m3-scrim) 10%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  }
+
+  html[data-control-chrome="fluent"][data-theme-variant="dark"] .md3e-connected-item.is-active {
+    background-color: var(--m3-surface-container-high);
+  }
+
+  /* 表单 TextBox：底缘无障碍描边 + 零抖动 2px 焦点底线 */
+  html[data-control-chrome="fluent"] .md3e-input,
+  html[data-control-chrome="fluent"] .md3e-textarea,
+  html[data-control-chrome="fluent"] .md3e-stepper {
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+    border-bottom-color: var(--craft-control-bottom-stroke);
+    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-input:focus,
+  html[data-control-chrome="fluent"] .md3e-textarea:focus {
+    background-color: var(--craft-input-fill);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+    border-bottom-color: var(--m3-primary);
+    box-shadow: inset 0 -1px 0 0 var(--m3-primary);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-stepper-btn {
+    border-radius: var(--m3-control-radius);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable {
+    border-radius: var(--m3-shape-md);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 92%,
+      transparent
+    );
+    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable.is-selected {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-primary) 9%,
+      var(--m3-surface-container-lowest)
+    );
+    border-color: var(--craft-card-selected-border);
+    box-shadow: inset 0 0 0 1px var(--craft-card-selected-border);
+  }
+
+  /* ToggleSwitch（40×20 实心胶囊 + KnobPressed 纯 GPU 横向弹性拉伸微动效） */
+  html[data-control-chrome="fluent"] .md3e-switch-input {
+    width: 40px;
+    height: 20px;
+    border-width: 1px;
+    border-color: color-mix(in srgb, var(--m3-on-surface) 44%, transparent);
+    background-color: transparent;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input::after {
+    width: 12px;
+    height: 12px;
+    inset-inline-start: 3px;
+    background-color: color-mix(in srgb, var(--m3-on-surface) 62%, transparent);
+    transform-origin: left center;
+    transform: translate(0, -50%) scale(1);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:hover:not(:checked) {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:hover:not(:disabled):not(:checked)::after {
+    transform: translate(0, -50%) scale(1.14);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:active:not(:disabled):not(:checked)::after {
+    transform-origin: left center;
+    transform: translate(0, -50%) scaleX(1.38) scaleY(1.12);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:checked {
+    border-color: var(--m3-primary);
+    background-color: var(--m3-primary);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:checked::after {
+    background-color: var(--m3-on-primary);
+    transform-origin: right center;
+    transform: translate(20px, -50%) scale(1);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:checked:hover:not(:disabled)::after {
+    transform: translate(20px, -50%) scale(1.14);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input:checked:active:not(:disabled)::after {
+    transform-origin: right center;
+    transform: translate(20px, -50%) scaleX(1.38) scaleY(1.12);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input.model-switch-sm {
+    width: 34px;
+    height: 18px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input.model-switch-sm::after {
+    width: 10px;
+    height: 10px;
+    inset-inline-start: 3px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input.model-switch-sm:checked::after {
+    transform-origin: right center;
+    transform: translate(16px, -50%) scale(1);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input.model-switch-sm:checked:hover:not(:disabled)::after {
+    transform: translate(16px, -50%) scale(1.14);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-switch-input.model-switch-sm:checked:active:not(:disabled)::after {
+    transform-origin: right center;
+    transform: translate(16px, -50%) scaleX(1.38) scaleY(1.12);
+  }
+
+  /* ProgressBar（4px 圆角填充粗条 + 1px 居中极细灰轨）与无底轨圆角呼吸 ProgressRing */
+  html[data-control-chrome="fluent"] .md3e-progress {
+    height: 4px;
+    gap: 0;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-progress-track {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 22%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-progress-stop {
+    display: none;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-spinner {
+    width: 32px;
+    height: 32px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-spinner::before {
+    display: none;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-inline-spinner {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: transparent;
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+
+  html[data-control-chrome="fluent"] .fluent-progress-ring-svg {
+    display: block;
+    width: 32px;
+    height: 32px;
+    overflow: visible;
+    transform-origin: center;
+    animation: fluentRingRotate 2s linear infinite both;
+  }
+
+  html[data-control-chrome="fluent"] .fluent-progress-ring-svg.is-inline {
+    width: 16px;
+    height: 16px;
+  }
+
+  html[data-control-chrome="fluent"] .fluent-progress-ring-arc {
+    fill: none;
+    stroke: var(--m3-primary);
+    stroke-width: 2.85;
+    stroke-linecap: round;
+    stroke-dasharray: 28 100;
+    animation: fluentRingArc 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite both;
+  }
+
+  html[data-control-chrome="fluent"] .fluent-progress-ring-svg.is-inline .fluent-progress-ring-arc {
+    stroke-width: 3.4;
+  }
+
+  /* 浮层菜单表面与左侧垂直居中 3px × 16px 圆角短胶囊指示器 */
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-menu-surface,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .model-group-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .app-toast-card {
+    padding: 5px;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(in srgb, var(--craft-menu-surface) 88%, transparent);
+    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(165%);
+    box-shadow: var(--m3-shadow-menu);
+  }
+
+  html[data-surface-material="flat"] .md3e-menu-surface,
+  html[data-surface-material="flat"] .model-group-card,
+  html[data-surface-material="flat"] .app-toast-card {
+    background-color: var(--craft-menu-surface);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+    backdrop-filter: none;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-model-grouped-menu {
+    border-radius: var(--m3-flyout-radius);
+  }
+
+  html[data-control-chrome="fluent"] .model-group-card--upper {
+    border-radius: var(--m3-flyout-radius) var(--m3-flyout-radius) 0 0;
+  }
+
+  html[data-control-chrome="fluent"] .model-group-card--lower {
+    border-radius: 0 0 var(--m3-flyout-radius) var(--m3-flyout-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-menu-item {
+    position: relative;
+    min-height: 34px;
+    padding: 6px 12px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-menu-item.is-selected,
+  html[data-control-chrome="fluent"] .md3e-menu-item.is-active,
+  html[data-control-chrome="fluent"] .md3e-menu-item[aria-selected="true"] {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent);
+    font-weight: 600;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-menu-item.is-selected::before,
+  html[data-control-chrome="fluent"] .md3e-menu-item.is-active::before,
+  html[data-control-chrome="fluent"] .md3e-menu-item[aria-selected="true"]::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 3px;
+    top: calc(50% - 8px);
+    width: 3px;
+    height: 16px;
+    border-radius: var(--m3-shape-full);
+    background-color: var(--m3-primary);
+    transform-origin: center;
+    animation: fluentPillGrow var(--m3-motion-effect-default-duration)
+      var(--m3-motion-effect-default) both;
+  }
+
+  /* ContentDialog（叠层弹窗 + 底部轻分隔操作栏） */
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+    background-color: var(--m3-surface);
+    box-shadow: var(--m3-shadow-dialog);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog::backdrop {
+    background: color-mix(in srgb, var(--m3-scrim) 36%, transparent);
+    backdrop-filter: none;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-dialog-title {
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog-actions {
+    padding: 14px 24px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 55%,
+      transparent
+    );
+  }
+
+  /* WinUI 3 CheckBox (20×20px, 4px 圆角) 与 RadioButton 规范形态 */
+  html[data-control-chrome="fluent"] .md3e-checkbox {
+    gap: 8px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-checkbox-input {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 44%, transparent);
+    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-checkbox:hover .md3e-checkbox-input:not(:checked):not(:disabled) {
+    border-color: color-mix(in srgb, var(--m3-on-surface) 58%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--craft-input-fill));
+  }
+
+  html[data-control-chrome="fluent"] .md3e-checkbox-input:checked {
+    border-color: var(--m3-primary);
+    background-color: var(--m3-primary);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-checkbox-input::after {
+    inset: 2px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-radio-row {
+    border-radius: var(--m3-control-radius);
+    min-height: 38px;
+  }
+
+  html[data-control-chrome="fluent"] .md3e-radio-input {
+    border-width: 1px;
+    border-color: color-mix(in srgb, var(--m3-on-surface) 44%, transparent);
+    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-radio-input:checked {
+    border-width: 5px;
+    border-color: var(--m3-primary);
+    background-color: var(--m3-on-primary);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-radio-input::after {
+    display: none;
+  }
+
+  /* WinUI 3 ContentDialog 布局（data-dialog-layout="command-bar"） */
+  html[data-dialog-layout="command-bar"] .md3e-dialog.md3e-confirm-dialog {
+    width: min(100% - 32px, 412px);
+    max-width: 412px;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
+    background-color: var(--m3-surface-container-lowest);
+  }
+
+  html[data-dialog-layout="command-bar"][data-theme-variant="dark"] .md3e-dialog.md3e-confirm-dialog {
+    background-color: var(--m3-surface-container);
+  }
+
+  html[data-dialog-layout="command-bar"] .md3e-confirm-content {
+    padding: 24px;
+    gap: 12px;
+  }
+
+  html[data-dialog-layout="command-bar"] .md3e-confirm-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+  }
+
+  html[data-dialog-layout="command-bar"] .md3e-confirm-desc {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--m3-on-surface);
+  }
+
+  html[data-dialog-layout="command-bar"] .md3e-confirm-task-warn {
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-dialog-layout="command-bar"] .md3e-confirm-cmd-btn {
+    height: 32px;
+    min-height: 32px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  /* SettingsExpander 折叠面板与代码块 */
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-disclosure,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .article-prose .md-code-block,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .article-prose .md-table-wrap {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+    box-shadow: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .article-prose .md-code-toolbar {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 3.5%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .article-prose .md-code-copy {
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-alert {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-seg-first {
+    border-radius: var(--m3-flyout-radius) var(--m3-flyout-radius) var(--m3-control-radius) var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-seg-last {
+    border-radius: var(--m3-control-radius) var(--m3-control-radius) var(--m3-flyout-radius) var(--m3-flyout-radius);
+  }
+
+  html[data-control-chrome="fluent"] .md3e-seg-single {
+    border-radius: var(--m3-flyout-radius);
+  }
+}
+
+@layer layout {
+  html[data-control-chrome="fluent"] .theme-swatch-dot {
+    border-radius: 3px;
+  }
+
+  /* 1. 一体化无割线顶栏（data-header-chrome="seamless"） */
+  html[data-header-chrome="seamless"] .app-header,
+  html[data-header-chrome="seamless"][data-desktop-shell="win32"] .app-header {
+    background-color: transparent;
+    backdrop-filter: none;
+    border-bottom: 0;
+    box-shadow: none;
+  }
+
+  html[data-header-chrome="seamless"] .header-back-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--m3-control-radius);
+    border: 0;
+    background-color: transparent;
+  }
+
+  html[data-header-chrome="seamless"] .header-back-btn:hover {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-soft-pill {
+    height: 34px;
+    border-radius: var(--m3-control-radius);
+    border: 0;
+    background-color: transparent;
+  }
+
+  html[data-header-chrome="seamless"] .header-soft-pill:hover,
+  html[data-header-chrome="seamless"] .source-switcher-trigger[aria-expanded="true"] {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-search-pill {
+    height: 34px;
+    border-radius: var(--m3-search-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 82%,
+      transparent
+    );
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--m3-scrim) 3%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-search-pill:hover {
+    background-color: var(--m3-surface-container-lowest);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-kbd {
+    border-radius: var(--m3-search-radius);
+    border: 0;
+    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  }
+
+  html[data-header-chrome="seamless"] .header-dock {
+    height: 34px;
+    padding: 0;
+    gap: 4px;
+    border-radius: 0;
+    border: 0;
+    background-color: transparent;
+  }
+
+  html[data-header-chrome="seamless"] .header-mcp-btn,
+  html[data-header-chrome="seamless"] .header-dock-icon-btn {
+    height: 30px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-header-chrome="seamless"] .header-dock-icon-btn {
+    width: 30px;
+  }
+
+  /* 2. 总览页卡片表面与 1px 细轨进度条 */
+  html[data-control-chrome="fluent"] .app-select-pill {
+    height: 32px;
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 80%,
+      transparent
+    );
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .source-dropdown-menu,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .app-select-menu {
+    padding: 5px;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(in srgb, var(--craft-menu-surface) 88%, transparent);
+    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(165%);
+    box-shadow: var(--m3-shadow-menu);
+  }
+
+  html[data-surface-material="flat"] .source-dropdown-menu,
+  html[data-surface-material="flat"] .app-select-menu {
+    background-color: var(--craft-menu-surface);
+    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+    backdrop-filter: none;
+  }
+
+  html[data-control-chrome="fluent"] .source-dropdown-item {
+    position: relative;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .source-dropdown-item.is-active {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent);
+    color: var(--m3-on-surface);
+  }
+
+  html[data-control-chrome="fluent"] .source-dropdown-item.is-active::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 3px;
+    top: calc(50% - 8px);
+    width: 3px;
+    height: 16px;
+    border-radius: var(--m3-shape-full);
+    background-color: var(--m3-primary);
+    transform-origin: center;
+    animation: fluentPillGrow var(--m3-motion-effect-default-duration)
+      var(--m3-motion-effect-default) both;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-top-bar,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .metric-bento-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .breakdown-card {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+    border: var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    box-shadow: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 92%,
+      transparent
+    );
+    border-color: color-mix(in srgb, var(--m3-on-surface) 13%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"])[data-theme-variant="dark"] .conversation-card:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container) 90%,
+      transparent
+    );
+  }
+
+  html[data-control-chrome="fluent"] .hero-path-slot {
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 4%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .breakdown-row-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 6px;
+  }
+
+  html[data-control-chrome="fluent"] .breakdown-row-bar::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: var(--m3-progress-track-height);
+    transform: translateY(-50%);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 20%, transparent);
+    pointer-events: none;
+  }
+
+  html[data-control-chrome="fluent"] .breakdown-row-bar > * {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+  }
+
+  html[data-control-chrome="fluent"] .token-split-bar {
+    height: 4px;
+    border-radius: var(--m3-shape-full);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 16%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .breakdown-row-bar .token-split-bar {
+    background-color: transparent;
+  }
+
+  /* 3. 一体化 SettingsCard 分组列表拓展（data-settings-layout="grouped"） */
+  html[data-settings-layout="grouped"] .mcp-details {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+  }
+
+  html[data-settings-layout="grouped"] .mcp-tool-list {
+    gap: 0;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+    overflow: hidden;
+  }
+
+  html[data-settings-layout="grouped"] .mcp-tool-list > .md3e-selectable {
+    border: 0;
+    border-radius: 0 !important;
+    background-color: transparent;
+    box-shadow: none;
+    padding: 12px 16px !important;
+  }
+
+  html[data-settings-layout="grouped"] .mcp-tool-list > .md3e-selectable + .md3e-selectable {
+    border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+  }
+
+  html[data-settings-layout="grouped"] .mcp-tool-list > .md3e-selectable.is-selected {
+    background-color: color-mix(in srgb, var(--m3-primary) 7%, transparent);
+  }
+
+  /* 4. 气泡配无框阅读流（data-turn-layout="bubble-stream"） */
+  html[data-turn-layout="bubble-stream"] .reader-stream {
+    gap: 18px;
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--user {
+    align-self: flex-end;
+    width: fit-content;
+    max-width: min(82%, 660px);
+    padding: 12px 18px;
+    gap: 8px;
+    border-radius: 14px 14px 4px 14px;
+    border: 1px solid color-mix(in srgb, var(--m3-primary) 16%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-primary) 10%,
+      var(--m3-surface-container-lowest)
+    );
+    box-shadow: none;
+  }
+
+  html[data-turn-layout="bubble-stream"][data-theme-variant="dark"] .chat-turn-card--user {
+    border-color: color-mix(in srgb, var(--m3-primary) 22%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-primary) 16%,
+      var(--m3-surface-container-lowest)
+    );
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--user .chat-role-avatar--user {
+    display: none;
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--user .chat-turn-head {
+    gap: 10px;
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--user .chat-turn-role {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--m3-on-surface-variant);
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--model {
+    width: 100%;
+    padding: 4px 4px 12px;
+    gap: 14px;
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-turn-card--model.is-highlighted {
+    padding: 14px 18px;
+    border-radius: var(--m3-flyout-radius);
+    background-color: color-mix(in srgb, var(--m3-primary) 5%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--m3-primary);
+  }
+
+  html[data-turn-layout="bubble-stream"] .chat-role-avatar--model {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 11px;
+    background-color: color-mix(
+      in srgb,
+      var(--m3-primary) 14%,
+      var(--m3-surface-container-lowest)
+    );
+    color: var(--m3-primary);
+    border: 1px solid color-mix(in srgb, var(--m3-primary) 22%, transparent);
+  }
+
+  /* 阅读页内嵌模块统一为零阴影叠层卡 */
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .thought-disclosure,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .tool-calls-disclosure,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .question-prompt-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .annotation-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .tool-step-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .window-boundary-bar,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-note-banner,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .context-item,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .settings-kv-item {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+    box-shadow: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-stat-cell {
+    border-radius: var(--m3-shape-md);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 3%, transparent);
+  }
+
+  html[data-control-chrome="fluent"] .attachment-chip {
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) 82%,
+      transparent
+    );
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-floating-toolbar {
+    height: 42px;
+    padding: 4px 6px;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+    background-color: color-mix(in srgb, var(--craft-menu-surface) 86%, transparent);
+    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(165%);
+    box-shadow: var(--m3-shadow-menu);
+  }
+
+  html[data-surface-material="flat"] .reader-floating-toolbar {
+    background-color: var(--craft-menu-surface);
+    backdrop-filter: none;
+  }
+
+  html[data-control-chrome="fluent"] .reader-floating-toolbar .md3e-btn--sm,
+  html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
+    min-height: 32px;
+    height: 32px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
+    width: 32px;
+  }
+
+  html[data-control-chrome="fluent"] .reader-floating-fab {
+    height: 42px;
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
+    border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
+    box-shadow: var(--m3-shadow-menu);
+  }
+
+  html[data-control-chrome="fluent"] .reader-floating-fab:active,
+  html[data-control-chrome="fluent"] .reader-floating-fab.is-active {
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .reader-float-pill {
+    height: 32px;
+    border-radius: var(--m3-control-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-composer-popover {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+    background-color: var(--m3-surface);
+  }
+
+  html[data-control-chrome="fluent"] .reader-toc-link {
+    position: relative;
+    border-radius: var(--m3-control-radius);
+  }
+
+  html[data-control-chrome="fluent"] .reader-toc-link.is-active {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent);
+    color: var(--m3-on-surface);
+  }
+
+  html[data-control-chrome="fluent"] .reader-toc-link.is-active::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 3px;
+    top: calc(50% - 8px);
+    width: 3px;
+    height: 16px;
+    border-radius: var(--m3-shape-full);
+    background-color: var(--m3-primary);
+    transform-origin: center;
+    animation: fluentPillGrow var(--m3-motion-effect-default-duration)
+      var(--m3-motion-effect-default) both;
+  }
+
+  /* WinUI 3 / Fluent 控件形态下的纯色块圆角与 TeachingTip 亚克力浮层绑定 */
+  html[data-control-chrome="fluent"] .theme-color-swatch-btn {
+    border-radius: var(--m3-shape-md);
+  }
+
+  html[data-control-chrome="fluent"] .teaching-tip-actions .reader-text-trigger {
+    min-height: 30px;
+    border-radius: var(--m3-control-radius);
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .teaching-tip-surface {
+    background-color: color-mix(in srgb, var(--craft-menu-surface) 97%, transparent);
+    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(150%);
+    border-color: var(--craft-surface-stroke);
+    box-shadow: var(--m3-shadow-menu);
+  }
+
+  html[data-surface-material="flat"] .teaching-tip-surface {
+    background-color: var(--craft-menu-surface);
+    backdrop-filter: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .teaching-tip-tail {
+    background-color: var(--craft-menu-surface);
+    border-top-color: var(--craft-surface-stroke);
+    border-left-color: var(--craft-surface-stroke);
+  }
+}

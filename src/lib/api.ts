@@ -356,6 +356,53 @@ export function fetchAppLogs(options?: {
   );
 }
 
+export interface ThemesCatalogResponse {
+  stylePacks: import("../../shared/theme").StylePackPackage[];
+  themes: import("../../shared/theme").Md3eThemePackage[];
+  errors: Array<{ id: string; error: string }>;
+  themesDir?: string;
+}
+
+export function fetchExternalThemes(): Promise<ThemesCatalogResponse> {
+  return requestJson<ThemesCatalogResponse>("/api/themes");
+}
+
+export function importThemeFile(payload: {
+  filename: string;
+  contentBase64: string;
+}): Promise<ThemesCatalogResponse & { importedPackId: string }> {
+  return post<ThemesCatalogResponse & { importedPackId: string }>(
+    "/api/themes/import",
+    payload,
+  );
+}
+
+export function importThemeDirectory(
+  dirPath: string,
+): Promise<ThemesCatalogResponse & { importedPackId: string }> {
+  return post<ThemesCatalogResponse & { importedPackId: string }>(
+    "/api/themes/import-dir",
+    { dirPath },
+  );
+}
+
+export function openThemesDirectory(
+  openInExplorer = true,
+): Promise<{ ok: boolean; themesDir: string }> {
+  return post<{ ok: boolean; themesDir: string }>("/api/themes/open-dir", {
+    openInExplorer,
+  });
+}
+
+export function removeExternalThemePack(
+  packId: string,
+): Promise<ThemesCatalogResponse & { removedPackId: string }> {
+  return requestJson<ThemesCatalogResponse & { removedPackId: string }>(
+    `/api/themes/${encodeURIComponent(packId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export interface UserPreferencesResponse {
   onboardingCompleted: boolean;
   lastSeenVersion: string;

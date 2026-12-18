@@ -8,6 +8,7 @@ import AppIcon from "./AppIcon.vue";
 import PluginIcon from "./PluginIcon.vue";
 
 defineProps<{
+  hasUpgradeNotice?: boolean;
   onOpenAbout: () => void;
   onOpenSearch: () => void;
   onOpenPlugins: () => void;
@@ -28,7 +29,7 @@ const activeSourceId = computed(() => {
   if (typeof route.params.sourceId === "string" && route.params.sourceId) {
     return route.params.sourceId;
   }
-  return sources.enabledPlugins.value[0]?.id ?? "";
+  return sources.preferredSourceId.value;
 });
 
 const activePlugin = computed(() =>
@@ -42,18 +43,25 @@ const mcpEnabled = computed(() => Boolean(mcpStatus.value?.config.enabled));
 const mcpSourceCount = computed(
   () => mcpStatus.value?.effectiveSources.length ?? 0,
 );
+const mcpDriftedCount = computed(() =>
+  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
+    (c) => c.healthState === "drifted",
+  ).length,
+);
 const mcpStateClass = computed(() => {
   if (!mcpEnabled.value) return "is-off";
-  return mcpSourceCount.value === 0 ? "is-warn" : "is-on";
+  return mcpSourceCount.value === 0 || mcpDriftedCount.value > 0 ? "is-warn" : "is-on";
 });
 const mcpIconName = computed(() =>
-  mcpEnabled.value && mcpSourceCount.value > 0 ? "link" : "link-off",
+  mcpEnabled.value && mcpSourceCount.value > 0 && mcpDriftedCount.value === 0 ? "link" : "link-off",
 );
 const mcpTooltip = computed(() => {
   if (!mcpEnabled.value) return "MCP 服务：已关闭（点击开启并配置）";
-  return mcpSourceCount.value === 0
-    ? "MCP 服务：已开启（待勾选授权数据源）"
-    : `MCP 服务：运行中（已授权 ${mcpSourceCount.value} 个数据源）`;
+  if (mcpSourceCount.value === 0) return "MCP 服务：已开启（待勾选授权数据源）";
+  if (mcpDriftedCount.value > 0) {
+    return `MCP 服务：${mcpDriftedCount.value} 个客户端配置已漂移，建议重新同步`;
+  }
+  return `MCP 服务：运行中（已授权 ${mcpSourceCount.value} 个数据源）`;
 });
 
 const queueHintText = computed(() => {
@@ -113,18 +121,26 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="brand brand-about-btn"
+            data-tour-anchor="brand"
             :title="`关于${PRODUCT.productName}`"
             :aria-label="`关于${PRODUCT.productName}`"
             @click="onOpenAbout"
           >
-            <img
-              src="/logo.png"
-              alt=""
-              width="34"
-              height="34"
-              class="brand-logo-mark"
-              aria-hidden="true"
-            />
+            <span class="brand-logo-wrap">
+              <img
+                src="/logo.png"
+                alt=""
+                width="34"
+                height="34"
+                class="brand-logo-mark"
+                aria-hidden="true"
+              />
+              <span
+                v-if="hasUpgradeNotice"
+                class="brand-upgrade-dot"
+                aria-label="本版有新功能更新"
+              />
+            </span>
             <span class="brand-title-text">{{ PRODUCT.productName }}</span>
           </button>
         </template>
@@ -142,6 +158,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="header-soft-pill source-switcher-trigger"
+            data-tour-anchor="sources"
             :aria-expanded="menuOpen"
             aria-haspopup="menu"
             @click="menuOpen = !menuOpen"
@@ -195,7 +212,7 @@ onBeforeUnmount(() => {
                 @click="openPluginManager(onOpenPlugins)"
               >
                 <AppIcon name="puzzle" :size="16" />
-                <span class="source-dropdown-name">插件中心与存储…</span>
+                <span class="source-dropdown-name">插件中心…</span>
               </button>
             </div>
           </Transition>
@@ -205,6 +222,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="header-search-pill"
+        data-tour-anchor="search"
         title="全局全文搜索 (Ctrl+K)"
         @click="onOpenSearch"
       >
@@ -217,6 +235,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="header-dock-icon-btn header-queue-btn"
+          data-tour-anchor="queue"
           :aria-label="`全局协作与任务队列：${queueHintText}`"
           @click="onOpenQueue"
         >
@@ -233,6 +252,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="header-mcp-btn"
+          data-tour-anchor="mcp"
           :class="mcpStateClass"
           :title="mcpTooltip"
           @click="onOpenMcp"
@@ -261,11 +281,12 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="header-dock-icon-btn"
-          title="MD3E 外观与排版设置"
-          aria-label="外观设置"
+          data-tour-anchor="settings"
+          title="设置"
+          aria-label="设置"
           @click="onOpenAppearance"
         >
-          <AppIcon name="palette" :size="17" />
+          <AppIcon name="settings" :size="17" />
         </button>
       </div>
     </div>

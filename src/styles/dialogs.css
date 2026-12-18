@@ -97,14 +97,17 @@
   .reader-text-trigger {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    padding: 6px 10px;
+    min-height: 28px;
+    padding: 5px 10px;
     border: 0;
     border-radius: var(--m3-shape-sm, 8px);
     background: transparent;
     color: var(--m3-on-surface-variant);
     font-size: 13px;
     font-weight: 500;
+    line-height: 1;
     cursor: pointer;
     transition: background-color var(--m3-motion-effect-fast-duration), color var(--m3-motion-effect-fast-duration);
   }
@@ -149,6 +152,96 @@
   }
   [data-theme-variant="dark"] .assistant-connect-row {
     background-color: var(--m3-surface-container);
+  }
+
+  /* 语义化设置组原语：支持 separated（独立圆角卡）与 grouped（WinUI 3 一体式 SettingsCard 分割列表） */
+  .settings-group {
+    display: grid;
+    gap: 8px;
+  }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 16px;
+    border-radius: var(--m3-shape-md);
+    border: 1px solid var(--m3-outline-variant);
+    background-color: var(--m3-surface-container-low);
+  }
+  [data-theme-variant="dark"] .settings-row {
+    background-color: var(--m3-surface-container);
+  }
+  .settings-row--clickable {
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+  }
+  .settings-row--clickable:hover {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 4%, var(--m3-surface-container-low));
+  }
+  [data-theme-variant="dark"] .settings-row--clickable:hover {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--m3-surface-container));
+  }
+  .settings-row--wrap {
+    flex-wrap: wrap;
+  }
+  .settings-row-info {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 200px;
+    text-align: start;
+  }
+  .settings-row-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--m3-on-surface);
+    line-height: 1.35;
+  }
+  .settings-row-desc {
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+    line-height: 1.45;
+  }
+  .settings-row-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  html[data-settings-layout="grouped"] .settings-group {
+    gap: 0;
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      transparent
+    );
+  }
+  html[data-settings-layout="grouped"] .settings-group > .settings-row {
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    min-height: 58px;
+    padding: 12px 18px;
+  }
+  html[data-settings-layout="grouped"] .settings-group > .settings-row + .settings-row {
+    border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+  }
+  html[data-settings-layout="grouped"] .settings-group > .settings-row:first-child {
+    border-top-left-radius: var(--m3-flyout-radius);
+    border-top-right-radius: var(--m3-flyout-radius);
+  }
+  html[data-settings-layout="grouped"] .settings-group > .settings-row:last-child {
+    border-bottom-left-radius: var(--m3-flyout-radius);
+    border-bottom-right-radius: var(--m3-flyout-radius);
+  }
+  html[data-settings-layout="grouped"] .settings-group > .settings-row--clickable:hover {
+    background-color: color-mix(in srgb, var(--m3-on-surface) 3.5%, transparent);
   }
   .assistant-connect-name {
     display: inline-flex;

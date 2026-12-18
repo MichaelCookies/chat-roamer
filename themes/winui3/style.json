@@ -1,0 +1,20 @@
+{
+  // Windows 11 / WinUI 3 官方表面材质、几何圆角与对话框交互范式
+  "craft": {
+    "surfaceMaterial": "mica",
+    "controlChrome": "fluent",
+    "headerChrome": "seamless",
+    "turnLayout": "bubble-stream",
+    "settingsLayout": "grouped",
+    // ContentDialog 标准：独立底色 Command Space 底栏 + 等宽三动作按钮 + 标准 CheckBox
+    "dialogLayout": "command-bar",
+    "focusRingStyle": "fluent-dual-ring",
+    "borderWidth": 1,
+    "controlRadius": 4,
+    "searchRadius": 9999,
+    "flyoutRadius": 8,
+    "backdropBlur": 24,
+    "cardOpacity": 74,
+    "progressTrackHeight": 1
+  }
+}

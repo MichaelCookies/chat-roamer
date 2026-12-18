@@ -4,7 +4,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { builtinHost } from "../core/plugin-host";
 import { DEFAULT_PLUGIN_ICON } from "../core/plugin-manifest";
-import { builtinThemes, compileThemeCss } from "../shared/theme";
+import {
+  DEFAULT_TYPOGRAPHY_TOKENS,
+  FLUENT2_TYPOGRAPHY_TOKENS,
+  builtinThemes,
+  compileThemeCss,
+} from "../shared/theme";
 
 const ROOT = process.cwd();
 
@@ -96,10 +101,14 @@ test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
     for (const tag of inputs) {
       if (!/type\s*=\s*["']checkbox["']/i.test(tag)) continue;
       assert.ok(
-        /md3e-switch-input|filter-cli-checkbox-input/.test(tag),
+        /md3e-switch-input|md3e-checkbox-input|filter-cli-checkbox-input/.test(tag),
         `${path.relative(ROOT, file)} 发现未经封装的原生 checkbox：${tag}`,
       );
     }
+    assert.ok(
+      !/v-for\s*=\s*["'][^"']*["'][\s\S]{0,180}?md3e-checkbox-input/.test(template),
+      `${path.relative(ROOT, file)} 禁止使用 md3e-checkbox-input 构成复选框列表排阵（卡片与列表多选请使用 .md3e-selectable）`,
+    );
   }
 });
 
@@ -115,6 +124,42 @@ test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () 
       `${path.relative(ROOT, file)} 存在非对称 1px 内边距补偿：${badPadding?.[0] ?? ""}`,
     );
   }
+
+  for (const stack of [
+    DEFAULT_TYPOGRAPHY_TOKENS.sans,
+    FLUENT2_TYPOGRAPHY_TOKENS.sans,
+    FLUENT2_TYPOGRAPHY_TOKENS.display,
+  ]) {
+    const yaheiIdx = stack.indexOf("Microsoft YaHei UI");
+    const segoeIdx = stack.indexOf("Segoe UI");
+    assert.ok(yaheiIdx >= 0, `UI 字体栈须包含 Microsoft YaHei UI：${stack}`);
+    if (segoeIdx >= 0) {
+      assert.ok(
+        yaheiIdx < segoeIdx,
+        `UI 字体栈须将 Microsoft YaHei UI 置于西文 Segoe UI 之前，避免西文支柱拉低中文水平中轴线：${stack}`,
+      );
+    }
+  }
+
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  for (const selector of [
+    ".md3e-btn {",
+    ".md3e-btn--sm {",
+    ".md3e-chip {",
+    ".md3e-checkbox {",
+    ".md3e-radio-row {",
+  ]) {
+    const idx = componentsCss.indexOf(selector);
+    assert.ok(idx >= 0, `components.css 缺少 ${selector}`);
+    const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
+    assert.ok(/line-height\s*:\s*1\b/.test(body), `${selector} 须声明 line-height: 1 保持水平中轴线居中`);
+  }
+
+  const dialogsCss = readStripCssComments(path.join(ROOT, "src/styles/dialogs.css"));
+  const triggerIdx = dialogsCss.indexOf(".reader-text-trigger {");
+  assert.ok(triggerIdx >= 0, "dialogs.css 缺少 .reader-text-trigger");
+  const { body: triggerBody } = extractBalancedBlock(dialogsCss, dialogsCss.indexOf("{", triggerIdx));
+  assert.ok(/line-height\s*:\s*1\b/.test(triggerBody), ".reader-text-trigger 须声明 line-height: 1 保持水平中轴线居中");
 });
 
 test("动画关键帧须位于顶层（@layer 外）、不耦合定位偏移且带 both 填充", () => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useSourcesStore } from "../../stores/sources";
 import AppIcon from "../AppIcon.vue";
+import AppSpinner from "../AppSpinner.vue";
 import type { CollabSide } from "./types";
 
 defineProps<{
@@ -63,7 +64,7 @@ const sources = useSourcesStore();
     style="padding: 16px 18px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 8px"
   >
     <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--m3-primary)">
-      <span class="md3e-inline-spinner" aria-hidden="true" />
+      <AppSpinner inline />
       <span>{{ sources.getPluginLabel(activeStandbyTarget.source) }} 正在处理当前轮次</span>
     </div>
     <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant); line-height: 1.55">
@@ -105,7 +106,7 @@ const sources = useSourcesStore();
         </a>
       </div>
       <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--m3-on-surface-variant)">
-        <span class="md3e-inline-spinner" aria-hidden="true" />
+        <AppSpinner inline />
         <span>{{ activeQueuedStandbyMail ? "等待助手触发进入待命…" : "正在检测助手待命状态…" }}</span>
       </span>
     </div>

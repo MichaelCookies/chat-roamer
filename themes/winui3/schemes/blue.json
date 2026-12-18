@@ -1,0 +1,19 @@
+{
+  // Windows 11 默认系统主题蓝（#0078D4）
+  "id": "winui-blue",
+  "name": "默认蓝",
+  "family": "indigo",
+  "seed": "#0078D4",
+  "secondarySeed": "#0F6CBD",
+  "tertiarySeed": "#038387",
+  "overrides": {
+    "light": {
+      "primary": "#0067C0",
+      "on-primary": "#FFFFFF"
+    },
+    "dark": {
+      "primary": "#60CDFF",
+      "on-primary": "#00273D"
+    }
+  }
+}

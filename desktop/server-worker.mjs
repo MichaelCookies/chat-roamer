@@ -33,6 +33,8 @@ async function boot() {
           ARCHIVE_DATA_DIR: dataDir,
         },
         builtinPluginsDir: path.resolve(clientDistDir, "..", "plugins"),
+        bundledThemesDir: path.resolve(clientDistDir, "..", "themes"),
+        strictBundledThemes: true,
       }
     : {};
 

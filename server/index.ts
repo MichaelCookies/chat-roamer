@@ -8,6 +8,8 @@ import { AppLogger } from "../core/app-logger";
 import { PluginInstaller, type GithubOptions } from "../core/plugin-installer";
 import { ModelCatalogStore } from "../core/model-catalog";
 import type { CliQueryRequest, CliQueryResult } from "../core/plugin-toolbox";
+import { ThemeInstaller } from "../core/theme-installer";
+import { ThemePackLoader } from "../core/theme-loader";
 import { UserPreferencesStore } from "../core/user-preferences";
 import { UsageStatsStore } from "../core/usage-stats";
 import { formatProductDisplayVersion } from "../shared/product";
@@ -35,6 +37,8 @@ export interface ArchiveHttpServerOptions {
   serveStatic?: boolean;
   clientDistDir?: string;
   builtinPluginsDir?: string;
+  bundledThemesDir?: string;
+  strictBundledThemes?: boolean;
   stdioEntryPath?: string;
   stdioCommand?: string;
   stdioArgs?: string[];
@@ -107,6 +111,13 @@ export function createArchiveHttpServerWithContext(
   const appLogger = options.appLogger ?? new AppLogger(dataDir);
   const usageStats = options.usageStats ?? new UsageStatsStore(dataDir);
   const userPreferences = new UserPreferencesStore(dataDir);
+  const themeLoader = new ThemePackLoader({
+    dataDir,
+    bundledThemesDir:
+      options.bundledThemesDir ?? path.resolve(clientDistDir, "..", "themes"),
+    strictBundled: Boolean(options.strictBundledThemes || options.bundledThemesDir),
+  });
+  const themeInstaller = new ThemeInstaller(themeLoader);
   const modelCatalog = options.modelCatalog ?? new ModelCatalogStore({
     dataDir,
     host: registry.pluginHost,
@@ -179,7 +190,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handlePluginsAndSourcesRoutes({
           req, res, method, pathname, url, bindAddress, baseUrl, userHome,
-          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, userPreferences,
+          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, themeLoader, themeInstaller, userPreferences,
         })
       ) {
         return;

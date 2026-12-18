@@ -1,24 +1,267 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { Hct, argbFromHex } from "@material/material-color-utilities";
+import { loadThemeDirectory } from "../core/theme-loader";
 import {
+  ALL_DECLARED_CSS_VARS,
+  DEFAULT_SURFACE_STYLE,
+  DEFAULT_THEME_ID,
   MD3_COLOR_ROLE_KEYS,
+  THEME_CRAFT_COLOR_KEYS,
+  builtinStylePacks,
   builtinThemes,
   compileThemeCss,
+  fallbackStylePack,
+  fluentWindowsBlueTheme,
+  resolveCounterpartThemeId,
+  themesForPack,
 } from "../shared/theme";
 
-test("all builtin MD3E themes compile valid @layer tokens CSS with 45 color roles", () => {
-  assert.equal(builtinThemes.length, 4);
-  for (const theme of builtinThemes) {
+const HEX_6_RE = /^#[0-9A-F]{6}$/;
+const HARDCODED_COLOR_RE =
+  /(#[0-9a-fA-F]{3,8}\b|rgba?\s*\([^)]+\)|hsla?\s*\([^)]+\))/g;
+
+function walkFiles(dir: string, exts: string[]): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full, exts));
+    } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function hctTone(hex: string): number {
+  return Hct.fromInt(argbFromHex(hex)).tone;
+}
+
+function hctChroma(hex: string): number {
+  return Hct.fromInt(argbFromHex(hex)).chroma;
+}
+
+test("framework default baseline uses 'default' ID while themes/ directory packs provide WinUI3 and Material You catalogs", () => {
+  // 1. 框架渲染层默认基线：ID 统一为 "default"，不混入主题包目录清单
+  assert.equal(DEFAULT_SURFACE_STYLE, "default");
+  assert.equal(DEFAULT_THEME_ID, "default");
+  assert.equal(builtinStylePacks.length, 1);
+  assert.equal(builtinStylePacks[0].id, "default");
+  assert.equal(builtinStylePacks[0].origin, "fallback");
+  assert.equal(builtinThemes.length, 1);
+  assert.equal(builtinThemes[0].id, "default");
+  assert.equal(fallbackStylePack.craft.surfaceMaterial, "mica");
+  assert.equal(fallbackStylePack.craft.controlChrome, "fluent");
+  assert.equal(fallbackStylePack.craft.dialogLayout, "command-bar");
+
+  // 2. 标准目录主题包（themes/winui3 + themes/material-you）
+  const catalog = loadThemeDirectory(path.resolve("themes"), { origin: "bundled" });
+  assert.deepEqual(catalog.errors, []);
+  assert.equal(catalog.stylePacks.length, 2);
+  assert.deepEqual(
+    catalog.stylePacks.map((p) => p.id),
+    ["winui3", "material-you"],
+  );
+  assert.deepEqual(
+    catalog.stylePacks.map((p) => p.name),
+    ["WinUI3", "Material You"],
+  );
+
+  const fluentThemes = themesForPack("winui3", catalog.themes);
+  const md3eThemes = themesForPack("material-you", catalog.themes);
+  assert.equal(fluentThemes.length, 5);
+  assert.equal(md3eThemes.length, 5);
+  assert.equal(catalog.themes.length, 10);
+
+  assert.equal(
+    resolveCounterpartThemeId("emerald", "winui3", catalog.themes, catalog.stylePacks),
+    "winui-green",
+  );
+  assert.equal(
+    resolveCounterpartThemeId("winui-orange", "material-you", catalog.themes, catalog.stylePacks),
+    "terracotta",
+  );
+  assert.equal(
+    resolveCounterpartThemeId("lapis-azure", "winui3", catalog.themes, catalog.stylePacks),
+    "winui-orchid",
+  );
+
+  const md3eNames = new Set(md3eThemes.map((t) => t.name));
+  for (const ft of fluentThemes) {
+    assert.equal(
+      md3eNames.has(ft.name),
+      false,
+      `Fluent 2 theme "${ft.name}" should not clone MD3E theme names`,
+    );
+  }
+
+  const indigoTheme = md3eThemes.find((t) => t.id === "indigo")!;
+  assert.ok(indigoTheme);
+  assert.equal(indigoTheme.craft.surfaceMaterial, "tonal");
+  assert.equal(indigoTheme.craft.controlChrome, "md3");
+  assert.equal(indigoTheme.craft.borderWidth, 0);
+  assert.equal(indigoTheme.craft.controlRadius, 9999);
+  assert.equal(indigoTheme.craft.headerChrome, "elevated");
+  assert.equal(indigoTheme.craft.turnLayout, "cards");
+  assert.equal(indigoTheme.craft.settingsLayout, "separated");
+  assert.equal(indigoTheme.craft.dialogLayout, "choice-confirm");
+  assert.equal(indigoTheme.craft.progressTrackHeight, 10);
+
+  assert.equal(fluentWindowsBlueTheme.seed, "#0078D4");
+  assert.equal(fluentWindowsBlueTheme.palette.light.primary, "#0067C0");
+  assert.equal(fluentWindowsBlueTheme.palette.dark.primary, "#60CDFF");
+  assert.equal(fluentWindowsBlueTheme.craft.surfaceMaterial, "mica");
+  assert.equal(fluentWindowsBlueTheme.craft.controlChrome, "fluent");
+  assert.equal(fluentWindowsBlueTheme.craft.borderWidth, 1);
+  assert.equal(fluentWindowsBlueTheme.craft.controlRadius, 4);
+  assert.equal(fluentWindowsBlueTheme.craft.searchRadius, 9999);
+  assert.equal(fluentWindowsBlueTheme.craft.flyoutRadius, 8);
+  assert.equal(fluentWindowsBlueTheme.craft.cardOpacity, 74);
+  assert.equal(fluentWindowsBlueTheme.craft.progressTrackHeight, 1);
+  assert.equal(fluentWindowsBlueTheme.craft.headerChrome, "seamless");
+  assert.equal(fluentWindowsBlueTheme.craft.turnLayout, "bubble-stream");
+  assert.equal(fluentWindowsBlueTheme.craft.settingsLayout, "grouped");
+  assert.equal(fluentWindowsBlueTheme.craft.dialogLayout, "command-bar");
+  assert.equal(fluentWindowsBlueTheme.elevation.cardLight, "none");
+  assert.equal(fluentWindowsBlueTheme.motion.presets.effectFast.duration, 83);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.effectDefault.duration, 167);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.effectSlow.duration, 250);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.menu.scale, 1);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.menu.distance, 10);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.panel.scale, 1.03);
+  assert.equal(fluentWindowsBlueTheme.motion.presets.panel.distance, 0);
+  assert.equal(fluentWindowsBlueTheme.motion.exitFastDuration, 83);
+  assert.equal(fluentWindowsBlueTheme.motion.pageDuration, 250);
+  assert.equal(fluentWindowsBlueTheme.motion.pageDistance, 14);
+  assert.ok(
+    hctChroma(fluentWindowsBlueTheme.palette.light.surface) >= 4 &&
+      hctChroma(fluentWindowsBlueTheme.palette.light.surface) <= 10,
+    "Fluent 2 light surface should retain subtle Windows 11 Mica wallpaper tint",
+  );
+  assert.ok(
+    hctTone(fluentWindowsBlueTheme.palette.dark.surface) >
+      hctTone(indigoTheme.palette.dark.surface),
+    "Fluent 2 dark Mica surface should sit near charcoal ~12 rather than ink-black ~6",
+  );
+
+  for (const theme of [...builtinThemes, ...catalog.themes]) {
     const css = compileThemeCss(theme);
     assert.ok(css.startsWith("@layer tokens{"));
     assert.ok(css.includes('[data-theme-variant="light"]'));
     assert.ok(css.includes('[data-theme-variant="dark"]'));
     assert.ok(css.includes('[data-md3e-scheme="standard"]'));
-    for (const role of MD3_COLOR_ROLE_KEYS) {
+    assert.ok(css.includes("--m3-border-width:"));
+    assert.ok(css.includes("--m3-control-radius:"));
+    assert.ok(css.includes("--m3-flyout-radius:"));
+    assert.ok(css.includes("--craft-surface-stroke:"));
+    assert.ok(css.includes("--craft-control-bottom-stroke:"));
+
+    for (const mode of ["light", "dark"] as const) {
+      for (const role of MD3_COLOR_ROLE_KEYS) {
+        const hex = theme.palette[mode][role];
+        assert.match(
+          hex,
+          HEX_6_RE,
+          `${theme.id}.${mode}.${role} (${hex}) must be strict 6-digit uppercase hex`,
+        );
+        assert.ok(css.includes(`--m3-${role}:`));
+      }
+      for (const craftKey of THEME_CRAFT_COLOR_KEYS) {
+        const hex = theme.craft[mode][craftKey];
+        assert.match(
+          hex,
+          HEX_6_RE,
+          `${theme.id}.craft.${mode}.${craftKey} (${hex}) must be strict 6-digit uppercase hex`,
+        );
+      }
+
+      const surfDelta = Math.abs(
+        hctTone(theme.palette[mode]["on-surface"]) -
+          hctTone(theme.palette[mode].surface),
+      );
       assert.ok(
-        css.includes(`--m3-${role}:`),
-        `Theme ${theme.id} missing --m3-${role}`,
+        surfDelta >= 60,
+        `${theme.id}.${mode} on-surface/surface tone delta (${surfDelta.toFixed(1)}) < 60`,
+      );
+      const bgDelta = Math.abs(
+        hctTone(theme.palette[mode]["on-background"]) -
+          hctTone(theme.palette[mode].background),
+      );
+      assert.ok(
+        bgDelta >= 60,
+        `${theme.id}.${mode} on-background/background tone delta (${bgDelta.toFixed(1)}) < 60`,
+      );
+      const priDelta = Math.abs(
+        hctTone(theme.palette[mode]["on-primary"]) -
+          hctTone(theme.palette[mode].primary),
+      );
+      assert.ok(
+        priDelta >= 35,
+        `${theme.id}.${mode} on-primary/primary tone delta (${priDelta.toFixed(1)}) < 35`,
       );
     }
   }
+});
+
+test("src CSS & templates reference only declared theme variables, contain zero hardcoded colors, and bind zero hardcoded style-pack IDs", () => {
+  const stylesDir = path.resolve("src/styles");
+  const srcDir = path.resolve("src");
+
+  const cssFiles = walkFiles(stylesDir, [".css"]);
+  const srcFiles = walkFiles(srcDir, [".css", ".vue", ".ts"]);
+
+  const undeclared: string[] = [];
+  const varRefRe = /var\(\s*(--(?:m3|app|craft)-[a-z0-9-]+)\s*[,)]/g;
+  for (const file of srcFiles) {
+    const text = fs.readFileSync(file, "utf-8");
+    let m: RegExpExecArray | null;
+    while ((m = varRefRe.exec(text)) !== null) {
+      if (!ALL_DECLARED_CSS_VARS.has(m[1])) {
+        undeclared.push(`${path.relative(process.cwd(), file)}: ${m[1]}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    undeclared,
+    [],
+    `Found undeclared theme CSS variables:\n${undeclared.join("\n")}`,
+  );
+
+  const hardcoded: string[] = [];
+  for (const file of cssFiles) {
+    const text = fs.readFileSync(file, "utf-8");
+    assert.ok(
+      !text.includes("data-surface-style="),
+      `${path.relative(process.cwd(), file)} must bind to orthogonal craft capability attributes rather than hardcoded data-surface-style="<id>"`,
+    );
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (line.trim().startsWith("/*")) return;
+      const matches = line.match(HARDCODED_COLOR_RE);
+      if (matches) {
+        hardcoded.push(
+          `${path.relative(process.cwd(), file)}:${idx + 1}: ${matches.join(", ")}`,
+        );
+      }
+    });
+  }
+  assert.deepEqual(
+    hardcoded,
+    [],
+    `Found hardcoded colors in src/styles:\n${hardcoded.join("\n")}`,
+  );
+
+  const fluentCss = fs.readFileSync(path.join(stylesDir, "fluent2.css"), "utf-8");
+  assert.ok(fluentCss.includes("@layer base"), "fluent2.css must override @layer base");
+  assert.ok(
+    fluentCss.includes("@layer components"),
+    "fluent2.css must override @layer components",
+  );
+  assert.ok(
+    fluentCss.includes("@layer layout"),
+    "fluent2.css must override @layer layout",
+  );
 });

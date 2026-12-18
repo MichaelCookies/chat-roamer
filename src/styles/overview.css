@@ -325,6 +325,7 @@
     color: var(--m3-on-surface);
     font-size: 13px;
     font-weight: var(--m3-weight-label);
+    line-height: 1;
     cursor: pointer;
     user-select: none;
     transition:
@@ -347,7 +348,7 @@
     justify-content: center;
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: var(--m3-shape-xs);
     border: 1.5px solid var(--m3-outline);
     background-color: transparent;
     color: var(--m3-on-primary);
@@ -498,6 +499,26 @@
     height: 13px;
     border-radius: 50%;
     border: 1px solid var(--m3-outline-variant);
+  }
+  .theme-preview-thumb {
+    width: 44px;
+    height: 28px;
+    border-radius: var(--m3-shape-xs);
+    border: 1px solid var(--m3-outline-variant);
+    object-fit: cover;
+    display: block;
+    flex-shrink: 0;
+  }
+  .theme-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .theme-remove-trigger {
+    padding: 2px 6px;
+    font-size: 12px;
+    line-height: 1.2;
   }
 
   @media (max-width: 960px) {
