@@ -31,6 +31,10 @@ export class SourcePluginRegistry {
   private readonly metaStore: LocalMetaStore;
   private readonly env: NodeJS.ProcessEnv;
 
+  get dataDir(): string {
+    return this.configStore.dataDir;
+  }
+
   constructor(
     initialPlugins: ArchiveSourcePlugin[],
     options: {

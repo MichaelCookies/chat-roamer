@@ -25,10 +25,49 @@
       "antigravity://conversation/"
     ],
     "acceptsUuidDeepLink": true,
+    "externalOpenLabel": "切到 Antigravity 窗口",
+    "externalOpen": {
+      "actionLabel": "切到 Antigravity 窗口",
+      "schemeTemplate": "antigravity://",
+      "supportsForegroundFocus": false,
+      "allowedChannels": [
+        "desktop",
+        "ide"
+      ]
+    },
     "supportsInternalScope": true,
     "supportsCliScope": true,
     "cliScopeLabel": "包含 CLI 会话",
     "supportsWorkspaceCwd": true,
+    "supportsScratchWorkspace": true,
+    "channelInterop": "isolated",
+    "channels": [
+      {
+        "id": "ide",
+        "label": "在 Antigravity 窗口打开",
+        "description": "拉起原生 IDE 窗口并预填内容，新会话在 IDE 列表可见",
+        "kind": "ide",
+        "supportsCreate": true,
+        "supportsResume": false,
+        "supportsModelSelection": false,
+        "supportsEffortSelection": false,
+        "supportsScratchWorkspace": true,
+        "externalCreateSchemeTemplate": "antigravity://open?{query}",
+        "externalCreateActionLabel": "拉起窗口预填"
+      },
+      {
+        "id": "cli",
+        "label": "命令行直接聊",
+        "description": "在本软件内直接对话，独立终端会话不在 IDE 左侧列表显示",
+        "kind": "cli",
+        "supportsCreate": true,
+        "supportsResume": true,
+        "supportsModelSelection": true,
+        "supportsEffortSelection": true,
+        "supportsScratchWorkspace": true,
+        "hiddenFromNativeListHint": "独立终端会话，不在 Antigravity IDE 左侧列表显示"
+      }
+    ],
     "supportsToolCalls": true,
     "supportsCreateConversation": true,
     "supportsModelSelection": true,

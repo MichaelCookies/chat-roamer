@@ -445,7 +445,8 @@ async function cancelItem(item: ContextMail) {
                   class="reader-text-trigger"
                   @click="openStandbyConversation(session)"
                 >
-                  前往对话
+                  <AppIcon name="chat" :size="14" />
+                  <span>查看对话</span>
                 </button>
                 <template v-if="confirmingStandbyKey === standbyKey(session)">
                   <button

@@ -432,6 +432,10 @@ export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteCont
         typeof body.onboardingCompleted === "boolean" ? body.onboardingCompleted : undefined,
       lastSeenVersion:
         typeof body.lastSeenVersion === "string" ? body.lastSeenVersion : undefined,
+      createWorkspaceMode:
+        body.createWorkspaceMode === "bound" || body.createWorkspaceMode === "scratch"
+          ? body.createWorkspaceMode
+          : undefined,
     });
     sendJson(res, 200, updated);
     return true;

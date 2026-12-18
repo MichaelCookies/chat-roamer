@@ -318,7 +318,8 @@ export function addCustomSourceModel(
 
 export function createConversationViaMailbox(body: {
   targetSource: Harness;
-  targetCwd: string;
+  targetCwd?: string;
+  workspaceMode?: import("../../shared/types").CreateWorkspaceMode;
   content: string;
   targetModel?: string;
   targetEffort?: string;
@@ -406,6 +407,7 @@ export function removeExternalThemePack(
 export interface UserPreferencesResponse {
   onboardingCompleted: boolean;
   lastSeenVersion: string;
+  createWorkspaceMode: import("../../shared/types").CreateWorkspaceMode;
   updatedAt: string;
 }
 
@@ -416,6 +418,7 @@ export function fetchUserPreferences(): Promise<UserPreferencesResponse> {
 export function patchUserPreferences(patch: {
   onboardingCompleted?: boolean;
   lastSeenVersion?: string;
+  createWorkspaceMode?: import("../../shared/types").CreateWorkspaceMode;
 }): Promise<UserPreferencesResponse> {
   return requestJson<UserPreferencesResponse>("/api/preferences", {
     method: "PATCH",

@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { isMailNeedsReview } from "../../shared/mail-status";
 import type { ContextMail, MailReference } from "../../shared/types";
+import type { IconName } from "../icons";
+import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
 import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
 import AppIcon from "./AppIcon.vue";
@@ -98,18 +100,40 @@ const hintIsError = computed(
 interface CardAction {
   key: string;
   label: string;
-  href?: string;
+  icon?: IconName;
   tone?: "primary" | "danger" | "neutral";
   disabled?: boolean;
   onClick?: () => void;
 }
 
-function buildTargetOpenAction(label: string): CardAction | null {
-  if (props.scope === "current" && props.sourceUri) {
-    return { key: "open-source", label, href: props.sourceUri };
+const externalTargetAction = computed(() =>
+  resolveExternalOpenAction(sources.getPlugin(props.item.targetSource), {
+    id: props.item.targetConversationId,
+    sourceUri: props.sourceUri || undefined,
+    clientChannel: props.item.targetClientChannel,
+  }),
+);
+
+function buildTargetOpenAction(): CardAction | null {
+  if (props.scope === "current") {
+    const ext = externalTargetAction.value;
+    if (!ext) return null;
+    return {
+      key: "open-external",
+      label: ext.label,
+      icon: "external-link",
+      onClick: () => {
+        void launchExternalUri(ext.url);
+      },
+    };
   }
   if (props.scope === "global" && props.item.targetConversationId) {
-    return { key: "jump", label, onClick: () => emit("jump") };
+    return {
+      key: "jump",
+      label: "查看对话",
+      icon: "chat",
+      onClick: () => emit("jump"),
+    };
   }
   return null;
 }
@@ -119,7 +143,7 @@ const cardActions = computed<CardAction[]>(() => {
   if (props.running) {
     actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
     if (props.scope === "global" && props.item.targetConversationId) {
-      actions.push({ key: "jump", label: "前往对话", onClick: () => emit("jump") });
+      actions.push({ key: "jump", label: "查看对话", icon: "chat", onClick: () => emit("jump") });
     }
     return actions;
   }
@@ -135,7 +159,7 @@ const cardActions = computed<CardAction[]>(() => {
           onClick: () => emit("refill-create"),
         });
       } else {
-        const openAct = buildTargetOpenAction("前往核对");
+        const openAct = buildTargetOpenAction();
         if (openAct) actions.push({ ...openAct, tone: "primary" });
         actions.push({
           key: "done",
@@ -157,7 +181,7 @@ const cardActions = computed<CardAction[]>(() => {
         onClick: () => emit("retry-review"),
       });
     } else {
-      const openAct = buildTargetOpenAction(props.scope === "current" ? "打开原会话" : "前往对话");
+      const openAct = buildTargetOpenAction();
       if (openAct) actions.push({ ...openAct, tone: "primary" });
     }
     actions.push({
@@ -186,7 +210,7 @@ const cardActions = computed<CardAction[]>(() => {
         tone: "primary",
         onClick: () => emit("copy-pull"),
       });
-      const openAct = buildTargetOpenAction(props.scope === "current" ? "打开原会话" : "前往对话");
+      const openAct = buildTargetOpenAction();
       if (openAct) actions.push(openAct);
     }
     actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
@@ -197,7 +221,7 @@ const cardActions = computed<CardAction[]>(() => {
     actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
     actions.push({ key: "copy", label: "复制正文", onClick: () => emit("copy") });
     if (props.scope === "global" && props.item.targetConversationId) {
-      actions.push({ key: "jump", label: "前往对话", onClick: () => emit("jump") });
+      actions.push({ key: "jump", label: "查看对话", icon: "chat", onClick: () => emit("jump") });
     }
   }
   return actions;
@@ -249,24 +273,15 @@ function handleDangerClick() {
         </span>
         <template v-if="scope === 'current'">
           <template v-for="act in cardActions" :key="act.key">
-            <a
-              v-if="act.href"
-              :href="act.href"
-              class="reader-text-trigger"
-              :class="{ 'is-primary': act.tone === 'primary' }"
-              style="text-decoration: none"
-            >
-              {{ act.label }}
-            </a>
             <button
-              v-else
               type="button"
               class="reader-text-trigger"
               :class="{ 'is-primary': act.tone === 'primary', 'is-danger': act.tone === 'danger' }"
               :disabled="act.disabled"
               @click.stop="act.onClick?.()"
             >
-              {{ act.label }}
+              <AppIcon v-if="act.icon" :name="act.icon" :size="14" />
+              <span>{{ act.label }}</span>
             </button>
           </template>
           <template v-if="(isQueued || needsReview) && !running && !isHistory">
@@ -303,24 +318,15 @@ function handleDangerClick() {
         <span>{{ statusText }}</span>
       </span>
       <template v-for="act in cardActions" :key="act.key">
-        <a
-          v-if="act.href"
-          :href="act.href"
-          class="reader-text-trigger"
-          :class="{ 'is-primary': act.tone === 'primary' }"
-          style="text-decoration: none"
-        >
-          {{ act.label }}
-        </a>
         <button
-          v-else
           type="button"
           class="reader-text-trigger"
           :class="{ 'is-primary': act.tone === 'primary', 'is-danger': act.tone === 'danger' }"
           :disabled="act.disabled"
           @click.stop="act.onClick?.()"
         >
-          {{ act.label }}
+          <AppIcon v-if="act.icon" :name="act.icon" :size="14" />
+          <span>{{ act.label }}</span>
         </button>
       </template>
       <template v-if="(isQueued || needsReview) && !running && !isHistory">

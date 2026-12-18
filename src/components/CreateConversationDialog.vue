@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import type { MailReference } from "../../shared/types";
+import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
+import type {
+  CreateWorkspaceMode,
+  MailReference,
+  SourceChannelManifest,
+} from "../../shared/types";
 import { useAppToasts } from "../composables/useAppToasts";
 import {
   ensureSourceCatalog,
@@ -11,7 +16,17 @@ import {
   saveCreateModelPref,
   useModelCatalog,
 } from "../composables/useModelCatalog";
-import { createConversationViaMailbox } from "../lib/api";
+import {
+  createConversationViaMailbox,
+  fetchUserPreferences,
+  patchUserPreferences,
+} from "../lib/api";
+import {
+  buildExternalCreateUrl,
+  formatExternalPromptWithRefs,
+  launchExternalUri,
+} from "../lib/external-open";
+import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
@@ -21,12 +36,16 @@ import MessagePreviewDialog from "./MessagePreviewDialog.vue";
 import PluginIcon from "./PluginIcon.vue";
 import ReferencePickerDialog from "./ReferencePickerDialog.vue";
 
+const WS_MODE_STORAGE_KEY = "archive-viewer-create-ws-mode";
+const CHANNEL_STORAGE_PREFIX = "archive-viewer-create-channel:";
+
 const props = withDefaults(
   defineProps<{
     open: boolean;
     mode?: "direct" | "quote";
     initialSourceId?: string;
     initialCwd?: string;
+    initialWorkspaceMode?: CreateWorkspaceMode;
     initialReferences?: MailReference[];
     initialPrompt?: string;
     initialModel?: string;
@@ -39,6 +58,7 @@ const props = withDefaults(
     mode: "direct",
     initialSourceId: "",
     initialCwd: "",
+    initialWorkspaceMode: undefined,
     initialReferences: () => [],
     initialPrompt: "",
     initialModel: "",
@@ -62,6 +82,8 @@ const openQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
 const targetSource = ref("");
 const targetCwd = ref("");
+const workspaceMode = ref<CreateWorkspaceMode>(readCachedWorkspaceMode());
+const selectedChannelId = ref("");
 const promptText = ref("");
 const references = ref<MailReference[]>([]);
 const launchMode = ref<"open" | "background">("open");
@@ -75,6 +97,7 @@ const selectedPlanner = ref("");
 const selectedEffort = ref("");
 const selectedServiceTier = ref("");
 const userTouchedModel = ref(false);
+let prefsFetched = false;
 
 const busy = ref(false);
 const errorMsg = ref("");
@@ -93,6 +116,41 @@ const previewState = ref<{
   references: [],
 });
 
+function readCachedWorkspaceMode(): CreateWorkspaceMode {
+  try {
+    return localStorage.getItem(WS_MODE_STORAGE_KEY) === "scratch" ? "scratch" : "bound";
+  } catch {
+    return "bound";
+  }
+}
+
+function persistWorkspaceMode(mode: CreateWorkspaceMode) {
+  try {
+    localStorage.setItem(WS_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage quota error
+  }
+  void patchUserPreferences({ createWorkspaceMode: mode }).catch(() => undefined);
+}
+
+function readCachedChannel(sourceId: string): string {
+  if (!sourceId) return "";
+  try {
+    return localStorage.getItem(`${CHANNEL_STORAGE_PREFIX}${sourceId}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+function persistChannel(sourceId: string, channelId: string) {
+  if (!sourceId || !channelId) return;
+  try {
+    localStorage.setItem(`${CHANNEL_STORAGE_PREFIX}${sourceId}`, channelId);
+  } catch {
+    // ignore
+  }
+}
+
 const creatablePlugins = computed(() =>
   sources.enabledPlugins.value.filter((p) => p.capabilities.supportsCreateConversation),
 );
@@ -100,6 +158,39 @@ const creatablePlugins = computed(() =>
 const targetPlugin = computed(() =>
   creatablePlugins.value.find((p) => p.id === targetSource.value) ?? creatablePlugins.value[0],
 );
+
+const isolatedChannels = computed<SourceChannelManifest[]>(() => {
+  const caps = targetPlugin.value?.capabilities;
+  if (!caps || caps.channelInterop !== "isolated" || !caps.channels?.length) return [];
+  return caps.channels.filter((ch) => ch.supportsCreate);
+});
+
+const activeChannel = computed<SourceChannelManifest | null>(() => {
+  if (isolatedChannels.value.length === 0) return null;
+  return (
+    isolatedChannels.value.find((ch) => ch.id === selectedChannelId.value) ??
+    isolatedChannels.value[0] ??
+    null
+  );
+});
+
+const isExternalPrefillChannel = computed(() =>
+  Boolean(activeChannel.value?.externalCreateSchemeTemplate),
+);
+
+const supportsScratch = computed(() => {
+  if (activeChannel.value) return activeChannel.value.supportsScratchWorkspace;
+  return Boolean(targetPlugin.value?.capabilities.supportsScratchWorkspace);
+});
+
+const effectiveWorkspaceMode = computed<CreateWorkspaceMode>(() =>
+  supportsScratch.value ? workspaceMode.value : "bound",
+);
+
+const canSelectModel = computed(() => {
+  if (activeChannel.value) return activeChannel.value.supportsModelSelection;
+  return Boolean(targetPlugin.value?.capabilities.supportsModelSelection);
+});
 
 const dialogTitle = computed(() => {
   if (props.mode === "quote") return "引用并新建对话";
@@ -115,7 +206,7 @@ function collectCwdsFor(sourceId: string): string[] {
   );
   for (const item of sorted) {
     const cwd = item.cwd?.trim();
-    if (!cwd || seen.has(cwd)) continue;
+    if (!cwd || isScratchWorkspacePath(cwd) || seen.has(cwd)) continue;
     seen.add(cwd);
     out.push(cwd);
     if (out.length >= 12) break;
@@ -128,7 +219,7 @@ const recentCwds = computed(() => {
   const out: string[] = [];
   const push = (cwd?: string) => {
     const clean = cwd?.trim();
-    if (!clean || seen.has(clean)) return;
+    if (!clean || isScratchWorkspacePath(clean) || seen.has(clean)) return;
     seen.add(clean);
     out.push(clean);
   };
@@ -142,6 +233,36 @@ const recentCwds = computed(() => {
   }
   return out.slice(0, 12);
 });
+
+function syncChannelForSource(sourceId: string) {
+  const plugin = creatablePlugins.value.find((p) => p.id === sourceId);
+  const channels =
+    plugin?.capabilities.channelInterop === "isolated"
+      ? (plugin.capabilities.channels ?? []).filter((ch) => ch.supportsCreate)
+      : [];
+  if (channels.length === 0) {
+    selectedChannelId.value = "";
+    return;
+  }
+  const cached = readCachedChannel(sourceId);
+  selectedChannelId.value =
+    channels.find((ch) => ch.id === cached)?.id ?? channels[0]?.id ?? "";
+}
+
+function selectChannel(channelId: string) {
+  selectedChannelId.value = channelId;
+  errorMsg.value = "";
+  if (targetSource.value) {
+    persistChannel(targetSource.value, channelId);
+  }
+}
+
+function selectWorkspaceMode(mode: CreateWorkspaceMode) {
+  if (workspaceMode.value === mode) return;
+  workspaceMode.value = mode;
+  errorMsg.value = "";
+  persistWorkspaceMode(mode);
+}
 
 function applySelectionValues(sel: {
   modelId: string;
@@ -194,13 +315,15 @@ function applySourceModelPref(sourceId: string) {
 function selectTargetSource(nextId: string) {
   if (targetSource.value === nextId) return;
   targetSource.value = nextId;
+  syncChannelForSource(nextId);
   applySourceModelPref(nextId);
   if (!sources.getBucket(nextId).items.length && !sources.getBucket(nextId).loadingList) {
     void sources.loadList(nextId).catch(() => undefined);
   }
   const cwds = collectCwdsFor(nextId);
-  if (!targetCwd.value || (!props.initialCwd && cwds.length > 0)) {
-    targetCwd.value = props.initialCwd.trim() || cwds[0] || targetCwd.value;
+  const cleanInitial = isScratchWorkspacePath(props.initialCwd) ? "" : props.initialCwd.trim();
+  if (!targetCwd.value || (!cleanInitial && cwds.length > 0)) {
+    targetCwd.value = cleanInitial || cwds[0] || targetCwd.value;
   }
 }
 
@@ -224,16 +347,78 @@ function pickLaunchMode(mode: "open" | "background") {
   splitMenuOpen.value = false;
 }
 
+const previewSubtitle = computed(() => {
+  const where =
+    effectiveWorkspaceMode.value === "scratch"
+      ? "无工程临时空间"
+      : `工作目录 ${targetCwd.value || "（未选择）"}`;
+  return `将在 ${where} 启动 ${targetPlugin.value?.title || ""}`;
+});
+
+async function submitExternalPrefill() {
+  const plugin = targetPlugin.value;
+  const channel = activeChannel.value;
+  if (!plugin || !channel?.externalCreateSchemeTemplate) return;
+  const isScratch = effectiveWorkspaceMode.value === "scratch";
+  const cwd = isScratch ? "" : targetCwd.value.trim();
+  if (!isScratch && !cwd) {
+    errorMsg.value = "请先选择目标工作目录，或切换为「无工程（临时聊天）」";
+    return;
+  }
+  const content = promptText.value.trim();
+  if (!content && references.value.length === 0) {
+    errorMsg.value = "请输入首轮任务内容或附加参考对话";
+    textareaRef.value?.focus({ preventScroll: true });
+    return;
+  }
+
+  busy.value = true;
+  errorMsg.value = "";
+  try {
+    const fullPrompt = formatExternalPromptWithRefs(content, references.value);
+    const { url, truncatedToClipboard } = buildExternalCreateUrl(
+      channel.externalCreateSchemeTemplate,
+      { prompt: fullPrompt, ...(cwd ? { cwd } : {}) },
+    );
+    if (truncatedToClipboard) {
+      await writeClipboard(fullPrompt).catch(() => undefined);
+    }
+    const launched = await launchExternalUri(url);
+    if (!launched.ok) {
+      errorMsg.value = launched.error || `未能拉起 ${plugin.title} 窗口，请确认已安装对应客户端`;
+      return;
+    }
+    pushToast({
+      key: `ext-create:${plugin.id}:${Date.now()}`,
+      tone: "info",
+      title: `已拉起 ${plugin.title} 窗口`,
+      detail: truncatedToClipboard
+        ? "指令较长已自动复制到剪贴板，请在打开的窗口中直接粘贴发送"
+        : "已在外部窗口预填首轮内容，发送后可在漫游机列表实时查阅",
+      durationMs: 6500,
+    });
+    emit("created", { sourceId: plugin.id, openAfter: false });
+    emit("close");
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function submitCreate() {
   if (busy.value) return;
+  if (isExternalPrefillChannel.value) {
+    await submitExternalPrefill();
+    return;
+  }
   const plugin = targetPlugin.value;
   if (!plugin) {
     errorMsg.value = "当前没有可用的助手支持直接新建对话";
     return;
   }
-  const cwd = targetCwd.value.trim();
-  if (!cwd) {
-    errorMsg.value = "请先选择目标工作目录";
+  const isScratch = effectiveWorkspaceMode.value === "scratch";
+  const cwd = isScratch ? "" : targetCwd.value.trim();
+  if (!isScratch && !cwd) {
+    errorMsg.value = "请先选择目标工作目录，或切换为「无工程（临时聊天）」";
     return;
   }
   const content = promptText.value.trim();
@@ -248,40 +433,45 @@ async function submitCreate() {
   busy.value = true;
   errorMsg.value = "";
   try {
-    const launchParams = modelPickerRef.value?.getLaunchParams() ?? {};
+    const launchParams = canSelectModel.value ? (modelPickerRef.value?.getLaunchParams() ?? {}) : {};
     const res = await createConversationViaMailbox({
       targetSource: plugin.id,
-      targetCwd: cwd,
+      workspaceMode: isScratch ? "scratch" : "bound",
+      ...(isScratch ? {} : { targetCwd: cwd }),
       content: finalContent,
       ...launchParams,
       ...(references.value.length > 0 ? { references: references.value } : {}),
     });
-    const toPersist = {
-      modelId: selectedModelId.value || launchParams.targetModel || "",
-      planner: selectedPlanner.value,
-      effort: selectedEffort.value || launchParams.targetEffort || "",
-      serviceTier: selectedServiceTier.value || launchParams.targetServiceTier || "",
-    };
-    saveCreateModelPref(plugin.id, toPersist);
-    if (res.conversationId) {
-      saveConversationModelPref(plugin.id, res.conversationId, toPersist);
-    } else if (res.item?.id) {
-      const mailId = res.item.id;
-      trackPendingCreation({
-        mailId,
-        sourceId: plugin.id,
-        sourceTitle: plugin.title,
-        modelPref: toPersist,
-        onOpenConversation: (sid, cid) => {
-          void router.push({
-            path: `/read/${encodeURIComponent(sid)}/${encodeURIComponent(cid)}`,
-            query: { creating: "1" },
-          });
-        },
-        onOpenQueue: openQueueDialog,
-      });
+    if (canSelectModel.value) {
+      const toPersist = {
+        modelId: selectedModelId.value || launchParams.targetModel || "",
+        planner: selectedPlanner.value,
+        effort: selectedEffort.value || launchParams.targetEffort || "",
+        serviceTier: selectedServiceTier.value || launchParams.targetServiceTier || "",
+      };
+      saveCreateModelPref(plugin.id, toPersist);
+      if (res.conversationId) {
+        saveConversationModelPref(plugin.id, res.conversationId, toPersist);
+      } else if (res.item?.id) {
+        const mailId = res.item.id;
+        trackPendingCreation({
+          mailId,
+          sourceId: plugin.id,
+          sourceTitle: plugin.title,
+          modelPref: toPersist,
+          onOpenConversation: (sid, cid) => {
+            void router.push({
+              path: `/read/${encodeURIComponent(sid)}/${encodeURIComponent(cid)}`,
+              query: { creating: "1" },
+            });
+          },
+          onOpenQueue: openQueueDialog,
+        });
+      }
+    }
+    if (!res.conversationId && res.item?.id) {
       pushToast({
-        key: `create:${mailId}`,
+        key: `create:${res.item.id}`,
         tone: "info",
         title: `正在后台创建 ${plugin.title} 对话`,
         detail:
@@ -314,6 +504,26 @@ function onPointerDown(event: PointerEvent) {
   }
 }
 
+async function ensureSavedWorkspacePref() {
+  if (prefsFetched) return;
+  prefsFetched = true;
+  try {
+    const snap = await fetchUserPreferences();
+    if (snap.createWorkspaceMode === "bound" || snap.createWorkspaceMode === "scratch") {
+      try {
+        localStorage.setItem(WS_MODE_STORAGE_KEY, snap.createWorkspaceMode);
+      } catch {
+        // ignore
+      }
+      if (!props.initialWorkspaceMode && !isScratchWorkspacePath(props.initialCwd)) {
+        workspaceMode.value = snap.createWorkspaceMode;
+      }
+    }
+  } catch {
+    // fallback to localStorage / default "bound"
+  }
+}
+
 watch(
   () => props.open,
   async (isOpen) => {
@@ -322,16 +532,28 @@ watch(
       errorMsg.value = "";
       return;
     }
+    void ensureSavedWorkspacePref();
     const candidates = creatablePlugins.value;
     const initial =
       candidates.find((p) => p.id === props.initialSourceId)?.id ?? candidates[0]?.id ?? "";
     targetSource.value = initial;
+    syncChannelForSource(initial);
     if (initial && !sources.getBucket(initial).items.length && !sources.getBucket(initial).loadingList) {
       void sources.loadList(initial).catch(() => undefined);
     }
     references.value = props.initialReferences.map((r) => ({ ...r, turns: [...r.turns] }));
     promptText.value = props.initialPrompt || "";
     errorMsg.value = "";
+
+    const rawInitialCwd = props.initialCwd.trim();
+    if (props.initialWorkspaceMode) {
+      workspaceMode.value = props.initialWorkspaceMode;
+    } else if (isScratchWorkspacePath(rawInitialCwd)) {
+      workspaceMode.value = "scratch";
+    } else {
+      workspaceMode.value = readCachedWorkspaceMode();
+    }
+
     if (props.initialModel || props.initialEffort || props.initialServiceTier) {
       void ensureSourceCatalog(initial);
       userTouchedModel.value = true;
@@ -345,7 +567,8 @@ watch(
       applySourceModelPref(initial);
     }
     const cwds = initial ? collectCwdsFor(initial) : [];
-    targetCwd.value = props.initialCwd.trim() || cwds[0] || recentCwds.value[0] || "";
+    const cleanInitialCwd = isScratchWorkspacePath(rawInitialCwd) ? "" : rawInitialCwd;
+    targetCwd.value = cleanInitialCwd || cwds[0] || recentCwds.value[0] || "";
     await nextTick();
     textareaRef.value?.focus({ preventScroll: true });
   },
@@ -406,7 +629,80 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
     </template>
 
     <div style="display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0">
-      <WorkspaceCwdPicker v-model="targetCwd" :recent-cwds="recentCwds" :disabled="busy" />
+      <div
+        v-if="isolatedChannels.length > 1"
+        class="create-channel-grid"
+        role="radiogroup"
+        aria-label="选择对话通道"
+      >
+        <button
+          v-for="ch in isolatedChannels"
+          :key="ch.id"
+          type="button"
+          role="radio"
+          :aria-checked="activeChannel?.id === ch.id"
+          class="md3e-selectable create-channel-card"
+          :class="{ 'is-selected': activeChannel?.id === ch.id }"
+          :disabled="busy"
+          @click="selectChannel(ch.id)"
+        >
+          <div class="create-channel-card-head">
+            <AppIcon
+              :name="ch.externalCreateSchemeTemplate ? 'external-link' : 'terminal'"
+              :size="15"
+            />
+            <strong>{{ ch.label }}</strong>
+          </div>
+          <span v-if="ch.description" class="create-channel-card-desc">
+            {{ ch.description }}
+          </span>
+        </button>
+      </div>
+
+      <div class="create-workspace-block">
+        <div
+          v-if="supportsScratch"
+          class="create-workspace-mode-row"
+        >
+          <div class="md3e-connected-group" role="radiogroup" aria-label="工作区范围">
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="effectiveWorkspaceMode === 'bound'"
+              class="md3e-connected-item md3e-connected-item--sm"
+              :class="{ 'is-active': effectiveWorkspaceMode === 'bound' }"
+              :disabled="busy"
+              @click="selectWorkspaceMode('bound')"
+            >
+              <AppIcon name="folder" :size="14" />
+              <span>绑定工程目录</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="effectiveWorkspaceMode === 'scratch'"
+              class="md3e-connected-item md3e-connected-item--sm"
+              :class="{ 'is-active': effectiveWorkspaceMode === 'scratch' }"
+              :disabled="busy"
+              @click="selectWorkspaceMode('scratch')"
+            >
+              <AppIcon name="chat" :size="14" />
+              <span>无工程（临时聊天）</span>
+            </button>
+          </div>
+        </div>
+
+        <WorkspaceCwdPicker
+          v-if="effectiveWorkspaceMode === 'bound'"
+          v-model="targetCwd"
+          :recent-cwds="recentCwds"
+          :disabled="busy"
+        />
+        <div v-else class="create-scratch-hint">
+          <AppIcon name="sparkles" :size="15" />
+          <span>使用独立隔离空白目录发起随手提问，不读写任何本地代码仓库</span>
+        </div>
+      </div>
 
       <div v-if="references.length > 0" class="pending-ref-row">
         <span
@@ -440,7 +736,11 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
         rows="4"
         class="md3e-textarea"
         style="min-height: 96px; resize: vertical"
-        placeholder="输入新对话的首轮任务或指令，支持 Ctrl + Enter 直接开始…"
+        :placeholder="
+          isExternalPrefillChannel
+            ? '输入要预填进外部窗口的首轮任务，支持 Ctrl + Enter 直接拉起…'
+            : '输入新对话的首轮任务或指令，支持 Ctrl + Enter 直接开始…'
+        "
         @keydown.ctrl.enter.prevent="submitCreate"
       />
 
@@ -450,7 +750,18 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-          <div ref="splitAnchorRef" class="md3e-split-wrap">
+          <button
+            v-if="isExternalPrefillChannel"
+            type="button"
+            class="md3e-btn md3e-btn--filled md3e-btn--sm"
+            :disabled="busy"
+            @click="submitCreate"
+          >
+            <AppIcon name="external-link" :size="15" />
+            <span>{{ busy ? "正在拉起…" : (activeChannel?.externalCreateActionLabel || "拉起窗口预填") }}</span>
+          </button>
+
+          <div v-else ref="splitAnchorRef" class="md3e-split-wrap">
             <button
               type="button"
               class="md3e-split-leading"
@@ -513,7 +824,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
             </Transition>
           </div>
 
-          <template v-if="targetPlugin?.capabilities.supportsModelSelection && targetSource">
+          <template v-if="canSelectModel && targetSource">
             <span class="reader-meta-divider" />
             <ModelConfigPicker
               ref="modelPickerRef"
@@ -535,14 +846,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           type="button"
           class="reader-text-trigger"
           :disabled="busy"
-          @click="
-            openPreview(
-              '新建对话内容预览',
-              `将在工作目录 ${targetCwd || '（未选择）'} 启动 ${targetPlugin?.title || ''}`,
-              promptText,
-              references,
-            )
-          "
+          @click="openPreview('新建对话内容预览', previewSubtitle, promptText, references)"
         >
           <AppIcon name="eye" :size="16" />
           <span>查看完整预览</span>

@@ -41,6 +41,7 @@ export interface ArchiveDesktopBridge {
     listener: (payload: { runningTaskCount: number }) => void,
   ) => () => void;
   restartApp?: () => Promise<void>;
+  openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
   setTitleBarOverlay?: (opts: {
     color: string;
     symbolColor: string;

@@ -24,10 +24,18 @@
       "claude://session/"
     ],
     "acceptsUuidDeepLink": true,
+    "externalOpenLabel": "打开 Claude 窗口",
+    "externalOpen": {
+      "actionLabel": "打开 Claude 窗口",
+      "schemeTemplate": "claude://",
+      "supportsForegroundFocus": false
+    },
     "supportsInternalScope": true,
     "supportsCliScope": true,
     "cliScopeLabel": "包含 CLI 会话",
     "supportsWorkspaceCwd": true,
+    "supportsScratchWorkspace": true,
+    "channelInterop": "shared",
     "supportsToolCalls": true,
     "supportsCreateConversation": true,
     "supportsModelSelection": true,

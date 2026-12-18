@@ -1088,6 +1088,10 @@
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .tool-step-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .window-boundary-bar,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-note-banner,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-inline-thinking-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-inline-note-card,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-collab-row,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .create-scratch-hint,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .context-item,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .settings-kv-item {
     border-radius: var(--m3-flyout-radius);
@@ -1097,6 +1101,12 @@
       var(--m3-surface-container-lowest) var(--m3-card-opacity),
       transparent
     );
+    box-shadow: none;
+  }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-inline-error-card {
+    border-radius: var(--m3-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--m3-error) 34%, transparent);
     box-shadow: none;
   }
 

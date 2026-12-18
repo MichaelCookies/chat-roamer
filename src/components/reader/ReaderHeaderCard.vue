@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { isScratchWorkspacePath } from "../../../shared/scratch-workspace";
 import type { ConversationDetail, ExporterOptionSpec, ExporterPluginSummary, SourcePluginSummary } from "../../../shared/types";
+import { useAppToasts } from "../../composables/useAppToasts";
 import { runExporterPlugin } from "../../lib/api";
+import { launchExternalUri, resolveExternalOpenAction } from "../../lib/external-open";
 import { formatDateTime } from "../../lib/format";
 import { writeClipboard } from "../../lib/markdown";
 import { useSourcesStore } from "../../stores/sources";
@@ -31,7 +34,26 @@ const emit = defineEmits<{
 }>();
 
 const sources = useSourcesStore();
+const { pushToast } = useAppToasts();
 const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
+
+const isScratchCwd = computed(() => isScratchWorkspacePath(props.detail.cwd));
+const externalOpenAction = computed(() =>
+  props.isLocalAssistant ? resolveExternalOpenAction(props.activePlugin, props.detail) : null,
+);
+
+async function openExternalClient() {
+  const act = externalOpenAction.value;
+  if (!act) return;
+  const res = await launchExternalUri(act.url);
+  if (!res.ok) {
+    pushToast({
+      tone: "error",
+      title: "无法打开外部客户端",
+      detail: res.error || "请确认已安装对应桌面客户端",
+    });
+  }
+}
 
 const titleHeadingRef = ref<HTMLElement | null>(null);
 const titleExpanded = ref(false);
@@ -213,7 +235,22 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="reader-header-actions">
-        <button v-if="canCreateAny" type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="emit('openCreateFromRef')">
+        <button
+          v-if="externalOpenAction"
+          type="button"
+          class="md3e-btn md3e-btn--tonal md3e-btn--sm reader-external-open-btn"
+          @click="openExternalClient"
+        >
+          <AppIcon name="external-link" :size="15" />
+          <span>{{ externalOpenAction.label }}</span>
+        </button>
+
+        <button
+          v-if="canCreateAny"
+          type="button"
+          :class="externalOpenAction ? 'reader-text-trigger is-primary' : 'md3e-btn md3e-btn--tonal md3e-btn--sm'"
+          @click="emit('openCreateFromRef')"
+        >
           <AppIcon name="plus" :size="15" />
           <span>引用并新建对话</span>
         </button>
@@ -276,10 +313,6 @@ onBeforeUnmount(() => {
           </button>
           <Transition name="md3e-menu">
             <div v-if="moreMenuOpen" class="md3e-menu-surface is-vue-transition" style="right: 0; top: calc(100% + 6px); min-width: 176px" role="menu">
-              <a v-if="detail.sourceUri && isLocalAssistant" :href="detail.sourceUri" class="md3e-menu-item" style="text-decoration: none" role="menuitem" @click="moreMenuOpen = false">
-                <AppIcon name="external-link" :size="15" />
-                <span>{{ activePlugin?.capabilities.externalOpenLabel || "打开原会话" }}</span>
-              </a>
               <button type="button" class="md3e-menu-item" role="menuitem" @click="moreMenuOpen = false; void sources.toggleStar(sourceId, detail.id)">
                 <AppIcon :name="detail.meta.starred ? 'star' : 'star-outline'" :size="15" />
                 <span>{{ detail.meta.starred ? "取消收藏" : "收藏" }}</span>
@@ -320,7 +353,13 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="detail.cwd" class="reader-folder-row">
+    <div v-if="isScratchCwd" class="reader-folder-row">
+      <span class="reader-folder-label">
+        <AppIcon name="chat" :size="15" />
+        <span>临时对话（无绑定工程目录）</span>
+      </span>
+    </div>
+    <div v-else-if="detail.cwd" class="reader-folder-row">
       <span class="reader-folder-label">
         <AppIcon name="folder" :size="15" />
         <span>项目文件夹</span>

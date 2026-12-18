@@ -2,6 +2,7 @@
 import { computed, inject, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
+import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
@@ -56,7 +57,8 @@ function saveCliScopePreference(sourceId: string, checked: boolean): void {
 }
 
 function normalizeWorkspaceKey(rawCwd: string | undefined): string {
-  const trimmed = (rawCwd || "").trim().replace(/[\\/]+$/, "");
+  if (!rawCwd || isScratchWorkspacePath(rawCwd)) return "";
+  const trimmed = rawCwd.trim().replace(/[\\/]+$/, "");
   if (!trimmed) return "";
   return trimmed.replace(/\\/g, "/").toLowerCase();
 }
@@ -293,7 +295,7 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
       map.set(key, { rawPath: item.cwd!.trim().replace(/[\\/]+$/, ""), count: 1, latestAt: ts });
     }
   }
-  if (map.size === 0) return [];
+  if (map.size === 0 && noCwdCount === 0) return [];
 
   const entries = Array.from(map.entries()).map(([key, val]) => {
     const segs = extractPathSegments(val.rawPath);
@@ -328,8 +330,8 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
   if (noCwdCount > 0) {
     groups.push({
       id: "__none__",
-      label: "无工程目录",
-      fullPath: "",
+      label: "临时对话",
+      fullPath: "无工程隔离会话",
       count: noCwdCount,
     });
   }
@@ -741,6 +743,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
       :open="createDialogOpen"
       mode="direct"
       :initial-source-id="activeSourceId"
+      :initial-workspace-mode="selectedWorkspace === '__none__' ? 'scratch' : undefined"
       :initial-cwd="selectedWorkspace !== 'all' && selectedWorkspace !== '__none__' ? (workspaceGroups.find((g) => g.id === selectedWorkspace)?.fullPath || '') : ''"
       @close="createDialogOpen = false"
       @created="onConversationCreated"

@@ -830,3 +830,81 @@ test("v1.3.0 桌面大屏去网页味骨架守卫：一体化顶栏、总览轻�
     assert.ok(/\bline-height\s*:\s*1\b/.test(body), `chat.css ${sel} 须显式声明 line-height: 1 对齐水平中轴线`);
   }
 });
+
+test("v1.3.0 第 4 批守卫：阅读页双栏对称居中、双模式追问面板、正文流末尾原位卡片与内外跳转严格区分", () => {
+  const chatCss = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
+  const outlineShellIdx = chatCss.indexOf(".reader-shell.has-outline {");
+  assert.ok(outlineShellIdx >= 0, "chat.css 须在宽屏下定义 .reader-shell.has-outline 双栏整体居中网格");
+  const { body: outlineShellBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", outlineShellIdx));
+  assert.ok(
+    /justify-content\s*:\s*center\b/.test(outlineShellBody) && /900px/.test(outlineShellBody),
+    ".reader-shell.has-outline 须将 900px 正文列与右侧大纲作为双栏整体水平居中，消除默认 1360px 窗口左侧空洞",
+  );
+
+  const readerVue = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
+  assert.ok(
+    readerVue.includes("ReaderStreamTailTasks") && readerVue.includes("'has-outline'"),
+    "ReaderPage.vue 须在正文流末尾挂载 ReaderStreamTailTasks 并绑定 .has-outline",
+  );
+
+  const tailVue = fs.readFileSync(
+    path.join(ROOT, "src/components/reader/ReaderStreamTailTasks.vue"),
+    "utf8",
+  );
+  assert.ok(
+    tailVue.includes("reader-inline-thinking-card") &&
+      tailVue.includes("reader-inline-error-card") &&
+      tailVue.includes("reader-inline-note-card"),
+    "ReaderStreamTailTasks.vue 须包含原位思考中卡片、红底报错重试卡与原窗口留言卡",
+  );
+
+  const composerVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderComposerPopover.vue"), "utf8"),
+  );
+  assert.ok(
+    composerVue.includes("直接对话") && composerVue.includes("跨助手协作"),
+    "ReaderComposerPopover.vue 须提供「直接对话 | 跨助手协作」二段切换",
+  );
+
+  const headerCardVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"), "utf8"),
+  );
+  assert.ok(
+    headerCardVue.includes("reader-external-open-btn"),
+    "ReaderHeaderCard.vue 须将外部原生应用拉起按钮提级至右上角一级操作栏",
+  );
+
+  const createVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/CreateConversationDialog.vue"), "utf8"),
+  );
+  assert.ok(
+    createVue.includes("绑定工程目录") &&
+      createVue.includes("无工程（临时聊天）") &&
+      createVue.includes("create-channel-grid"),
+    "CreateConversationDialog.vue 须支持工程范围二选一与分叉通道选择卡片",
+  );
+
+  // 严格区分站内跳转（查看对话）与外部拉起（externalOpen.actionLabel），禁用含糊文案「打开原会话」「前往对话」
+  const vueFiles = [
+    path.join(ROOT, "src/App.vue"),
+    ...listFiles("src/components", ".vue"),
+    ...listFiles("src/pages", ".vue"),
+  ];
+  for (const file of vueFiles) {
+    const template = extractTemplate(fs.readFileSync(file, "utf8"));
+    for (const legacyCopy of ["打开原会话", "前往对话"]) {
+      assert.ok(
+        !template.includes(legacyCopy),
+        `${path.relative(ROOT, file)} 不得残留混淆内外跳转的旧文案「${legacyCopy}」`,
+      );
+    }
+  }
+
+  const desktopMain = fs.readFileSync(path.join(ROOT, "desktop/main.mjs"), "utf8");
+  assert.ok(
+    desktopMain.includes("archive:open-external") &&
+      desktopMain.includes("collectDeclaredExternalProtocols") &&
+      !/codex:/i.test(desktopMain),
+    "desktop/main.mjs 须通过动态插件清单解析受控外部协议并提供 archive:open-external IPC，禁止硬编码 codex:",
+  );
+});

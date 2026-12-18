@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { launchExternalUri, resolveExternalOpenAction } from "../../lib/external-open";
 import { useSourcesStore } from "../../stores/sources";
 import AppIcon from "../AppIcon.vue";
 import AppSpinner from "../AppSpinner.vue";
 import type { CollabSide } from "./types";
 
-defineProps<{
+const props = defineProps<{
   guideZeroSwitchMode: boolean;
   isActiveStandbyReady: boolean;
   isActiveStandbyTargetRunning: boolean;
@@ -25,6 +27,24 @@ const emit = defineEmits<{
 }>();
 
 const sources = useSourcesStore();
+
+const standbyExternalAction = computed(() =>
+  resolveExternalOpenAction(sources.getPlugin(props.activeStandbyTarget.source), {
+    id: props.activeStandbyTarget.id,
+    sourceUri: props.activeStandbyTarget.sourceUri,
+    clientChannel: props.activeStandbyTarget.clientChannel,
+  }),
+);
+
+const masterExternalAction = computed(() =>
+  props.guideMasterSide
+    ? resolveExternalOpenAction(sources.getPlugin(props.guideMasterSide.source), {
+        id: props.guideMasterSide.id,
+        sourceUri: props.guideMasterSide.sourceUri,
+        clientChannel: props.guideMasterSide.clientChannel,
+      })
+    : null,
+);
 </script>
 
 <template>
@@ -101,9 +121,15 @@ const sources = useSourcesStore();
           <AppIcon :name="copiedFlag ? 'check' : 'copy'" :size="15" />
           <span>{{ copiedFlag ? "已复制口令" : "重新复制口令" }}</span>
         </button>
-        <a v-if="activeStandbyTarget.sourceUri" :href="activeStandbyTarget.sourceUri" class="reader-text-trigger" style="text-decoration: none">
-          打开原会话
-        </a>
+        <button
+          v-if="standbyExternalAction"
+          type="button"
+          class="reader-text-trigger is-primary"
+          @click="void launchExternalUri(standbyExternalAction.url)"
+        >
+          <AppIcon name="external-link" :size="14" />
+          <span>{{ standbyExternalAction.label }}</span>
+        </button>
       </div>
       <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--m3-on-surface-variant)">
         <AppSpinner inline />
@@ -123,7 +149,15 @@ const sources = useSourcesStore();
       待命方就绪后，直接切到主控窗口输入你的真实需求并回车即可，对方伙伴的地址和协作规则会自动附带进上下文。
     </p>
     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
-      <a v-if="guideMasterSide.sourceUri" :href="guideMasterSide.sourceUri" class="reader-text-trigger" style="text-decoration: none">打开主控会话</a>
+      <button
+        v-if="masterExternalAction"
+        type="button"
+        class="reader-text-trigger is-primary"
+        @click="void launchExternalUri(masterExternalAction.url)"
+      >
+        <AppIcon name="external-link" :size="14" />
+        <span>{{ masterExternalAction.label }}</span>
+      </button>
       <button type="button" class="reader-text-trigger" @click="emit('copyMasterPull')">
         <AppIcon :name="masterCopiedFlag ? 'check' : 'copy'" :size="14" />
         <span>{{ masterCopiedFlag ? "已复制主控拉取指令" : "复制主控拉取指令（备用）" }}</span>

@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("archiveDesktop", {
     };
   },
   restartApp: () => ipcRenderer.invoke("archive:restart-app"),
+  openExternal: (url) => ipcRenderer.invoke("archive:open-external", url),
   setTitleBarOverlay: (opts) =>
     ipcRenderer.invoke("archive:set-titlebar-overlay", opts),
 });

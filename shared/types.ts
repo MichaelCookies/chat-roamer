@@ -4,6 +4,32 @@ export type ThreadKind = "user" | "subagent" | "guardian" | "system";
 export type CodexThreadKind = ThreadKind;
 
 export type HookProtocol = "claude_hooks" | "antigravity_hooks";
+export type CreateWorkspaceMode = "bound" | "scratch";
+export type SourceChannelKind = "ide" | "desktop" | "cli" | "web";
+export type SourceChannelInterop = "shared" | "isolated";
+
+export interface SourceChannelManifest {
+  id: string;
+  label: string;
+  description?: string;
+  kind: SourceChannelKind;
+  supportsCreate: boolean;
+  supportsResume: boolean;
+  supportsModelSelection: boolean;
+  supportsEffortSelection: boolean;
+  supportsScratchWorkspace: boolean;
+  hiddenFromNativeListHint?: string;
+  externalCreateSchemeTemplate?: string;
+  externalCreateActionLabel?: string;
+}
+
+export interface ExternalOpenSpec {
+  actionLabel: string;
+  schemeTemplate: string;
+  supportsForegroundFocus?: boolean;
+  allowedChannels?: string[];
+}
+
 export interface McpSnippetSpec {
   key: string;
   label: string;
@@ -27,11 +53,15 @@ export interface SourceCapabilities {
   deepLinkPrefixes?: string[];
   acceptsUuidDeepLink?: boolean;
   externalOpenLabel?: string;
+  externalOpen?: ExternalOpenSpec;
   supportsArchivedScope?: boolean;
   supportsInternalScope?: boolean;
   supportsCliScope?: boolean;
   cliScopeLabel?: string;
   supportsWorkspaceCwd?: boolean;
+  supportsScratchWorkspace?: boolean;
+  channelInterop?: SourceChannelInterop;
+  channels?: SourceChannelManifest[];
   supportsToolCalls?: boolean;
   supportsGrounding?: boolean;
   supportsCreateConversation?: boolean;

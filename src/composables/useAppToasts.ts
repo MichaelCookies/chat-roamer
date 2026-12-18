@@ -123,7 +123,7 @@ export function trackPendingCreation(opts: TrackPendingCreationOptions): void {
             tone: "error",
             title: `新建对话未完成（${opts.sourceTitle}）`,
             detail: item.interruptedReason || item.lastError || "会话已生成但首轮执行中断，请核对处理",
-            actionLabel: "打开核对",
+            actionLabel: "查看对话",
             onAction: () => opts.onOpenConversation(opts.sourceId, convId),
             durationMs: 0,
           });
@@ -132,8 +132,8 @@ export function trackPendingCreation(opts: TrackPendingCreationOptions): void {
             key: `create:${opts.mailId}`,
             tone: "success",
             title: `新对话已创建（${opts.sourceTitle}）`,
-            detail: "已建立新会话，点击即可打开查看",
-            actionLabel: "打开对话",
+            detail: "已建立新会话，点击即可打开阅读",
+            actionLabel: "查看对话",
             onAction: () => opts.onOpenConversation(opts.sourceId, convId),
             durationMs: 14000,
           });

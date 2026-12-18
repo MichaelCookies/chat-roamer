@@ -27,11 +27,12 @@ export interface ReaderCollabOptions {
   hiddenLaterCount: ComputedRef<number>;
   isScrolledNearTail: (threshold?: number) => boolean;
   onLivePatch: (follow: boolean, atTail: boolean, aborted: () => boolean) => Promise<void>;
-  onJumpToEnd?: () => void;
+  onJumpToEnd?: () => void | Promise<void>;
+  onSubmitted?: () => void | Promise<void>;
 }
 
 export function useReaderCollaboration(opts: ReaderCollabOptions) {
-  const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch, onJumpToEnd } = opts;
+  const { detail, composerOpen, sourceId, conversationId, isLocalAssistant, hiddenLaterCount, isScrolledNearTail, onLivePatch, onJumpToEnd, onSubmitted } = opts;
   const sources = useSourcesStore();
   const { entryFor } = useModelCatalog();
   const { pushToast } = useAppToasts();
@@ -64,9 +65,6 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   let composerPollTimer: ReturnType<typeof setInterval> | null = null;
 
   const activePlugin = computed(() => sources.getPlugin(sourceId.value));
-  const isConversationRunning = computed(
-    () => detail.value?.activityState === "writing" || detail.value?.activityState === "waiting_tool",
-  );
 
   const tailPendingItems = computed<ContextMail[]>(() => {
     if (!isLocalAssistant.value || !detail.value) return [];
@@ -85,6 +83,22 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     tailPendingItems.value.some((item) => item.status === "running" || runningTailIds.value.has(item.id)),
   );
 
+  const hasErrorTailItem = computed(() =>
+    tailPendingItems.value.some(
+      (item) =>
+        item.status !== "running" &&
+        !runningTailIds.value.has(item.id) &&
+        (isMailNeedsReview(item) || (item.status === "queued" && Boolean(item.lastError))),
+    ),
+  );
+
+  const isConversationRunning = computed(
+    () =>
+      detail.value?.activityState === "writing" ||
+      detail.value?.activityState === "waiting_tool" ||
+      hasRunningTailItem.value,
+  );
+
   const visibleTailPendingItems = computed(() => tailPendingItems.value.slice(0, 2));
   const hiddenTailPendingCount = computed(() => Math.max(0, tailPendingItems.value.length - 2));
 
@@ -100,6 +114,8 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const statusLabel = computed(() => {
     if (detail.value?.activityState === "writing") return "生成中";
     if (detail.value?.activityState === "waiting_tool") return "调用工具中";
+    if (hasRunningTailItem.value) return "后台思考生成中";
+    if (hasErrorTailItem.value) return "续跑待处理";
     if (isCurrentStandby.value) return "待命接收中";
     if (queuedStandbyItem.value) return "待启动自动待命";
     return "空闲";
@@ -240,6 +256,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     composerError.value = "";
     composerNotice.value = "";
     splitMenuOpen.value = false;
+    let submittedOk = false;
     try {
       const h = sourceId.value as Harness;
       const references = composerRefs.value.length > 0 ? composerRefs.value : undefined;
@@ -264,6 +281,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       }
       composerInput.value = "";
       composerRefs.value = [];
+      submittedOk = true;
       if (canSelectModel.value) {
         saveConversationModelPref(h, detail.value.id, {
           modelId: selectedModelId.value || modelPayload.targetModel || "",
@@ -277,6 +295,11 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     } finally {
       composerBusy.value = false;
       await sources.loadMailbox();
+    }
+    if (submittedOk) {
+      composerOpen.value = false;
+      userPickedSendMode.value = false;
+      await onSubmitted?.();
     }
   }
 
@@ -410,7 +433,8 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
               detail: err || "后台运行中断，请核对原会话后处理",
               actionLabel: "查看并处理",
               onAction: () => {
-                composerOpen.value = true;
+                composerOpen.value = false;
+                void onJumpToEnd?.();
               },
               durationMs: 0,
             });

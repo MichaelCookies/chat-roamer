@@ -269,12 +269,78 @@ function isSameAppOrigin(targetUrl) {
   }
 }
 
+const BANNED_EXTERNAL_PROTOCOLS = new Set([
+  "javascript:",
+  "data:",
+  "blob:",
+  "file:",
+  "vbscript:",
+  "about:",
+  "chrome:",
+  "devtools:",
+  "roamer:",
+  "cmd:",
+  "powershell:",
+  "ms-msdt:",
+  "search-ms:",
+]);
+
+function extractSchemeFromTemplate(raw) {
+  if (typeof raw !== "string") return "";
+  const m = /^([a-z][a-z0-9+.-]{1,31}:)\/\//i.exec(raw.trim());
+  return m ? m[1].toLowerCase() : "";
+}
+
+function collectDeclaredExternalProtocols() {
+  const allowed = new Set(["http:", "https:", "mailto:"]);
+  try {
+    const paths = resolveDesktopPaths();
+    for (const root of [path.join(paths.distDir, "plugins"), path.join(paths.dataDir, "plugins")]) {
+      if (!fs.existsSync(root)) continue;
+      for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const manifestFile = path.join(root, entry.name, "manifest.json");
+        if (!fs.existsSync(manifestFile)) continue;
+        try {
+          const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf-8"));
+          const caps = manifest?.sourceCapabilities;
+          if (!caps || typeof caps !== "object") continue;
+          const add = (candidate) => {
+            const scheme = extractSchemeFromTemplate(candidate);
+            if (scheme && !BANNED_EXTERNAL_PROTOCOLS.has(scheme)) allowed.add(scheme);
+          };
+          add(caps.externalOpen?.schemeTemplate);
+          if (Array.isArray(caps.deepLinkPrefixes)) {
+            for (const prefix of caps.deepLinkPrefixes) add(prefix);
+          }
+          if (Array.isArray(caps.channels)) {
+            for (const ch of caps.channels) add(ch?.externalCreateSchemeTemplate);
+          }
+        } catch {
+          // ignore malformed plugin manifest
+        }
+      }
+    }
+  } catch {
+    // fallback to core web protocols
+  }
+  return allowed;
+}
+
 function shouldOpenExternally(targetUrl) {
-  if (!targetUrl) return false;
+  if (typeof targetUrl !== "string" || !targetUrl.trim()) return false;
   if (isSameAppOrigin(targetUrl)) {
     return false;
   }
-  return /^(https?:|codex:|mailto:)/i.test(targetUrl);
+  let parsed;
+  try {
+    parsed = new URL(targetUrl.trim());
+  } catch {
+    return false;
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (BANNED_EXTERNAL_PROTOCOLS.has(protocol)) return false;
+  return collectDeclaredExternalProtocols().has(protocol);
 }
 
 function isTrustedIpcSender(event) {
@@ -804,6 +870,22 @@ ipcMain.handle("archive:resolve-close-prompt", async (event, payload) => {
     void requestQuit({ skipTaskConfirm: true });
   }, 10);
   return { ok: true };
+});
+
+ipcMain.handle("archive:open-external", async (event, targetUrl) => {
+  if (!isTrustedIpcSender(event)) return { ok: false, error: "未授权的窗口来源" };
+  if (typeof targetUrl !== "string" || !shouldOpenExternally(targetUrl)) {
+    return { ok: false, error: "目标外部协议未在白名单中注册" };
+  }
+  try {
+    await shell.openExternal(targetUrl.trim());
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "未能唤醒目标外部客户端，请确认已安装对应桌面软件",
+    };
+  }
 });
 
 ipcMain.handle("archive:restart-app", async (event) => {

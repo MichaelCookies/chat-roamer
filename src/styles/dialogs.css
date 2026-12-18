@@ -327,4 +327,71 @@
     font-weight: 700;
     cursor: pointer;
   }
+
+  /* 新建对话弹窗：分叉通道选择卡片与工程范围切换 */
+  .create-channel-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+  }
+  .create-channel-card {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    padding: 12px 14px;
+    border-radius: var(--m3-shape-md);
+    text-align: start;
+  }
+  .create-channel-card-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    line-height: 1;
+    color: var(--m3-on-surface);
+  }
+  .create-channel-card-head strong {
+    font-weight: 600;
+    line-height: 1;
+  }
+  .create-channel-card.is-selected .create-channel-card-head {
+    color: var(--m3-primary);
+  }
+  .create-channel-card-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--m3-on-surface-variant);
+  }
+  .create-workspace-block {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .create-workspace-mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .create-scratch-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: var(--m3-shape-md);
+    border: 1px dashed color-mix(in srgb, var(--m3-outline-variant) 85%, transparent);
+    background-color: var(--m3-surface-container-low);
+    color: var(--m3-on-surface-variant);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  [data-theme-variant="dark"] .create-scratch-hint {
+    background-color: var(--m3-surface-container);
+  }
+  .create-scratch-hint svg {
+    flex-shrink: 0;
+    color: var(--m3-primary);
+  }
 }

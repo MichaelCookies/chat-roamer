@@ -1,15 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { CreateWorkspaceMode } from "../shared/types";
 
 export interface UserPreferencesSnapshot {
   onboardingCompleted: boolean;
   lastSeenVersion: string;
+  createWorkspaceMode: CreateWorkspaceMode;
   updatedAt: string;
 }
 
 export interface UserPreferencesPatch {
   onboardingCompleted?: boolean;
   lastSeenVersion?: string;
+  createWorkspaceMode?: CreateWorkspaceMode;
 }
 
 export class UserPreferencesStore {
@@ -25,6 +28,7 @@ export class UserPreferencesStore {
         return {
           onboardingCompleted: false,
           lastSeenVersion: "",
+          createWorkspaceMode: "bound",
           updatedAt: "",
         };
       }
@@ -33,12 +37,14 @@ export class UserPreferencesStore {
         onboardingCompleted: Boolean(raw?.onboardingCompleted),
         lastSeenVersion:
           typeof raw?.lastSeenVersion === "string" ? raw.lastSeenVersion.trim().slice(0, 64) : "",
+        createWorkspaceMode: raw?.createWorkspaceMode === "scratch" ? "scratch" : "bound",
         updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : "",
       };
     } catch {
       return {
         onboardingCompleted: false,
         lastSeenVersion: "",
+        createWorkspaceMode: "bound",
         updatedAt: "",
       };
     }
@@ -55,6 +61,10 @@ export class UserPreferencesStore {
         typeof patch.lastSeenVersion === "string"
           ? patch.lastSeenVersion.trim().slice(0, 64)
           : prev.lastSeenVersion,
+      createWorkspaceMode:
+        patch.createWorkspaceMode === "bound" || patch.createWorkspaceMode === "scratch"
+          ? patch.createWorkspaceMode
+          : prev.createWorkspaceMode,
       updatedAt: new Date().toISOString(),
     };
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });

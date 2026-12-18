@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
+import { isScratchWorkspacePath } from "../../../shared/scratch-workspace";
 import type { ConversationSummary } from "../../../shared/types";
 import { formatDateRange } from "../../lib/format";
 import type { ReadingProgressEntry } from "../../lib/progress";
@@ -21,6 +22,7 @@ function formatCompactTokens(tokens: number): string {
 
 function formatCwdShort(cwd?: string): string {
   if (!cwd) return "";
+  if (isScratchWorkspacePath(cwd)) return "无工程（临时对话）";
   return cwd.length <= 44 ? cwd : `…${cwd.slice(-42)}`;
 }
 </script>
@@ -48,9 +50,14 @@ function formatCwdShort(cwd?: string): string {
         </button>
       </div>
 
-      <div v-if="item.cwd || item.gitBranch" class="codex-cwd-line" :title="item.cwd || item.gitBranch">
+      <div
+        v-if="item.cwd || item.gitBranch"
+        class="codex-cwd-line"
+        :class="{ 'is-scratch': isScratchWorkspacePath(item.cwd) }"
+        :title="isScratchWorkspacePath(item.cwd) ? '不绑定本地代码仓库的临时会话' : (item.cwd || item.gitBranch)"
+      >
         <template v-if="item.cwd">
-          <AppIcon name="folder" :size="14" style="flex-shrink: 0" />
+          <AppIcon :name="isScratchWorkspacePath(item.cwd) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
           <span>{{ formatCwdShort(item.cwd) }}</span>
         </template>
         <template v-if="item.gitBranch">

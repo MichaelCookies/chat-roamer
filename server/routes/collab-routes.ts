@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
 import { isPendingMail } from "../../shared/mail-status";
+import { SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
 import type { ActiveTaskProbe, ContextMail, Harness } from "../../shared/types";
 import { availableCli, resolveMailWorkspaceCwd, type CliRunOptions } from "../context-cli";
 import {
@@ -255,16 +256,26 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       if (!ctx.hasCustomCreateRunner && !availableCli(registry.pluginHost)[targetSource]) {
         throw new Error("本地未检测到可用的命令行助手，请先确认已安装对应客户端");
       }
-      const rawCwd = typeof body.targetCwd === "string" ? body.targetCwd.trim() : "";
-      if (!rawCwd) throw new Error("请先选择工作目录");
-      normalizeCwd(rawCwd);
-      const resolvedCwd = path.resolve(rawCwd);
-      try {
-        if (!fs.statSync(resolvedCwd).isDirectory()) {
-          throw new Error("所选路径不是有效文件夹");
+      const isScratch = body.workspaceMode === "scratch";
+      let resolvedCwd: string;
+      if (isScratch) {
+        if (!caps.supportsScratchWorkspace) {
+          throw new Error("当前助手暂不支持无工程临时聊天模式，请选择工程目录");
         }
-      } catch {
-        throw new Error("目标工作目录不存在，请重新选择");
+        resolvedCwd = path.join(registry.dataDir, SCRATCH_WORKSPACE_DIRNAME, targetSource);
+        fs.mkdirSync(resolvedCwd, { recursive: true });
+      } else {
+        const rawCwd = typeof body.targetCwd === "string" ? body.targetCwd.trim() : "";
+        if (!rawCwd) throw new Error("请先选择工作目录");
+        normalizeCwd(rawCwd);
+        resolvedCwd = path.resolve(rawCwd);
+        try {
+          if (!fs.statSync(resolvedCwd).isDirectory()) {
+            throw new Error("所选路径不是有效文件夹");
+          }
+        } catch {
+          throw new Error("目标工作目录不存在，请重新选择");
+        }
       }
       const result = await mailbox.enqueueAndStartCreate(
         {

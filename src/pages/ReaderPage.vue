@@ -12,12 +12,15 @@ import MessagePreviewDialog from "../components/MessagePreviewDialog.vue";
 import ReaderComposerPopover from "../components/reader/ReaderComposerPopover.vue";
 import ReaderFloatingDock, { type TocTurnItem } from "../components/reader/ReaderFloatingDock.vue";
 import ReaderHeaderCard from "../components/reader/ReaderHeaderCard.vue";
+import ReaderStreamTailTasks from "../components/reader/ReaderStreamTailTasks.vue";
 import ReaderTurnOutline from "../components/reader/ReaderTurnOutline.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
+import { useAppToasts } from "../composables/useAppToasts";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
+import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
 import { resolveProgressKey } from "../lib/progress";
 import { getAppScrollEl, getAppScrollTop, scrollAppBy, scrollAppTo } from "../lib/scroll-viewport";
 import { useHeaderContext } from "../stores/header-context";
@@ -29,6 +32,7 @@ const router = useRouter();
 const sources = useSourcesStore();
 const theme = useTheme();
 const headerCtx = useHeaderContext();
+const { pushToast } = useAppToasts();
 const openGlobalQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
 const detail = ref<ConversationDetail | null>(null);
@@ -44,6 +48,7 @@ const manualRefreshing = ref(false);
 const forceThoughtExpanded = ref<boolean | null>(null);
 const forceToolsExpanded = ref<boolean | null>(null);
 const floatingRef = ref<HTMLElement | null>(null);
+const composerPopoverRef = ref<InstanceType<typeof ReaderComposerPopover> | null>(null);
 const headerCardAnchorRef = ref<HTMLElement | null>(null);
 const headerCardScrolledOut = ref(false);
 
@@ -69,6 +74,9 @@ const conversationId = computed(() => (typeof route.params.id === "string" ? rou
 const activePlugin = computed(() => sources.getPlugin(sourceId.value));
 const backRoute = computed(() => `/source/${sourceId.value}`);
 const isLocalAssistant = computed(() => Boolean(activePlugin.value?.capabilities.supportsCollaboration));
+const externalOpenAction = computed(() =>
+  isLocalAssistant.value ? resolveExternalOpenAction(activePlugin.value, detail.value) : null,
+);
 const canCreateAny = computed(() =>
   sources.enabledPlugins.value.some((p) => p.capabilities.supportsCreateConversation),
 );
@@ -146,7 +154,30 @@ const collab = useReaderCollaboration({
   onJumpToEnd: () => {
     void viewport.jumpToEnd();
   },
+  onSubmitted: async () => {
+    await nextTick();
+    await viewport.jumpToEnd();
+  },
 });
+
+async function openExternalClient() {
+  const act = externalOpenAction.value;
+  if (!act) return;
+  const res = await launchExternalUri(act.url);
+  if (!res.ok) {
+    pushToast({
+      tone: "error",
+      title: "无法打开外部客户端",
+      detail: res.error || "请确认已安装对应桌面客户端",
+    });
+  }
+}
+
+function handleRefsConfirmed(refs: MailReference[]) {
+  collab.composerRefs.value = refs;
+  refPickerOpen.value = false;
+  composerPopoverRef.value?.switchToDirectAndFocus();
+}
 
 function scrollReaderBackToTop() {
   if (viewport.windowStart.value > 0) {
@@ -289,7 +320,9 @@ async function loadConversation() {
 
   try {
     await sources.loadStatus();
-    if (isLocalAssistant.value) void sources.loadMailbox();
+    const mailboxReady = isLocalAssistant.value
+      ? sources.loadMailbox().catch(() => undefined)
+      : Promise.resolve();
     if (unmounted || reqSeq !== loadSeq) return;
 
     const isCreating = route.query.creating === "1";
@@ -304,6 +337,7 @@ async function loadConversation() {
         await new Promise((r) => setTimeout(r, 900));
       }
     }
+    await mailboxReady;
     if (!loaded || unmounted || reqSeq !== loadSeq) return;
 
     creatingWait.value = false;
@@ -373,6 +407,19 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 watch([sourceId, conversationId], () => { void loadConversation(); });
+watch(
+  () => collab.tailPendingItems.value.length,
+  async (nextLen, prevLen) => {
+    if (!detail.value || loading.value || nextLen <= (prevLen ?? 0)) return;
+    if (viewport.hiddenLaterCount.value === 0 && viewport.isScrolledNearTail(260)) {
+      await nextTick();
+      const scrollEl = getAppScrollEl();
+      if (scrollEl) {
+        scrollAppTo({ top: scrollEl.scrollHeight, behavior: "smooth" });
+      }
+    }
+  },
+);
 watch(() => [route.query.msg, route.query.turn], async () => {
   if (detail.value) await viewport.scrollToQueryTarget();
 });
@@ -397,7 +444,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="reader-shell">
+  <div class="reader-shell" :class="{ 'has-outline': Boolean(detail && userTurns.length > 0) }">
     <main class="reader-main">
       <div v-if="loading && !detail" class="loading-state">
         <AppSpinner label="加载对话" />
@@ -462,8 +509,27 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <ReaderStreamTailTasks
+            v-if="isLocalAssistant && collab.tailPendingItems.value.length > 0"
+            :items="collab.tailPendingItems.value"
+            :total-turns="totalTurns"
+            :can-cli-run-now="collab.canCliRunNow.value"
+            :busy="collab.composerBusy.value"
+            :external-open-action="externalOpenAction"
+            :is-tail-item-running="collab.isTailItemRunning"
+            :tail-hint-for="collab.tailHintFor"
+            @run="(item, retryReview) => collab.runTailItem(item, retryReview)"
+            @resolve-review="(item, action) => collab.resolveTailReview(item, action)"
+            @cancel="collab.cancelTailItem"
+            @copy="collab.copyTailItem"
+            @copy-pull="collab.copyTailPullPrompt"
+            @preview="(item) => openReferencePreview('待发送任务全文', `${item.originLabel || '手动追加'} → ${detail!.title}`, item.content, item.references ?? [])"
+            @preview-ref="(refItem) => openReferencePreview('参考对话内容预览', '以下内容附带 MCP 索引供目标助手按需读取', '', [refItem])"
+            @open-external="openExternalClient"
+          />
+
           <div v-if="!isLocalAssistant" class="reader-tail-section md3e-card md3e-card--shape-lg" style="padding: 16px 20px; font-size: 13px; color: var(--m3-on-surface-variant)">
-            此对话为云盘下载的本地静态归档，不可直接续聊；可在本地编程助手对话底部的「+ 引用历史对话」中将其选为参考源。
+            此对话为云盘下载的本地静态归档，不可直接续聊；可在本地编程助手对话底部的「跨助手协作」中将其选为参考源。
           </div>
         </div>
 
@@ -510,12 +576,15 @@ onBeforeUnmount(() => {
           </div>
 
           <ReaderComposerPopover
+            ref="composerPopoverRef"
             :open="composerOpen"
             :source-id="sourceId"
             :title="detail.title"
             :source-uri="detail.sourceUri"
             :client-channel="detail.clientChannel"
             :is-local-assistant="isLocalAssistant"
+            :can-create-any="canCreateAny"
+            :external-open-action="externalOpenAction"
             :is-current-standby="collab.isCurrentStandby.value"
             :client-connected="collab.clientConnected.value"
             :can-cli-run-now="collab.canCliRunNow.value"
@@ -544,6 +613,8 @@ onBeforeUnmount(() => {
             @submit="collab.submitComposer"
             @open-auto-collab="autoCollabOpen = true"
             @open-ref-picker="refPickerOpen = true"
+            @open-create-from-ref="openQuoteCreateDialog"
+            @open-external="openExternalClient"
             @remove-ref="collab.removeComposerRef"
             @connect-client="collab.connectCurrentClient"
             @open-global-queue="openGlobalQueueDialog"
@@ -584,7 +655,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <ReferencePickerDialog :open="refPickerOpen" :initial-references="collab.composerRefs.value" :exclude-source="detail.source" :exclude-id="detail.id" @close="refPickerOpen = false" @confirm="(refs) => { collab.composerRefs.value = refs; refPickerOpen = false; }" />
+        <ReferencePickerDialog :open="refPickerOpen" :initial-references="collab.composerRefs.value" :exclude-source="detail.source" :exclude-id="detail.id" @close="refPickerOpen = false" @confirm="handleRefsConfirmed" />
         <MessagePreviewDialog :open="previewState.open" :title="previewState.title" :subtitle="previewState.subtitle" :instruction-text="previewState.instructionText" :references="previewState.references" @close="previewState.open = false" />
         <RestartConfirmDialog :open="collab.restartConfirm.value.open" :action-label="collab.restartConfirm.value.actionLabel" :probe="collab.restartConfirm.value.probe" @cancel="collab.restartConfirm.value.open = false; collab.restartConfirm.value.run = null" @confirm="collab.confirmRestartAction" />
         <RunSettingsDialog :open="settingsOpen" :detail="detail" @close="settingsOpen = false" />

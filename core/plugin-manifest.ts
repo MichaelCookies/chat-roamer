@@ -60,17 +60,77 @@ function relative(value: unknown, key: string) {
   check(value.split("/").every(safeSegment), key);
 }
 
+const BANNED_URI_SCHEMES = new Set([
+  "javascript",
+  "data",
+  "blob",
+  "file",
+  "vbscript",
+  "about",
+  "chrome",
+  "devtools",
+  "roamer",
+  "cmd",
+  "powershell",
+  "ms-msdt",
+  "search-ms",
+]);
+
+function safeExternalSchemeTemplate(value: unknown, key: string) {
+  text(value, key);
+  const m = /^([a-z][a-z0-9+.-]{1,31}):\/\//i.exec(value.trim());
+  check(Boolean(m) && !BANNED_URI_SCHEMES.has(m![1].toLowerCase()), key);
+}
+
 function validateCapabilities(value: unknown) {
   const booleans = ["supportsCollaboration", "supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
-    "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd",
+    "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd", "supportsScratchWorkspace",
     "supportsToolCalls", "supportsGrounding", "supportsCreateConversation", "supportsModelSelection"];
   const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint", "hookSetupHint", "clipboardPrefix"];
   const lists = ["deepLinkPrefixes", "wakeableChannels", "siblingDirs", "attachmentDirs"];
-  const caps = record(value, [...booleans, ...labels, ...lists, "promptTrimMode", "hookProtocol", "mcpSnippets"], "sourceCapabilities");
+  const caps = record(
+    value,
+    [...booleans, ...labels, ...lists, "promptTrimMode", "hookProtocol", "mcpSnippets", "channelInterop", "channels", "externalOpen"],
+    "sourceCapabilities",
+  );
   for (const key of booleans) if (key in caps) check(typeof caps[key] === "boolean", key);
   for (const key of labels) if (key in caps) text(caps[key], key);
   for (const key of lists) if (key in caps) strings(caps[key], key);
   if ("hookProtocol" in caps) check(caps.hookProtocol === "claude_hooks" || caps.hookProtocol === "antigravity_hooks", "hookProtocol");
+  if ("channelInterop" in caps) check(caps.channelInterop === "shared" || caps.channelInterop === "isolated", "channelInterop");
+  if ("channels" in caps) {
+    check(Array.isArray(caps.channels) && caps.channels.length > 0, "channels");
+    const channelIds = new Set<string>();
+    const channelBools = ["supportsCreate", "supportsResume", "supportsModelSelection", "supportsEffortSelection", "supportsScratchWorkspace"];
+    for (const rawCh of caps.channels) {
+      const ch = record(
+        rawCh,
+        ["id", "label", "description", "kind", "hiddenFromNativeListHint", "externalCreateSchemeTemplate", "externalCreateActionLabel", ...channelBools],
+        "channel",
+      );
+      identifier(ch.id, "channel.id");
+      check(!channelIds.has(ch.id as string), "channel.id");
+      channelIds.add(ch.id as string);
+      text(ch.label, "channel.label");
+      if ("description" in ch) text(ch.description, "channel.description");
+      check(ch.kind === "ide" || ch.kind === "desktop" || ch.kind === "cli" || ch.kind === "web", "channel.kind");
+      for (const bKey of channelBools) check(typeof ch[bKey] === "boolean", `channel.${bKey}`);
+      if ("hiddenFromNativeListHint" in ch) text(ch.hiddenFromNativeListHint, "channel.hiddenFromNativeListHint");
+      if ("externalCreateSchemeTemplate" in ch) safeExternalSchemeTemplate(ch.externalCreateSchemeTemplate, "channel.externalCreateSchemeTemplate");
+      if ("externalCreateActionLabel" in ch) text(ch.externalCreateActionLabel, "channel.externalCreateActionLabel");
+    }
+  }
+  if ("externalOpen" in caps) {
+    const ext = record(
+      caps.externalOpen,
+      ["actionLabel", "schemeTemplate", "supportsForegroundFocus", "allowedChannels"],
+      "externalOpen",
+    );
+    text(ext.actionLabel, "externalOpen.actionLabel");
+    safeExternalSchemeTemplate(ext.schemeTemplate, "externalOpen.schemeTemplate");
+    if ("supportsForegroundFocus" in ext) check(typeof ext.supportsForegroundFocus === "boolean", "externalOpen.supportsForegroundFocus");
+    if ("allowedChannels" in ext) strings(ext.allowedChannels, "externalOpen.allowedChannels");
+  }
   if ("mcpSnippets" in caps) {
     check(Array.isArray(caps.mcpSnippets), "mcpSnippets");
     const snippetKeys = new Set<string>();

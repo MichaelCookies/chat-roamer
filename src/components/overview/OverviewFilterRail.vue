@@ -149,7 +149,10 @@ function onFileSelected(event: Event) {
               )
             "
           >
-            <AppIcon :name="ws.id === 'all' ? 'list' : 'folder'" :size="15" />
+            <AppIcon
+              :name="ws.id === 'all' ? 'list' : ws.id === '__none__' ? 'chat' : 'folder'"
+              :size="15"
+            />
             <span class="overview-rail-item-label">
               {{ ws.label }}
             </span>

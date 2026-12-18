@@ -25,9 +25,16 @@
     ],
     "acceptsUuidDeepLink": true,
     "externalOpenLabel": "在 Codex 中打开",
+    "externalOpen": {
+      "actionLabel": "在 Codex 中打开",
+      "schemeTemplate": "codex://threads/{id}",
+      "supportsForegroundFocus": true
+    },
     "supportsArchivedScope": true,
     "supportsInternalScope": true,
     "supportsWorkspaceCwd": true,
+    "supportsScratchWorkspace": true,
+    "channelInterop": "shared",
     "supportsToolCalls": true,
     "supportsCreateConversation": true,
     "supportsModelSelection": true,
