@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { PluginInstallMode, PluginPackageSummary, PluginPermission } from "../../../shared/types";
+import type {
+  PluginInstallMode,
+  PluginPackageSummary,
+  PluginPermission,
+  SourceStorageProfileSummary,
+} from "../../../shared/types";
 import AppIcon from "../AppIcon.vue";
 import PluginIcon from "../PluginIcon.vue";
 
@@ -32,6 +37,7 @@ const props = defineProps<{
   reloadedHint: boolean;
   confirmingRemove: boolean;
   canPickDirectory: boolean;
+  canOpenDirectoryPath: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -40,6 +46,12 @@ const emit = defineEmits<{
   togglePermission: [perm: PluginPermission];
   chooseDir: [];
   saveRootDir: [];
+  addExtraDir: [dirPath: string];
+  chooseExtraDir: [];
+  removeExtraDir: [dirPath: string];
+  toggleProfileEnabled: [profileId: string, nextEnabled: boolean];
+  saveProfileAlias: [profileId: string, alias: string];
+  openProfileDir: [dirPath: string];
   reload: [];
   requestRemove: [];
   confirmRemove: [];
@@ -47,6 +59,62 @@ const emit = defineEmits<{
 }>();
 
 const permOpen = ref(false);
+const addingExtra = ref(false);
+const extraDirInput = ref("");
+const editingAliasId = ref("");
+const aliasDraft = ref("");
+
+const secondaryProfiles = computed<SourceStorageProfileSummary[]>(() =>
+  (props.pkg.storageProfiles ?? []).filter((p) => p.origin !== "primary"),
+);
+const primaryProfile = computed<SourceStorageProfileSummary | undefined>(() =>
+  (props.pkg.storageProfiles ?? []).find((p) => p.origin === "primary"),
+);
+
+function startEditAlias(profile: SourceStorageProfileSummary) {
+  editingAliasId.value = profile.id;
+  aliasDraft.value = profile.alias ?? profile.label;
+}
+
+function cancelEditAlias() {
+  editingAliasId.value = "";
+  aliasDraft.value = "";
+}
+
+function commitEditAlias(profile: SourceStorageProfileSummary) {
+  const trimmed = aliasDraft.value.trim();
+  const nextAlias =
+    !trimmed || trimmed === (profile.defaultLabel ?? "") ? "" : trimmed;
+  emit("saveProfileAlias", profile.id, nextAlias);
+  cancelEditAlias();
+}
+
+function resetProfileAlias(profile: SourceStorageProfileSummary) {
+  emit("saveProfileAlias", profile.id, "");
+  cancelEditAlias();
+}
+
+function formatProfileStatusText(profile: SourceStorageProfileSummary): string {
+  if (profile.enabled === false) return "已忽略";
+  if (!profile.dirExists) return "目录不存在";
+  if (typeof profile.conversationCount === "number") {
+    return `${profile.conversationCount} 条会话`;
+  }
+  return profile.origin === "discovered" ? "自动发现" : "附加目录";
+}
+
+function submitExtraDir() {
+  const trimmed = extraDirInput.value.trim();
+  if (!trimmed) return;
+  emit("addExtraDir", trimmed);
+  extraDirInput.value = "";
+  addingExtra.value = false;
+}
+
+function cancelExtraDir() {
+  extraDirInput.value = "";
+  addingExtra.value = false;
+}
 
 function formatSourceCapabilities(pkg: PluginPackageSummary): string[] {
   if (pkg.kind !== "source") return [];
@@ -155,7 +223,7 @@ const readPermDisabled = computed(
       </span>
     </div>
 
-    <div v-if="pkg.kind === 'source'" style="display: grid; gap: 6px">
+    <div v-if="pkg.kind === 'source'" style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0">
       <div class="plugin-dir-row">
         <div
           class="plugin-path-input-wrap"
@@ -181,6 +249,25 @@ const readPermDisabled = computed(
             <AppIcon name="check" :size="14" />
             已保存
           </span>
+          <span
+            v-else-if="!isDirDirty && typeof primaryProfile?.conversationCount === 'number'"
+            class="plugin-profile-meta md3e-tabular"
+            style="padding: 0 6px"
+          >
+            {{ primaryProfile.conversationCount }} 条会话
+          </span>
+          <button
+            v-if="canOpenDirectoryPath && !isDirDirty && pkg.rootDir && pkg.dirExists !== false"
+            type="button"
+            class="md3e-icon-trigger"
+            style="width: 30px; height: 30px; flex-shrink: 0"
+            title="在资源管理器中打开"
+            aria-label="在资源管理器中打开"
+            :disabled="busy"
+            @click="emit('openProfileDir', pkg.rootDir)"
+          >
+            <AppIcon name="external-link" :size="15" />
+          </button>
           <button
             v-if="canPickDirectory"
             type="button"
@@ -212,6 +299,189 @@ const readPermDisabled = computed(
       >
         {{ dirIssue.text }}
       </p>
+
+      <div
+        v-if="pkg.supportsMultiRoot || secondaryProfiles.length > 0"
+        class="plugin-extra-profiles"
+      >
+        <div
+          v-for="profile in secondaryProfiles"
+          :key="profile.id"
+          class="plugin-profile-row"
+          :class="{ 'is-disabled': profile.enabled === false }"
+        >
+          <template v-if="editingAliasId === profile.id">
+            <div class="plugin-profile-alias-edit">
+              <input
+                v-model="aliasDraft"
+                type="text"
+                maxlength="48"
+                class="plugin-profile-alias-input"
+                :placeholder="profile.defaultLabel || profile.label"
+                :disabled="busy"
+                @keydown.enter.prevent="commitEditAlias(profile)"
+                @keydown.esc.prevent="cancelEditAlias"
+              />
+              <button
+                type="button"
+                class="reader-text-trigger is-primary"
+                :disabled="busy"
+                @click="commitEditAlias(profile)"
+              >
+                保存
+              </button>
+              <button
+                v-if="profile.alias"
+                type="button"
+                class="reader-text-trigger"
+                :disabled="busy"
+                @click="resetProfileAlias(profile)"
+              >
+                恢复默认
+              </button>
+              <button
+                type="button"
+                class="reader-text-trigger"
+                :disabled="busy"
+                @click="cancelEditAlias"
+              >
+                取消
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="plugin-profile-row-main">
+              <span
+                class="md3e-badge md3e-badge--shape-soft"
+                :class="
+                  profile.enabled === false
+                    ? 'md3e-badge--tone-neutral'
+                    : profile.origin === 'discovered'
+                      ? 'md3e-badge--tone-secondary'
+                      : 'md3e-badge--tone-neutral'
+                "
+              >
+                {{ profile.label }}
+              </span>
+              <span class="plugin-profile-path" :title="profile.rootDir">
+                {{ profile.rootDir }}
+              </span>
+            </div>
+
+            <div class="plugin-profile-actions">
+              <span class="plugin-profile-meta md3e-tabular">
+                {{ formatProfileStatusText(profile) }}
+              </span>
+
+              <button
+                type="button"
+                class="md3e-icon-trigger plugin-profile-icon-btn"
+                title="设置显示别名"
+                aria-label="设置显示别名"
+                :disabled="busy"
+                @click="startEditAlias(profile)"
+              >
+                <AppIcon name="edit" :size="14" />
+              </button>
+
+              <button
+                v-if="canOpenDirectoryPath && profile.dirExists"
+                type="button"
+                class="md3e-icon-trigger plugin-profile-icon-btn"
+                title="在资源管理器中打开"
+                aria-label="在资源管理器中打开"
+                :disabled="busy"
+                @click="emit('openProfileDir', profile.rootDir)"
+              >
+                <AppIcon name="folder-open" :size="14" />
+              </button>
+
+              <label
+                class="md3e-switch plugin-profile-switch"
+                :title="profile.enabled === false ? '重新启用该目录' : '忽略该目录（不扫描会话）'"
+              >
+                <input
+                  type="checkbox"
+                  class="md3e-switch-input"
+                  :checked="profile.enabled !== false"
+                  :disabled="busy"
+                  :aria-label="profile.origin === 'discovered' ? `启用自动发现目录 ${profile.label}` : `启用附加目录 ${profile.label}`"
+                  @change="emit('toggleProfileEnabled', profile.id, profile.enabled === false)"
+                />
+              </label>
+
+              <button
+                v-if="profile.origin === 'manual'"
+                type="button"
+                class="md3e-icon-trigger plugin-profile-icon-btn"
+                title="移除该附加目录"
+                aria-label="移除该附加目录"
+                :disabled="busy"
+                @click="emit('removeExtraDir', profile.rootDir)"
+              >
+                <AppIcon name="close" :size="14" />
+              </button>
+            </div>
+          </template>
+        </div>
+
+        <div v-if="pkg.supportsMultiRoot && addingExtra" class="plugin-dir-row">
+          <div class="plugin-path-input-wrap">
+            <input
+              v-model="extraDirInput"
+              type="text"
+              class="plugin-path-input-native"
+              placeholder="输入或选择附加会话文件夹路径"
+              :disabled="busy"
+              @keydown.enter="submitExtraDir"
+              @keydown.esc="cancelExtraDir"
+            />
+            <button
+              v-if="canPickDirectory"
+              type="button"
+              class="md3e-icon-trigger"
+              style="width: 30px; height: 30px; flex-shrink: 0"
+              title="选择附加文件夹"
+              aria-label="选择附加文件夹"
+              :disabled="busy"
+              @click="emit('chooseExtraDir'); cancelExtraDir()"
+            >
+              <AppIcon name="folder" :size="15" />
+            </button>
+          </div>
+          <button
+            type="button"
+            class="reader-text-trigger is-primary"
+            style="flex-shrink: 0"
+            :disabled="busy || !extraDirInput.trim()"
+            @click="submitExtraDir"
+          >
+            添加
+          </button>
+          <button
+            type="button"
+            class="reader-text-trigger"
+            style="flex-shrink: 0"
+            :disabled="busy"
+            @click="cancelExtraDir"
+          >
+            取消
+          </button>
+        </div>
+
+        <div v-else-if="pkg.supportsMultiRoot" class="plugin-profile-add-bar">
+          <button
+            type="button"
+            class="reader-text-trigger"
+            :disabled="busy"
+            @click="addingExtra = true"
+          >
+            <AppIcon name="plus" :size="14" />
+            <span>添加附加目录</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <template v-if="pkg.permissions.length > 0">

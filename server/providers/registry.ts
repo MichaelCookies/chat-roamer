@@ -1,4 +1,10 @@
 import { packageSource } from "./package-source";
+import {
+  buildProfileEnvRecord,
+  normalizeExtraRootDirs,
+  resolveSourceStorageProfiles,
+  type ResolvedStorageProfile,
+} from "./storage-profiles";
 import { PluginHost, type PluginEvent } from "../../core/plugin-host";
 import type { CliQueryRequest, CliQueryResult, SandboxedCliApi } from "../../core/plugin-toolbox";
 import { executeCliQuery, resolveCliCommand } from "../../core/cli-supervisor";
@@ -17,6 +23,7 @@ import type { ArchiveSourceInstance, ArchiveSourcePlugin } from "./types";
 
 interface CachedInstanceEntry {
   rootDir: string;
+  profilesSignature: string;
   instance: ArchiveSourceInstance;
 }
 
@@ -109,10 +116,42 @@ export class SourcePluginRegistry {
     if (event === "refresh") {
       const cfg = this.configStore.getEntry(id).entry;
       const enabled = host.installation(id)?.enabled ?? cfg?.enabled ?? plugin.defaultEnabled;
-      host.configureSource(id, enabled, cfg?.rootDir || plugin.resolveDefaultDir(this.env));
+      const defaultDir = plugin.resolveDefaultDir(this.env);
+      const rootDir = cfg?.rootDir || defaultDir;
+      const extraRootDirs = normalizeExtraRootDirs(cfg?.extraRootDirs, rootDir);
+      const disabledProfileIds = cfg?.disabledProfileIds ?? [];
+      const profileAliases = cfg?.profileAliases ?? {};
+      const profiles = resolveSourceStorageProfiles({
+        manifest,
+        primaryRootDir: rootDir,
+        defaultRootDir: defaultDir,
+        extraRootDirs,
+        disabledProfileIds,
+        profileAliases,
+        env: this.env,
+        isBuiltin: host.isBuiltin(id),
+      });
+      host.configureSource(
+        id,
+        enabled,
+        rootDir,
+        extraRootDirs,
+        profiles.filter((p) => p.origin !== "primary" && p.enabled !== false).map((p) => p.rootDir),
+        disabledProfileIds,
+        profileAliases,
+      );
     } else {
       const rootDir = host.sourceRoot(id);
-      this.configStore.replaceEntry(id, { enabled: host.isEnabled(id), ...(rootDir ? { rootDir } : {}) });
+      const extraRootDirs = host.extraSourceRoots(id);
+      const disabledProfileIds = host.disabledSourceProfiles(id);
+      const profileAliases = host.sourceProfileAliases(id);
+      this.configStore.replaceEntry(id, {
+        enabled: host.isEnabled(id),
+        ...(rootDir ? { rootDir } : {}),
+        ...(extraRootDirs.length > 0 ? { extraRootDirs } : {}),
+        ...(disabledProfileIds.length > 0 ? { disabledProfileIds } : {}),
+        ...(Object.keys(profileAliases).length > 0 ? { profileAliases } : {}),
+      });
     }
     this.instances.delete(id);
     this.plugins.set(id, plugin);
@@ -161,7 +200,13 @@ export class SourcePluginRegistry {
 
   private syncAllConfigs(): Record<
     SourceId,
-    { enabled?: boolean; rootDir?: string }
+    {
+      enabled?: boolean;
+      rootDir?: string;
+      extraRootDirs?: string[];
+      disabledProfileIds?: string[];
+      profileAliases?: Record<string, string>;
+    }
   > {
     this.pluginHost.refresh();
     const { entries, reloaded } = this.configStore.getAllEntries();
@@ -169,9 +214,34 @@ export class SourcePluginRegistry {
       for (const [id, plugin] of this.plugins.entries()) {
         const cfg = entries[id];
         const enabled = cfg?.enabled ?? plugin.defaultEnabled;
-        const raw = cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env);
+        const defaultDir = plugin.resolveDefaultDir(this.env);
+        const raw = cfg?.rootDir?.trim() || defaultDir;
         const rootDir = raw ? path.resolve(raw) : "";
-        if (plugin.sandboxed) this.syncSandbox(id, enabled, rootDir);
+        const extraRootDirs = normalizeExtraRootDirs(cfg?.extraRootDirs, rootDir);
+        const disabledProfileIds = cfg?.disabledProfileIds ?? [];
+        const profileAliases = cfg?.profileAliases ?? {};
+        if (plugin.sandboxed) {
+          const manifest = this.pluginHost.manifest(id);
+          const profiles = resolveSourceStorageProfiles({
+            manifest,
+            primaryRootDir: rootDir,
+            defaultRootDir: defaultDir,
+            extraRootDirs,
+            disabledProfileIds,
+            profileAliases,
+            env: this.env,
+            isBuiltin: this.pluginHost.isBuiltin(id),
+          });
+          this.pluginHost.configureSource(
+            id,
+            enabled,
+            rootDir,
+            extraRootDirs,
+            profiles.filter((p) => p.origin !== "primary" && p.enabled !== false).map((p) => p.rootDir),
+            disabledProfileIds,
+            profileAliases,
+          );
+        }
         const cached = this.instances.get(id);
         if (!enabled || (cached && cached.rootDir !== rootDir)) {
           this.instances.delete(id);
@@ -181,42 +251,126 @@ export class SourcePluginRegistry {
     return entries;
   }
 
-  private syncSandbox(id: SourceId, enabled: boolean, rootDir: string) {
-    this.pluginHost.configureSource(id, enabled, rootDir);
-  }
-
   listPackages(): PluginsListResponse {
-    const sources = new Map(this.listPlugins().map(p => [p.id, p]));
-    const plugins = this.pluginHost.listPlugins().map(pkg => {
+    const sources = new Map(this.listPlugins().map((p) => [p.id, p]));
+    const plugins = this.pluginHost.listPlugins().map((pkg) => {
       const source = sources.get(pkg.id);
-      return source ? { ...pkg, rootDir: source.rootDir, dirExists: source.dirExists } : pkg;
+      return source
+        ? {
+            ...pkg,
+            rootDir: source.rootDir,
+            dirExists: source.dirExists,
+            extraRootDirs: source.extraRootDirs,
+            disabledProfileIds: source.disabledProfileIds,
+            profileAliases: source.profileAliases,
+            supportsMultiRoot: source.supportsMultiRoot,
+            storageProfiles: source.storageProfiles,
+          }
+        : pkg;
     });
     return { plugins, errors: this.pluginHost.listErrors() };
+  }
+
+  async listPackagesWithCounts(): Promise<PluginsListResponse> {
+    const enabledInstances = this.getAllEnabledInstances();
+    await Promise.all(
+      enabledInstances.map((inst) =>
+        inst.ensureProfileConversationCounts?.().catch(() => ({})) ?? Promise.resolve({}),
+      ),
+    );
+    return this.listPackages();
   }
 
   private resolveEffectiveConfig(plugin: ArchiveSourcePlugin): {
     enabled: boolean;
     rootDir: string;
+    extraRootDirs: string[];
+    disabledProfileIds: string[];
+    profileAliases: Record<string, string>;
+    supportsMultiRoot: boolean;
+    profiles: ResolvedStorageProfile[];
   } {
     const entries = this.syncAllConfigs();
     const cfg = entries[plugin.id];
     const enabled = cfg?.enabled ?? plugin.defaultEnabled;
-    const rawDir = cfg?.rootDir?.trim() || plugin.resolveDefaultDir(this.env);
+    const defaultRootDir = plugin.resolveDefaultDir(this.env);
+    const rawDir = cfg?.rootDir?.trim() || defaultRootDir;
     const rootDir = rawDir ? path.resolve(rawDir) : "";
-    return { enabled: plugin.sandboxed ? this.pluginHost.isEnabled(plugin.id) : enabled, rootDir };
+    const manifest = plugin.sandboxed ? this.pluginHost.manifest(plugin.id) : undefined;
+    const supportsMultiRoot = Boolean(manifest?.storage?.allowExtraRoots);
+    const extraRootDirs = supportsMultiRoot
+      ? normalizeExtraRootDirs(cfg?.extraRootDirs, rootDir)
+      : [];
+    const disabledProfileIds = cfg?.disabledProfileIds ?? [];
+    const profileAliases = cfg?.profileAliases ?? {};
+    const cachedCounts = this.instances.get(plugin.id)?.instance.getProfileConversationCounts?.();
+    const profiles = resolveSourceStorageProfiles({
+      manifest,
+      primaryRootDir: rootDir,
+      defaultRootDir,
+      extraRootDirs,
+      disabledProfileIds,
+      profileAliases,
+      conversationCounts: cachedCounts,
+      env: this.env,
+      isBuiltin: plugin.sandboxed ? this.pluginHost.isBuiltin(plugin.id) : false,
+    });
+    return {
+      enabled: plugin.sandboxed ? this.pluginHost.isEnabled(plugin.id) : enabled,
+      rootDir,
+      extraRootDirs,
+      disabledProfileIds,
+      profileAliases,
+      supportsMultiRoot,
+      profiles,
+    };
   }
 
   listPlugins(): SourcePluginSummary[] {
     this.syncAllConfigs();
     const out: SourcePluginSummary[] = [];
     for (const plugin of this.plugins.values()) {
-      const { enabled, rootDir } = this.resolveEffectiveConfig(plugin);
-      let dirExists = false;
-      try {
-        dirExists = fs.statSync(rootDir).isDirectory();
-      } catch {
-        dirExists = false;
-      }
+      const {
+        enabled,
+        rootDir,
+        extraRootDirs,
+        disabledProfileIds,
+        profileAliases,
+        supportsMultiRoot,
+        profiles,
+      } = this.resolveEffectiveConfig(plugin);
+      const dirExists = profiles.some((p) => p.enabled !== false && p.dirExists);
+      const storageProfiles = profiles.map(
+        ({
+          id,
+          label,
+          defaultLabel,
+          alias,
+          badgeLabel,
+          rootDir: profileRoot,
+          origin,
+          dirExists: exists,
+          enabled: profEnabled,
+          defaultChannel,
+          conversationCount,
+          envKey,
+          envKeys,
+        }) => ({
+          id,
+          label,
+          ...(defaultLabel ? { defaultLabel } : {}),
+          ...(alias ? { alias } : {}),
+          badgeLabel,
+          rootDir: profileRoot,
+          origin,
+          dirExists: exists,
+          enabled: profEnabled !== false,
+          ...(defaultChannel ? { defaultChannel } : {}),
+          ...(typeof conversationCount === "number" ? { conversationCount } : {}),
+          ...(envKey ? { envKey } : {}),
+          ...(envKeys && envKeys.length > 0 ? { envKeys } : {}),
+        }),
+      );
       out.push({
         id: plugin.id,
         name: plugin.name,
@@ -225,6 +379,11 @@ export class SourcePluginRegistry {
         icon: plugin.icon,
         enabled,
         rootDir,
+        extraRootDirs,
+        ...(disabledProfileIds.length > 0 ? { disabledProfileIds } : {}),
+        ...(Object.keys(profileAliases).length > 0 ? { profileAliases } : {}),
+        supportsMultiRoot,
+        storageProfiles,
         defaultDirHint: plugin.defaultDirHint,
         dirExists,
         capabilities: plugin.capabilities,
@@ -241,14 +400,31 @@ export class SourcePluginRegistry {
     const plugin = this.plugins.get(sourceId);
     if (!plugin) return null;
 
-    const { enabled, rootDir } = this.resolveEffectiveConfig(plugin);
+    const { enabled, rootDir, extraRootDirs, disabledProfileIds, profileAliases, profiles } =
+      this.resolveEffectiveConfig(plugin);
     if (!enabled || (plugin.sandboxed && !this.pluginHost.hasPermission(sourceId, "read_sessions"))) {
       this.instances.delete(sourceId);
       return null;
     }
 
+    const activeProfiles = profiles.filter((p) => p.origin === "primary" || p.enabled !== false);
+    if (plugin.sandboxed) {
+      this.pluginHost.configureSource(
+        sourceId,
+        true,
+        rootDir,
+        extraRootDirs,
+        activeProfiles.filter((p) => p.origin !== "primary").map((p) => p.rootDir),
+        disabledProfileIds,
+        profileAliases,
+      );
+    }
+
+    const profilesSignature = activeProfiles
+      .map((p) => `${p.id}=${p.rootDir}|${p.badgeLabel}|${p.defaultChannel ?? ""}`)
+      .join("\n");
     const existing = this.instances.get(sourceId);
-    if (existing && existing.rootDir === rootDir) {
+    if (existing && existing.rootDir === rootDir && existing.profilesSignature === profilesSignature) {
       return existing.instance;
     }
 
@@ -256,9 +432,44 @@ export class SourcePluginRegistry {
       pluginHost: this.pluginHost,
       rootDir,
       metaStore: this.metaStore,
+      profiles: activeProfiles,
     });
-    this.instances.set(sourceId, { rootDir, instance });
+    this.instances.set(sourceId, { rootDir, profilesSignature, instance });
     return instance;
+  }
+
+  resolveStorageProfileEnv(
+    sourceId: SourceId,
+    profileId?: string,
+  ): Record<string, string> | undefined {
+    this.syncAllConfigs();
+    const plugin = this.plugins.get(sourceId);
+    if (!plugin) return undefined;
+    const { profiles } = this.resolveEffectiveConfig(plugin);
+    const activeProfiles = profiles.filter((p) => p.origin === "primary" || p.enabled !== false);
+    const requested = profileId?.trim();
+    if (requested && requested !== "primary") {
+      const target = activeProfiles.find((p) => p.id === requested);
+      if (!target) {
+        throw new Error("所选存储档案不存在或已被停用");
+      }
+      if (!target.dirExists) {
+        throw new Error(`所选存储档案目录不存在：${target.rootDir}`);
+      }
+      return buildProfileEnvRecord(target, true);
+    }
+    const primary = activeProfiles[0];
+    return primary ? buildProfileEnvRecord(primary) : undefined;
+  }
+
+  async resolveConversationResumeEnv(
+    sourceId: SourceId,
+    conversationId?: string,
+  ): Promise<Record<string, string> | undefined> {
+    if (!conversationId) return undefined;
+    const inst = this.getEnabledInstance(sourceId);
+    if (!inst?.resolveConversationResumeEnv) return undefined;
+    return inst.resolveConversationResumeEnv(conversationId);
   }
 
   getAllEnabledInstances(): ArchiveSourceInstance[] {
@@ -273,7 +484,13 @@ export class SourcePluginRegistry {
 
   async updateSource(
     sourceId: SourceId,
-    patch: { enabled?: boolean; rootDir?: string },
+    patch: {
+      enabled?: boolean;
+      rootDir?: string;
+      extraRootDirs?: string[];
+      disabledProfileIds?: string[];
+      profileAliases?: Record<string, string>;
+    },
   ): Promise<SourcePluginSummary> {
     this.syncAllConfigs();
     const plugin = this.plugins.get(sourceId);
@@ -321,6 +538,7 @@ export class SourcePluginRegistry {
         await existing.instance.setRootDir(nextRootDir);
         this.instances.set(sourceId, {
           rootDir: nextRootDir,
+          profilesSignature: `primary=${nextRootDir}`,
           instance: existing.instance,
         });
       }

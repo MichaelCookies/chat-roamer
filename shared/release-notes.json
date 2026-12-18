@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "releases": {
+    "1.3.0": {
+      "noticeId": "1.3.0",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 新增功能",
+      "subtitle": "围绕日常分屏浏览、多账号目录管理与跨助手连接体验做了一系列改进。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "multi-profile",
+          "title": "CC-Switch 多账号卡片识别与目录管理",
+          "summary": "自动识别并还原 CC-Switch 中的真实卡片名称，支持在插件中心查看各目录会话数量、自定义显示别名、按目录单独启停，以及在新建命令行对话时直接指定目标账号档案。",
+          "badge": "新增",
+          "actionLabel": "查看目录管理",
+          "action": "open:plugins"
+        },
+        {
+          "id": "theme-pack",
+          "title": "模块化主题包与关闭窗口三态记忆",
+          "summary": "外观设置支持一键切换内置与扩展 JSONC 主题包、纯色块点选配色方案，并可自由设定点击右上角关闭按钮时最小化到系统托盘、直接退出或每次询问。",
+          "badge": "新增",
+          "actionLabel": "打开外观与窗口设置",
+          "action": "open:settings"
+        },
+        {
+          "id": "mcp-health",
+          "title": "MCP 客户端连接自检与漂移重连",
+          "summary": "实时检测本地各 AI 客户端的连接状态与端口漂移，支持离线状态握手与一键写入同步配置。",
+          "badge": "新增",
+          "actionLabel": "查看客户端连接",
+          "action": "open:mcp"
+        },
+        {
+          "id": "split-overview",
+          "title": "总览双栏独立滚动与无工程临时会话归并",
+          "summary": "大屏下新建对话与 CLI 筛选常驻左栏顶端，左右两栏滚轮独立隔离不再互相拉扯；同时将客户端自动按日生成的无工程会话统一归入左栏「临时对话」，保持工程列表清爽干净。",
+          "badge": "改进"
+        }
+      ]
+    }
+  }
+}

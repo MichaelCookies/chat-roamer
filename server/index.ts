@@ -10,9 +10,10 @@ import { ModelCatalogStore } from "../core/model-catalog";
 import type { CliQueryRequest, CliQueryResult } from "../core/plugin-toolbox";
 import { ThemeInstaller } from "../core/theme-installer";
 import { ThemePackLoader } from "../core/theme-loader";
+import { ReleaseNotesService, type ReleaseFeedFetcher } from "../core/release-notes-service";
 import { UserPreferencesStore } from "../core/user-preferences";
 import { UsageStatsStore } from "../core/usage-stats";
-import { formatProductDisplayVersion } from "../shared/product";
+import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 import type { ContextMail } from "../shared/types";
 import { CliSupervisor, runCliCreate, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
@@ -35,6 +36,7 @@ export interface ArchiveHttpServerOptions {
   mcpConfigStore?: McpConfigStore;
   mcpGateway?: McpGateway;
   serveStatic?: boolean;
+  desktopAuthToken?: string;
   clientDistDir?: string;
   builtinPluginsDir?: string;
   bundledThemesDir?: string;
@@ -53,6 +55,8 @@ export interface ArchiveHttpServerOptions {
   modelCatalog?: ModelCatalogStore;
   usageStats?: UsageStatsStore;
   appLogger?: AppLogger;
+  releaseFeedUrl?: string;
+  releaseFeedFetcher?: ReleaseFeedFetcher;
 }
 
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
@@ -111,6 +115,14 @@ export function createArchiveHttpServerWithContext(
   const appLogger = options.appLogger ?? new AppLogger(dataDir);
   const usageStats = options.usageStats ?? new UsageStatsStore(dataDir);
   const userPreferences = new UserPreferencesStore(dataDir);
+  const productCfg = getProductConfig();
+  const releaseNotes = new ReleaseNotesService({
+    dataDir,
+    productName: productCfg.productName,
+    version: productCfg.version,
+    releaseFeedUrl: options.releaseFeedUrl ?? productCfg.releaseFeedUrl,
+    fetcher: options.releaseFeedFetcher,
+  });
   const themeLoader = new ThemePackLoader({
     dataDir,
     bundledThemesDir:
@@ -145,12 +157,6 @@ export function createArchiveHttpServerWithContext(
   const launch = resolveBridgeLaunch(options);
 
   const server = http.createServer(async (req, res) => {
-    const guard = guardLocalHttpRequest(req);
-    if (!guard.ok) {
-      sendJson(res, guard.statusCode ?? 403, { error: guard.error || "Forbidden" });
-      return;
-    }
-
     const method = req.method || "GET";
     let url: URL;
     try {
@@ -160,6 +166,15 @@ export function createArchiveHttpServerWithContext(
       return;
     }
     const pathname = url.pathname;
+    const guard = guardLocalHttpRequest(req, {
+      pathname,
+      method,
+      desktopAuthToken: options.desktopAuthToken,
+    });
+    if (!guard.ok) {
+      sendJson(res, guard.statusCode ?? 403, { error: guard.error || "Forbidden" });
+      return;
+    }
     const reqHost = req.headers.host || `${bindAddress}:${port}`;
     const baseUrl = `http://${reqHost}`;
 
@@ -176,6 +191,10 @@ export function createArchiveHttpServerWithContext(
       }
 
       if (method === "GET" && pathname === "/healthz") {
+        if (options.desktopAuthToken && !guard.desktopAuthenticated) {
+          sendJson(res, 200, { ok: true });
+          return;
+        }
         sendJson(res, 200, {
           ok: true,
           sources: registry.listPlugins().map((p) => ({
@@ -190,7 +209,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handlePluginsAndSourcesRoutes({
           req, res, method, pathname, url, bindAddress, baseUrl, userHome,
-          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, themeLoader, themeInstaller, userPreferences,
+          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, themeLoader, themeInstaller, userPreferences, releaseNotes,
         })
       ) {
         return;

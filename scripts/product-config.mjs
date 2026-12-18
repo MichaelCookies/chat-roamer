@@ -67,8 +67,15 @@ export function validateProductConfig(candidate) {
     candidate.themeRepositoryUrl === undefined || candidate.themeRepositoryUrl === null
       ? ""
       : String(candidate.themeRepositoryUrl).trim();
+  const rawReleaseFeed =
+    candidate.releaseFeedUrl === undefined || candidate.releaseFeedUrl === null
+      ? ""
+      : String(candidate.releaseFeedUrl).trim();
   if (rawThemeRepo && !/^https?:\/\/\S+$/i.test(rawThemeRepo)) {
     throw new Error(`配置字段 "themeRepositoryUrl" (${rawThemeRepo}) 必须是合法的 http(s):// URL 或空字符串`);
+  }
+  if (rawReleaseFeed && !/^https:\/\/\S+$/i.test(rawReleaseFeed)) {
+    throw new Error(`配置字段 "releaseFeedUrl" (${rawReleaseFeed}) 必须是合法的 https:// URL 或空字符串`);
   }
   if (rawRepo && !/^https?:\/\/\S+$/i.test(rawRepo)) {
     throw new Error(`配置字段 "repositoryUrl" (${rawRepo}) 必须是合法的 http(s):// URL 或空字符串`);
@@ -86,6 +93,7 @@ export function validateProductConfig(candidate) {
     version: assertNonEmptyString(candidate.version, "version"),
     repositoryUrl: rawRepo,
     ...(rawThemeRepo ? { themeRepositoryUrl: rawThemeRepo } : {}),
+    ...(rawReleaseFeed ? { releaseFeedUrl: rawReleaseFeed } : {}),
   };
   if (typeof candidate.displayVersion === "string" && candidate.displayVersion.trim()) {
     out.displayVersion = candidate.displayVersion.trim();

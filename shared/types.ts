@@ -7,6 +7,39 @@ export type HookProtocol = "claude_hooks" | "antigravity_hooks";
 export type CreateWorkspaceMode = "bound" | "scratch";
 export type SourceChannelKind = "ide" | "desktop" | "cli" | "web";
 export type SourceChannelInterop = "shared" | "isolated";
+export type SourceStorageProfileOrigin = "primary" | "manual" | "discovered";
+
+export interface SourceStorageProfileSummary {
+  id: string;
+  label: string;
+  defaultLabel?: string;
+  alias?: string;
+  badgeLabel: string;
+  rootDir: string;
+  origin: SourceStorageProfileOrigin;
+  dirExists: boolean;
+  enabled?: boolean;
+  defaultChannel?: "cli" | "desktop";
+  conversationCount?: number;
+  envKey?: string;
+  envKeys?: string[];
+}
+
+export interface PluginProfileDiscoveryRule {
+  id: string;
+  homeSubdir: string;
+  nestedCandidates?: string[];
+  resumeEnvKey?: string;
+  resumeEnvKeys?: string[];
+  defaultChannel?: "cli" | "desktop";
+  sourceBadge: string;
+}
+
+export interface PluginStorageManifest {
+  allowExtraRoots?: boolean;
+  resumeRootEnvKey?: string;
+  profileDiscovery?: PluginProfileDiscoveryRule[];
+}
 
 export interface SourceChannelManifest {
   id: string;
@@ -76,6 +109,11 @@ export interface SourcePluginSummary {
   icon: string;
   enabled: boolean;
   rootDir: string;
+  extraRootDirs?: string[];
+  disabledProfileIds?: string[];
+  profileAliases?: Record<string, string>;
+  supportsMultiRoot?: boolean;
+  storageProfiles?: SourceStorageProfileSummary[];
   defaultDirHint: string;
   dirExists: boolean;
   capabilities: SourceCapabilities;
@@ -124,8 +162,14 @@ export interface PluginPackageSummary {
   permissions: PluginPermission[];
   grantedPermissions: PluginPermission[];
   rootDir?: string;
+  extraRootDirs?: string[];
+  disabledProfileIds?: string[];
+  profileAliases?: Record<string, string>;
+  supportsMultiRoot?: boolean;
+  storageProfiles?: SourceStorageProfileSummary[];
   defaultDirHint?: string;
   dirExists?: boolean;
+  storage?: PluginStorageManifest;
   sourceCapabilities?: SourceCapabilities;
   capabilities?: SourceCapabilities | ExporterSpecManifest;
   exporterSpec?: ExporterSpecManifest;
@@ -138,6 +182,9 @@ export interface PluginsListResponse {
 export interface PluginPatch {
   enabled?: boolean;
   rootDir?: string;
+  extraRootDirs?: string[];
+  disabledProfileIds?: string[];
+  profileAliases?: Record<string, string>;
   grantedPermissions?: PluginPermission[] | Partial<Record<PluginPermission, boolean>>;
 }
 export interface PluginUpdateResponse {
@@ -418,6 +465,7 @@ export interface ConversationSummary {
   searchEnabled: boolean;
   sourceUri?: string;
   cwd?: string;
+  isScratchWorkspace?: boolean;
   gitBranch?: string;
   archived?: boolean;
   clientChannel?: "desktop" | "cli";
@@ -426,6 +474,8 @@ export interface ConversationSummary {
   threadKindLabel?: string;
   parentThreadId?: string;
   segmentCount?: number;
+  storageProfileId?: string;
+  storageProfileLabel?: string;
   stats: ConversationStats;
   meta: ConversationMeta;
 }
@@ -459,6 +509,8 @@ export interface SearchHit {
   clientChannel?: "desktop" | "cli";
   clientChannelLabel?: string;
   threadKind?: ThreadKind;
+  storageProfileId?: string;
+  storageProfileLabel?: string;
   totalMatches: number;
   matches: SearchMatch[];
 }

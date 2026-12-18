@@ -5,6 +5,7 @@ import type { CreateWorkspaceMode } from "../shared/types";
 export interface UserPreferencesSnapshot {
   onboardingCompleted: boolean;
   lastSeenVersion: string;
+  lastSeenNoticeId: string;
   createWorkspaceMode: CreateWorkspaceMode;
   updatedAt: string;
 }
@@ -12,6 +13,7 @@ export interface UserPreferencesSnapshot {
 export interface UserPreferencesPatch {
   onboardingCompleted?: boolean;
   lastSeenVersion?: string;
+  lastSeenNoticeId?: string;
   createWorkspaceMode?: CreateWorkspaceMode;
 }
 
@@ -28,6 +30,7 @@ export class UserPreferencesStore {
         return {
           onboardingCompleted: false,
           lastSeenVersion: "",
+          lastSeenNoticeId: "",
           createWorkspaceMode: "bound",
           updatedAt: "",
         };
@@ -37,6 +40,8 @@ export class UserPreferencesStore {
         onboardingCompleted: Boolean(raw?.onboardingCompleted),
         lastSeenVersion:
           typeof raw?.lastSeenVersion === "string" ? raw.lastSeenVersion.trim().slice(0, 64) : "",
+        lastSeenNoticeId:
+          typeof raw?.lastSeenNoticeId === "string" ? raw.lastSeenNoticeId.trim().slice(0, 64) : "",
         createWorkspaceMode: raw?.createWorkspaceMode === "scratch" ? "scratch" : "bound",
         updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : "",
       };
@@ -44,6 +49,7 @@ export class UserPreferencesStore {
       return {
         onboardingCompleted: false,
         lastSeenVersion: "",
+        lastSeenNoticeId: "",
         createWorkspaceMode: "bound",
         updatedAt: "",
       };
@@ -61,6 +67,10 @@ export class UserPreferencesStore {
         typeof patch.lastSeenVersion === "string"
           ? patch.lastSeenVersion.trim().slice(0, 64)
           : prev.lastSeenVersion,
+      lastSeenNoticeId:
+        typeof patch.lastSeenNoticeId === "string"
+          ? patch.lastSeenNoticeId.trim().slice(0, 64)
+          : prev.lastSeenNoticeId,
       createWorkspaceMode:
         patch.createWorkspaceMode === "bound" || patch.createWorkspaceMode === "scratch"
           ? patch.createWorkspaceMode

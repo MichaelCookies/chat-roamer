@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
 import OverlayScrollThumb from "./OverlayScrollThumb.vue";
 
@@ -8,6 +8,7 @@ const props = defineProps<{
   title: string;
   lockBodyScroll?: boolean;
   overflowVisible?: boolean;
+  dialogClass?: string;
 }>();
 
 const emit = defineEmits<{
@@ -18,11 +19,15 @@ const dialogRef = ref<HTMLDialogElement | null>(null);
 
 watch(
   () => props.open,
-  (nextOpen) => {
+  async (nextOpen) => {
     const el = dialogRef.value;
     if (!el) return;
     if (nextOpen && !el.open) {
       el.showModal();
+      await nextTick();
+      if (document.activeElement?.classList.contains("md3e-dialog-close")) {
+        el.focus({ preventScroll: true });
+      }
     } else if (!nextOpen && el.open) {
       el.close();
     }
@@ -45,8 +50,10 @@ function onBackdropClick(event: MouseEvent) {
 <template>
   <dialog
     ref="dialogRef"
+    tabindex="-1"
+    style="outline: none"
     class="md3e-dialog"
-    :class="{ 'is-overflow-visible': overflowVisible }"
+    :class="[{ 'is-overflow-visible': overflowVisible }, dialogClass]"
     :aria-label="title"
     @cancel="onCancel"
     @click="onBackdropClick"

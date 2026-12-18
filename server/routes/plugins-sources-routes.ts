@@ -7,6 +7,7 @@ import type { ModelCatalogStore } from "../../core/model-catalog";
 import { scopedFiles } from "../../core/plugin-toolbox";
 import type { ThemeInstaller } from "../../core/theme-installer";
 import type { ThemePackLoader } from "../../core/theme-loader";
+import type { ReleaseNotesService } from "../../core/release-notes-service";
 import type { UserPreferencesStore } from "../../core/user-preferences";
 import type { UsageStatsStore } from "../../core/usage-stats";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
@@ -37,6 +38,7 @@ export interface PluginsSourcesRouteContext {
   themeLoader?: ThemePackLoader;
   themeInstaller?: ThemeInstaller;
   userPreferences?: UserPreferencesStore;
+  releaseNotes?: ReleaseNotesService;
 }
 
 const recentModelsBySource = new Map<string, string[]>();
@@ -57,7 +59,7 @@ async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean
     return true;
   }
   if (method === "PATCH" && pathname === "/api/mcp/config") {
-    if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+    if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
       sendJson(res, 403, { error: "MCP 授权配置仅支持同源修改" });
       return true;
     }
@@ -112,7 +114,12 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
   const pluginHost = registry.pluginHost;
 
   if (method === "GET" && pathname === "/api/plugins") {
-    sendJson(res, 200, registry.listPackages());
+    const withCounts = ctx.url.searchParams.get("counts") === "1";
+    sendJson(
+      res,
+      200,
+      withCounts ? await registry.listPackagesWithCounts() : registry.listPackages(),
+    );
     return true;
   }
 
@@ -120,7 +127,7 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
   const reload = method === "POST" && pathname.match(/^\/api\/plugins\/([^/]+)\/reload$/);
   const manage = (method === "PATCH" || method === "DELETE") && pathname.match(/^\/api\/plugins\/([^/]+)$/);
   if (install || reload || manage) {
-    if (!isSameHostOrigin(req, guard.allowedOrigin)) {
+    if (!guard.desktopAuthenticated && !isSameHostOrigin(req, guard.allowedOrigin)) {
       sendJson(res, 403, { error: "仅允许同源管理插件" });
       return true;
     }
@@ -160,7 +167,14 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
         id = decodeURIComponent(manage[1]);
         if (method === "DELETE") installer.removePlugin(id);
         else {
-          fields("enabled", "rootDir", "grantedPermissions");
+          fields(
+            "enabled",
+            "rootDir",
+            "extraRootDirs",
+            "disabledProfileIds",
+            "profileAliases",
+            "grantedPermissions",
+          );
           registry.updatePackage(id, body);
         }
       } else {
@@ -203,7 +217,7 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 
   const run = pathname.match(/^\/api\/exporters\/([^/]+)\/run$/);
   if (method === "POST" && run) {
-    if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+    if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
       sendJson(res, 403, { error: "仅允许同源导出" });
       return true;
     }
@@ -254,7 +268,7 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 
   const sourceConfigMatch = pathname.match(/^\/api\/sources\/([^/]+)$/);
   if (method === "PATCH" && sourceConfigMatch) {
-    if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+    if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
       sendJson(res, 403, { error: "仅允许同源修改数据源" });
       return true;
     }
@@ -265,16 +279,51 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
     try {
       const sourceId = decodeURIComponent(sourceConfigMatch[1]);
       const body = await readJsonBody(req);
+      const validExtra =
+        body.extraRootDirs === undefined ||
+        (Array.isArray(body.extraRootDirs) &&
+          body.extraRootDirs.every((item) => typeof item === "string"));
+      const validDisabled =
+        body.disabledProfileIds === undefined ||
+        (Array.isArray(body.disabledProfileIds) &&
+          body.disabledProfileIds.every((item) => typeof item === "string"));
+      const validAliases =
+        body.profileAliases === undefined ||
+        (Boolean(body.profileAliases) &&
+          typeof body.profileAliases === "object" &&
+          !Array.isArray(body.profileAliases) &&
+          Object.values(body.profileAliases as Record<string, unknown>).every(
+            (v) => typeof v === "string",
+          ));
       if (
         (body.enabled !== undefined && typeof body.enabled !== "boolean") ||
         (body.rootDir !== undefined && typeof body.rootDir !== "string") ||
-        (body.enabled === undefined && body.rootDir === undefined)
+        !validExtra ||
+        !validDisabled ||
+        !validAliases ||
+        (body.enabled === undefined &&
+          body.rootDir === undefined &&
+          body.extraRootDirs === undefined &&
+          body.disabledProfileIds === undefined &&
+          body.profileAliases === undefined)
       ) {
         throw new Error("数据源请求参数无效");
       }
       const updated = await registry.updateSource(sourceId, {
         enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
         rootDir: typeof body.rootDir === "string" ? body.rootDir : undefined,
+        extraRootDirs: Array.isArray(body.extraRootDirs)
+          ? (body.extraRootDirs as string[])
+          : undefined,
+        disabledProfileIds: Array.isArray(body.disabledProfileIds)
+          ? (body.disabledProfileIds as string[])
+          : undefined,
+        profileAliases:
+          body.profileAliases &&
+          typeof body.profileAliases === "object" &&
+          !Array.isArray(body.profileAliases)
+            ? (body.profileAliases as Record<string, string>)
+            : undefined,
       });
       if (!registry.getPluginMeta(sourceId)?.sandboxed) mcpGateway.notifyToolsChanged();
       sendJson(res, 200, { updated, status: registry.getStatusResponse() });
@@ -377,9 +426,17 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
     }
     const ext = path.extname(safePath).toLowerCase();
     const mime = MIME_TYPES[ext] || "application/octet-stream";
-    const root = path.dirname(safePath) === path.resolve(os.tmpdir()) ? os.tmpdir() : instance.getRootDir();
-    const files = scopedFiles(root);
-    const data = await files.fs.readBytes(path.relative(root, safePath), 0, 20 * 1024 * 1024).catch(() => null);
+    const candidateRoots = instance.getAllRootDirs?.() ?? [instance.getRootDir()];
+    const matchedRoot =
+      path.dirname(safePath) === path.resolve(os.tmpdir())
+        ? os.tmpdir()
+        : candidateRoots.find((r) => {
+            if (!r) return false;
+            const rel = path.relative(path.resolve(r), safePath);
+            return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+          }) ?? instance.getRootDir();
+    const files = scopedFiles(matchedRoot);
+    const data = await files.fs.readBytes(path.relative(matchedRoot, safePath), 0, 20 * 1024 * 1024).catch(() => null);
     if (!data || !registry.pluginHost.hasPermission(sourceId, "read_sessions")) {
       sendJson(res, 403, { error: "附件不可用" });
       return true;
@@ -416,13 +473,37 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 }
 
 export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, url, guard, registry, usageStats, appLogger, themeLoader, themeInstaller, userPreferences } = ctx;
+  const {
+    req,
+    res,
+    method,
+    pathname,
+    url,
+    guard,
+    registry,
+    usageStats,
+    appLogger,
+    themeLoader,
+    themeInstaller,
+    userPreferences,
+    releaseNotes,
+  } = ctx;
+  if (method === "GET" && pathname === "/api/release-notes" && releaseNotes) {
+    const timeoutParam = Number(url.searchParams.get("timeoutMs"));
+    const timeoutMs =
+      Number.isFinite(timeoutParam) && timeoutParam >= 150 && timeoutParam <= 5000
+        ? timeoutParam
+        : 1200;
+    const card = await releaseNotes.resolveCurrentCard(timeoutMs);
+    sendJson(res, 200, card);
+    return true;
+  }
   if (method === "GET" && pathname === "/api/preferences" && userPreferences) {
     sendJson(res, 200, userPreferences.getSnapshot());
     return true;
   }
   if (method === "PATCH" && pathname === "/api/preferences" && userPreferences) {
-    if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+    if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
       sendJson(res, 403, { error: "用户偏好仅支持同源修改" });
       return true;
     }
@@ -432,6 +513,8 @@ export async function handlePluginsAndSourcesRoutes(ctx: PluginsSourcesRouteCont
         typeof body.onboardingCompleted === "boolean" ? body.onboardingCompleted : undefined,
       lastSeenVersion:
         typeof body.lastSeenVersion === "string" ? body.lastSeenVersion : undefined,
+      lastSeenNoticeId:
+        typeof body.lastSeenNoticeId === "string" ? body.lastSeenNoticeId : undefined,
       createWorkspaceMode:
         body.createWorkspaceMode === "bound" || body.createWorkspaceMode === "scratch"
           ? body.createWorkspaceMode

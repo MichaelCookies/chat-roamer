@@ -7,6 +7,8 @@ import type { WorkspaceRailGroup } from "./OverviewFilterRail.vue";
 
 const props = defineProps<{
   plugin: SourcePluginSummary;
+  profileGroups: WorkspaceRailGroup[];
+  selectedProfile: string;
   workspaceGroups: WorkspaceRailGroup[];
   selectedWorkspace: string;
   filterMode: string;
@@ -31,6 +33,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "update:selectedProfile": [profileId: string];
   "update:selectedWorkspace": [wsId: string];
   "update:filterMode": [mode: string];
   "update:includeCli": [val: boolean];
@@ -47,6 +50,13 @@ const emit = defineEmits<{
 }>();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const profileSelectOptions = computed<SelectMenuOption[]>(() =>
+  props.profileGroups.map((prof) => ({
+    value: prof.id,
+    label: `${prof.label} (${prof.count})`,
+  })),
+);
 
 const workspaceSelectOptions = computed<SelectMenuOption[]>(() =>
   props.workspaceGroups.map((ws) => ({
@@ -81,6 +91,15 @@ function onFileSelected(event: Event) {
           <AppIcon name="plus" :size="15" />
           <span>新建对话</span>
         </button>
+
+        <AppSelectMenu
+          v-if="profileGroups.length > 1"
+          :model-value="selectedProfile"
+          :options="profileSelectOptions"
+          variant="pill"
+          label="来源档案"
+          @update:model-value="emit('update:selectedProfile', String($event))"
+        />
 
         <AppSelectMenu
           v-if="plugin.capabilities.supportsWorkspaceCwd && workspaceGroups.length > 1"

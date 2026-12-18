@@ -26,6 +26,7 @@ export interface ArchiveDesktopBridge {
   pickDirectory(defaultPath?: string): Promise<string | null>;
   getDataStorage?: () => Promise<DesktopDataStorageInfo | null>;
   openDataDirectory?: () => Promise<string | null>;
+  openDirectoryPath?: (targetDir: string) => Promise<{ ok: boolean; error?: string }>;
   setDataDirectory?: (targetDir: string | null) => Promise<SetDataDirectoryResult>;
   getTraySettings?: () => Promise<DesktopTraySettings | null>;
   setTraySettings?: (patch: {

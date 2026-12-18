@@ -19,7 +19,22 @@ interface PluginEntry extends Omit<PluginPackage, "documents"> {
   enabled: boolean;
   grants: Set<PluginPermission>;
   rootDir: string;
+  extraRootDirs: string[];
+  disabledProfileIds: string[];
+  profileAliases: Record<string, string>;
+  allowedExtraRoots: Set<string>;
   runner?: PluginRunner;
+  scopedRunners: Map<string, PluginRunner>;
+}
+
+function disposeEntryRunners(entry?: PluginEntry) {
+  if (!entry) return;
+  entry.runner?.dispose();
+  entry.runner = undefined;
+  for (const runner of entry.scopedRunners.values()) {
+    runner.dispose();
+  }
+  entry.scopedRunners.clear();
 }
 export interface ExportResult { content: string; suggestedFilename: string; mimeType: string }
 export type InstallInfo = Pick<PluginState, "sourceSpec" | "localDir"> & {
@@ -83,7 +98,21 @@ export class PluginHost {
     const { dir, manifest, code, icon } = pkg;
     const grants = new Set(manifest.permissions.filter(p => state?.grantedPermissions
       ? state.grantedPermissions.includes(p) : origin === "builtin" || !elevated.has(p)));
-    return { dir, manifest, code, icon, grants, origin, enabled: state?.enabled ?? manifest.defaultEnabled ?? true, rootDir: "" };
+    return {
+      dir,
+      manifest,
+      code,
+      icon,
+      grants,
+      origin,
+      enabled: state?.enabled ?? manifest.defaultEnabled ?? true,
+      rootDir: "",
+      extraRootDirs: [],
+      disabledProfileIds: [],
+      profileAliases: {},
+      allowedExtraRoots: new Set(),
+      scopedRunners: new Map(),
+    };
   }
 
   onChange(fn: (id: string, event: PluginEvent) => void) {
@@ -101,14 +130,20 @@ export class PluginHost {
     for (const id of new Set([...Object.keys(previous), ...Object.keys(states)])) {
       if (JSON.stringify(previous[id]) === JSON.stringify(states[id])) continue;
       const old = this.entries.get(id);
-      old?.runner?.dispose();
+      disposeEntryRunners(old);
       this.entries.delete(id);
       this.errors.delete(id);
       const state = states[id];
       if (this.reserved.has(id)) this.load(id, path.join(this.options.builtinDir ?? builtinDir, id), "builtin");
       else if (state) this.load(id, state.installMode === "link" ? state.localDir! : path.join(this.dataDir!, "plugins", id), "external");
       const entry = this.entries.get(id);
-      if (entry && old && state?.installedAt === previous[id]?.installedAt) entry.rootDir = old.rootDir;
+      if (entry && old && state?.installedAt === previous[id]?.installedAt) {
+        entry.rootDir = old.rootDir;
+        entry.extraRootDirs = [...old.extraRootDirs];
+        entry.disabledProfileIds = [...old.disabledProfileIds];
+        entry.profileAliases = { ...old.profileAliases };
+        entry.allowedExtraRoots = new Set(old.allowedExtraRoots);
+      }
       for (const fn of this.listeners) fn(id, "refresh");
     }
   }
@@ -143,7 +178,7 @@ export class PluginHost {
         throw error;
       }
       this.errors.delete(id);
-      old?.runner?.dispose();
+      disposeEntryRunners(old);
     });
   }
 
@@ -232,17 +267,61 @@ export class PluginHost {
   }
 
   /** 兼容原有 sources.json，初始化和重新读取时不回写。 */
-  configureSource(id: string, enabled: boolean, dir: string) {
+  configureSource(
+    id: string,
+    enabled: boolean,
+    dir: string,
+    extraRootDirs: string[] = [],
+    allowedProfileRoots: string[] = [],
+    disabledProfileIds?: string[],
+    profileAliases?: Record<string, string>,
+  ) {
     const entry = this.requireEntry(id);
     const rootDir = dir ? path.resolve(dir) : "";
     if (rootDir !== entry.rootDir || !enabled) {
       entry.runner?.dispose();
       entry.runner = undefined;
     }
+    const nextExtra = extraRootDirs
+      .filter((d): d is string => typeof d === "string" && Boolean(d.trim()))
+      .map((d) => path.resolve(d.trim()))
+      .filter((d) => d !== rootDir);
+    const nextAllowed = new Set<string>([
+      ...nextExtra,
+      ...allowedProfileRoots
+        .filter((d): d is string => typeof d === "string" && Boolean(d.trim()))
+        .map((d) => path.resolve(d.trim()))
+        .filter((d) => d !== rootDir),
+    ]);
+    for (const [scopedRoot, runner] of entry.scopedRunners.entries()) {
+      if (!enabled || !nextAllowed.has(scopedRoot)) {
+        runner.dispose();
+        entry.scopedRunners.delete(scopedRoot);
+      }
+    }
     entry.enabled = enabled;
     entry.rootDir = rootDir;
+    entry.extraRootDirs = nextExtra;
+    if (disabledProfileIds !== undefined) {
+      entry.disabledProfileIds = Array.from(
+        new Set(disabledProfileIds.filter((v): v is string => typeof v === "string" && Boolean(v.trim())).map((v) => v.trim())),
+      );
+    }
+    if (profileAliases !== undefined) {
+      const clean: Record<string, string> = {};
+      for (const [k, v] of Object.entries(profileAliases)) {
+        if (typeof k === "string" && k.trim() && typeof v === "string" && v.trim()) {
+          clean[k.trim()] = v.trim().slice(0, 48);
+        }
+      }
+      entry.profileAliases = clean;
+    }
+    entry.allowedExtraRoots = nextAllowed;
   }
-  setRootDir(id: string, dir: string) { this.configureSource(id, this.requireEntry(id).enabled, dir); }
+  setRootDir(id: string, dir: string) {
+    const entry = this.requireEntry(id);
+    this.configureSource(id, entry.enabled, dir, entry.extraRootDirs, [...entry.allowedExtraRoots]);
+  }
   setEnabled(id: string, enabled: boolean) { this.update(id, { enabled }); }
   setPermission(id: string, permission: PluginPermission, enabled: boolean) {
     this.update(id, { grantedPermissions: { [permission]: enabled } });
@@ -253,6 +332,71 @@ export class PluginHost {
     if (typeof enabled !== "boolean") throw new Error("启用状态必须是布尔值");
     if (patch.rootDir !== undefined && (entry.manifest.kind !== "source" || typeof rootDir !== "string" ||
         !rootDir.trim() || !fs.statSync(path.resolve(rootDir.trim())).isDirectory())) throw new Error("请提供有效的数据源目录");
+    const resolvedPrimary = rootDir ? path.resolve(rootDir.trim()) : "";
+    let nextExtraRoots = entry.extraRootDirs.filter((d) => d !== resolvedPrimary);
+    if (patch.extraRootDirs !== undefined) {
+      if (entry.manifest.kind !== "source" || !entry.manifest.storage?.allowExtraRoots) {
+        throw new Error("当前插件未开启附加存储目录支持");
+      }
+      if (!Array.isArray(patch.extraRootDirs)) {
+        throw new Error("附加目录列表格式无效");
+      }
+      const seen = new Set<string>(resolvedPrimary ? [resolvedPrimary.toLowerCase()] : []);
+      nextExtraRoots = [];
+      for (const item of patch.extraRootDirs) {
+        if (typeof item !== "string" || !item.trim()) throw new Error("附加目录路径不能为空");
+        const resolved = path.resolve(item.trim());
+        if (!fs.statSync(resolved).isDirectory()) throw new Error(`附加目录不存在或不是有效文件夹：${resolved}`);
+        const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        nextExtraRoots.push(resolved);
+      }
+    }
+    let nextDisabledProfiles = [...entry.disabledProfileIds];
+    if (patch.disabledProfileIds !== undefined) {
+      if (entry.manifest.kind !== "source") {
+        throw new Error("仅数据源插件支持档案启停配置");
+      }
+      if (
+        !Array.isArray(patch.disabledProfileIds) ||
+        patch.disabledProfileIds.some((v) => typeof v !== "string" || v.includes("\0"))
+      ) {
+        throw new Error("停用档案标识列表格式无效");
+      }
+      nextDisabledProfiles = Array.from(
+        new Set(
+          patch.disabledProfileIds
+            .map((v) => v.trim())
+            .filter((v) => Boolean(v) && v !== "primary"),
+        ),
+      );
+    }
+    let nextProfileAliases = { ...entry.profileAliases };
+    if (patch.profileAliases !== undefined) {
+      if (entry.manifest.kind !== "source") {
+        throw new Error("仅数据源插件支持档案别名配置");
+      }
+      if (
+        !patch.profileAliases ||
+        typeof patch.profileAliases !== "object" ||
+        Array.isArray(patch.profileAliases)
+      ) {
+        throw new Error("档案别名映射格式无效");
+      }
+      nextProfileAliases = {};
+      for (const [rawKey, rawVal] of Object.entries(patch.profileAliases)) {
+        const key = rawKey.trim();
+        if (!key || key === "__proto__" || key === "constructor" || key === "prototype") continue;
+        if (typeof rawVal !== "string" || /[\u0000-\u001f\u007f]/.test(rawVal)) {
+          throw new Error("档案别名文本格式无效");
+        }
+        const trimmedVal = rawVal.trim().slice(0, 48);
+        if (trimmedVal) {
+          nextProfileAliases[key] = trimmedVal;
+        }
+      }
+    }
     const grants = new Set(entry.grants);
     if (grantedPermissions !== undefined) {
       if (!grantedPermissions || typeof grantedPermissions !== "object") throw new Error("无效的权限设置");
@@ -266,9 +410,27 @@ export class PluginHost {
         else grants.delete(p);
       }
     }
-    this.publish(id, { ...entry, enabled, grants, rootDir: rootDir ? path.resolve(rootDir.trim()) : "", runner: undefined }, "update");
+    this.publish(
+      id,
+      {
+        ...entry,
+        enabled,
+        grants,
+        rootDir: resolvedPrimary,
+        extraRootDirs: nextExtraRoots,
+        disabledProfileIds: nextDisabledProfiles,
+        profileAliases: nextProfileAliases,
+        allowedExtraRoots: new Set([...nextExtraRoots]),
+        runner: undefined,
+        scopedRunners: new Map(),
+      },
+      "update",
+    );
   }
   sourceRoot(id: string) { this.refresh(); return this.entries.get(id)?.rootDir ?? ""; }
+  extraSourceRoots(id: string) { this.refresh(); return [...(this.entries.get(id)?.extraRootDirs ?? [])]; }
+  disabledSourceProfiles(id: string) { this.refresh(); return [...(this.entries.get(id)?.disabledProfileIds ?? [])]; }
+  sourceProfileAliases(id: string) { this.refresh(); return { ...(this.entries.get(id)?.profileAliases ?? {}) }; }
 
   reloadPlugin(id: string) {
     assertPluginId(id);
@@ -288,6 +450,10 @@ export class PluginHost {
       if (entry) {
         next.enabled = entry.enabled;
         next.rootDir = entry.rootDir;
+        next.extraRootDirs = [...entry.extraRootDirs];
+        next.disabledProfileIds = [...entry.disabledProfileIds];
+        next.profileAliases = { ...entry.profileAliases };
+        next.allowedExtraRoots = new Set(entry.allowedExtraRoots);
         for (const p of entry.manifest.permissions) if (!entry.grants.has(p)) next.grants.delete(p);
         for (const p of entry.grants) if (pkg.manifest.permissions.includes(p)) next.grants.add(p);
       }
@@ -313,6 +479,43 @@ export class PluginHost {
     return result;
   }
 
+  async invokeAtRoot<T>(id: string, targetRootDir: string, hook: string, ...args: unknown[]): Promise<T> {
+    const entry = this.requireEntry(id);
+    if (!entry.enabled) throw new Error(`插件已停用：${id}`);
+    if ((entry.manifest.kind === "exporter") !== (hook === "exportConversation")) throw new Error("插件类型不匹配");
+    const resolvedTarget = targetRootDir ? path.resolve(targetRootDir) : "";
+    if (!resolvedTarget || resolvedTarget === entry.rootDir) {
+      return this.invoke<T>(id, hook, ...args);
+    }
+    if (!entry.allowedExtraRoots.has(resolvedTarget)) {
+      throw new Error(`未授权的附加档案根目录：${resolvedTarget}`);
+    }
+    const { log, cli, config, timeout } = this.options;
+    let scoped = entry.scopedRunners.get(resolvedTarget);
+    if (!scoped) {
+      scoped = new PluginRunner(
+        entry.code,
+        {
+          manifest: entry.manifest,
+          rootDir: resolvedTarget,
+          grantedPermissions: [...entry.grants],
+          log,
+          cli,
+          config,
+        },
+        timeout,
+      );
+      entry.scopedRunners.set(resolvedTarget, scoped);
+    }
+    if (hook === "readDetail" && !entry.grants.has("live_status")) args[1] = { live: false };
+    const result = await scoped.invoke<T>(hook, ...args);
+    if (hook === "readDetail" && result && !entry.grants.has("live_status")) {
+      delete (result as unknown as ConversationDetail).activityState;
+      delete (result as unknown as ConversationDetail).lastActivityAt;
+    }
+    return result;
+  }
+
   async exportConversation(id: string, detail: ConversationDetail, options: Record<string, unknown> = {}) {
     const spec = this.requireEntry(id).manifest.exporterSpec;
     if (!spec) throw new Error("无效的导出插件");
@@ -331,7 +534,7 @@ export class PluginHost {
   dispose() {
     this.closed = true;
     this.listeners.clear();
-    for (const entry of this.entries.values()) entry.runner?.dispose();
+    for (const entry of this.entries.values()) disposeEntryRunners(entry);
   }
 }
 

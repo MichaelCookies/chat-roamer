@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
+import { isScratchConversation, isScratchWorkspacePath } from "../../shared/scratch-workspace";
 import type {
   CreateWorkspaceMode,
   MailReference,
@@ -30,6 +30,7 @@ import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
+import AppSelectMenu, { type SelectMenuOption } from "./AppSelectMenu.vue";
 import ModelConfigPicker from "./collab/ModelConfigPicker.vue";
 import WorkspaceCwdPicker from "./collab/WorkspaceCwdPicker.vue";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
@@ -46,6 +47,7 @@ const props = withDefaults(
     initialSourceId?: string;
     initialCwd?: string;
     initialWorkspaceMode?: CreateWorkspaceMode;
+    initialStorageProfileId?: string;
     initialReferences?: MailReference[];
     initialPrompt?: string;
     initialModel?: string;
@@ -59,6 +61,7 @@ const props = withDefaults(
     initialSourceId: "",
     initialCwd: "",
     initialWorkspaceMode: undefined,
+    initialStorageProfileId: "",
     initialReferences: () => [],
     initialPrompt: "",
     initialModel: "",
@@ -84,6 +87,7 @@ const targetSource = ref("");
 const targetCwd = ref("");
 const workspaceMode = ref<CreateWorkspaceMode>(readCachedWorkspaceMode());
 const selectedChannelId = ref("");
+const selectedStorageProfileId = ref("primary");
 const promptText = ref("");
 const references = ref<MailReference[]>([]);
 const launchMode = ref<"open" | "background">("open");
@@ -192,6 +196,37 @@ const canSelectModel = computed(() => {
   return Boolean(targetPlugin.value?.capabilities.supportsModelSelection);
 });
 
+const creatableStorageProfiles = computed(() =>
+  (targetPlugin.value?.storageProfiles ?? []).filter(
+    (p) => p.enabled !== false && p.dirExists,
+  ),
+);
+
+const storageProfileOptions = computed<SelectMenuOption[]>(() =>
+  creatableStorageProfiles.value.map((p) => ({
+    value: p.id,
+    label: p.label,
+  })),
+);
+
+const canSelectStorageProfile = computed(
+  () => !isExternalPrefillChannel.value && storageProfileOptions.value.length >= 2,
+);
+
+function syncStorageProfileForSource(sourceId: string, preferredId?: string) {
+  const plugin = creatablePlugins.value.find((p) => p.id === sourceId);
+  const profiles = (plugin?.storageProfiles ?? []).filter(
+    (p) => p.enabled !== false && p.dirExists,
+  );
+  if (profiles.length === 0) {
+    selectedStorageProfileId.value = "primary";
+    return;
+  }
+  const candidate = preferredId && preferredId !== "all" ? preferredId : "";
+  selectedStorageProfileId.value =
+    profiles.find((p) => p.id === candidate)?.id ?? profiles[0]?.id ?? "primary";
+}
+
 const dialogTitle = computed(() => {
   if (props.mode === "quote") return "引用并新建对话";
   return targetPlugin.value ? `新建 ${targetPlugin.value.title} 对话` : "新建对话";
@@ -206,7 +241,7 @@ function collectCwdsFor(sourceId: string): string[] {
   );
   for (const item of sorted) {
     const cwd = item.cwd?.trim();
-    if (!cwd || isScratchWorkspacePath(cwd) || seen.has(cwd)) continue;
+    if (!cwd || isScratchConversation(item) || seen.has(cwd)) continue;
     seen.add(cwd);
     out.push(cwd);
     if (out.length >= 12) break;
@@ -234,7 +269,7 @@ const recentCwds = computed(() => {
   return out.slice(0, 12);
 });
 
-function syncChannelForSource(sourceId: string) {
+function syncChannelForSource(sourceId: string, preferredProfileId?: string) {
   const plugin = creatablePlugins.value.find((p) => p.id === sourceId);
   const channels =
     plugin?.capabilities.channelInterop === "isolated"
@@ -243,6 +278,13 @@ function syncChannelForSource(sourceId: string) {
   if (channels.length === 0) {
     selectedChannelId.value = "";
     return;
+  }
+  if (preferredProfileId && preferredProfileId !== "all" && preferredProfileId !== "primary") {
+    const cliCh = channels.find((ch) => !ch.externalCreateSchemeTemplate);
+    if (cliCh) {
+      selectedChannelId.value = cliCh.id;
+      return;
+    }
   }
   const cached = readCachedChannel(sourceId);
   selectedChannelId.value =
@@ -316,6 +358,7 @@ function selectTargetSource(nextId: string) {
   if (targetSource.value === nextId) return;
   targetSource.value = nextId;
   syncChannelForSource(nextId);
+  syncStorageProfileForSource(nextId);
   applySourceModelPref(nextId);
   if (!sources.getBucket(nextId).items.length && !sources.getBucket(nextId).loadingList) {
     void sources.loadList(nextId).catch(() => undefined);
@@ -438,6 +481,9 @@ async function submitCreate() {
       targetSource: plugin.id,
       workspaceMode: isScratch ? "scratch" : "bound",
       ...(isScratch ? {} : { targetCwd: cwd }),
+      ...(canSelectStorageProfile.value && selectedStorageProfileId.value !== "primary"
+        ? { targetStorageProfileId: selectedStorageProfileId.value }
+        : {}),
       content: finalContent,
       ...launchParams,
       ...(references.value.length > 0 ? { references: references.value } : {}),
@@ -537,7 +583,8 @@ watch(
     const initial =
       candidates.find((p) => p.id === props.initialSourceId)?.id ?? candidates[0]?.id ?? "";
     targetSource.value = initial;
-    syncChannelForSource(initial);
+    syncChannelForSource(initial, props.initialStorageProfileId);
+    syncStorageProfileForSource(initial, props.initialStorageProfileId);
     if (initial && !sources.getBucket(initial).items.length && !sources.getBucket(initial).loadingList) {
       void sources.loadList(initial).catch(() => undefined);
     }
@@ -661,10 +708,15 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 
       <div class="create-workspace-block">
         <div
-          v-if="supportsScratch"
+          v-if="supportsScratch || canSelectStorageProfile"
           class="create-workspace-mode-row"
         >
-          <div class="md3e-connected-group" role="radiogroup" aria-label="工作区范围">
+          <div
+            v-if="supportsScratch"
+            class="md3e-connected-group"
+            role="radiogroup"
+            aria-label="工作区范围"
+          >
             <button
               type="button"
               role="radio"
@@ -689,6 +741,19 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
               <AppIcon name="chat" :size="14" />
               <span>无工程（临时聊天）</span>
             </button>
+          </div>
+
+          <div v-if="canSelectStorageProfile" class="create-profile-picker">
+            <span class="create-profile-picker-label">目标档案</span>
+            <AppSelectMenu
+              :model-value="selectedStorageProfileId"
+              :options="storageProfileOptions"
+              label="选择新建会话归属档案"
+              variant="pill"
+              align="right"
+              :disabled="busy"
+              @update:model-value="selectedStorageProfileId = $event"
+            />
           </div>
         </div>
 

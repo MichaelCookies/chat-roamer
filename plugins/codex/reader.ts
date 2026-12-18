@@ -3,6 +3,7 @@ import { HeaderLimitError, readSegmentHeader } from "./segment-header";
 import { decompress } from "fzstd";
 import { messageBodyText } from "../../shared/text-utils";
 import { normalizeMeta } from "../../shared/markdown-export";
+import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
 import {
   classifyCodexThreadKind,
   extractUuid,
@@ -28,9 +29,11 @@ import { estimateDetailWeight, LruCache } from "../../shared/lru-cache";
 import { activity, ReaderIO, path, type SourceSearchOptions, type DeepLinkResolution, type Entry, type FileStat } from "../lib/reader";
 import {
   findHighestSqliteFile,
+  readCodexGlobalState,
   readStateDbThreads,
   readThreadHistoryAggregates,
   searchThreadHistorySqlite,
+  type CodexGlobalStateInfo,
   type StateDbRow,
   type ThreadAggregateCounts,
 } from "./sqlite-reader";
@@ -67,6 +70,7 @@ interface IndexTimestamps {
   stateDb: string;
   historyDb: string;
   sessionIndex: string;
+  globalState: string;
   sessionsDirMtimeMs: number;
   archivedDirMtimeMs: number;
 }
@@ -78,6 +82,7 @@ interface CodexIndexSnapshot {
   bySegmentId: Map<string, SegmentFileInfo>;
   byRootId: Map<string, SegmentFileInfo[]>;
   sessionIndex: Map<string, { name: string; updatedAt?: string }>;
+  globalState: CodexGlobalStateInfo;
   stateRows: Map<string, StateDbRow>;
   aggMap: Map<string, ThreadAggregateCounts>;
   baseSummaries: Map<string, Omit<ConversationSummary, "meta">>;
@@ -117,11 +122,37 @@ function extractFirstLineTitle(raw?: string | null): string {
   return first.length <= 90 ? first : `${first.slice(0, 88)}…`;
 }
 
+function resolveBestCodexTitle(params: {
+  globalTitle?: string;
+  indexRow?: { name: string; updatedAt?: string };
+  stateRow?: StateDbRow;
+}): string {
+  const globalClean = extractFirstLineTitle(params.globalTitle);
+  if (globalClean) return globalClean;
+  const stateNameClean = extractFirstLineTitle(params.stateRow?.name);
+  if (stateNameClean) return stateNameClean;
+  const stateTitleClean = extractFirstLineTitle(params.stateRow?.title);
+  const firstUserClean = extractFirstLineTitle(params.stateRow?.first_user_message);
+  const indexClean = extractFirstLineTitle(params.indexRow?.name);
+  if (stateTitleClean && indexClean) {
+    if (firstUserClean && stateTitleClean !== firstUserClean && indexClean === firstUserClean) {
+      return stateTitleClean;
+    }
+    const stateUpdatedIso = normalizeEpochIso(params.stateRow?.updated_at);
+    if (stateUpdatedIso && params.indexRow?.updatedAt && stateUpdatedIso > params.indexRow.updatedAt) {
+      return stateTitleClean;
+    }
+    return indexClean;
+  }
+  return indexClean || stateTitleClean || firstUserClean || "";
+}
+
 function timestampsEqual(a: IndexTimestamps, b: IndexTimestamps): boolean {
   return (
     a.stateDb === b.stateDb &&
     a.historyDb === b.historyDb &&
     a.sessionIndex === b.sessionIndex &&
+    a.globalState === b.globalState &&
     a.sessionsDirMtimeMs === b.sessionsDirMtimeMs &&
     a.archivedDirMtimeMs === b.archivedDirMtimeMs
   );
@@ -195,6 +226,7 @@ export class CodexArchiveInstance {
       stateDb: await this.io.sqliteStamp(await findHighestSqliteFile(this.io, this.rootDir, "state")),
       historyDb: await this.io.sqliteStamp(await findHighestSqliteFile(this.io, this.rootDir, "thread_history")),
       sessionIndex: await this.io.stamp(path.join(this.rootDir, "session_index.jsonl")),
+      globalState: await this.io.stamp(path.join(this.rootDir, ".codex-global-state.json")),
       sessionsDirMtimeMs: await this.io.mtime(path.join(this.rootDir, "sessions")),
       archivedDirMtimeMs: await this.io.mtime(
         path.join(this.rootDir, "archived_sessions"),
@@ -425,6 +457,7 @@ export class CodexArchiveInstance {
     stateRow: StateDbRow | undefined,
     indexRow: { name: string; updatedAt?: string } | undefined,
     agg: ThreadAggregateCounts | undefined,
+    globalState: CodexGlobalStateInfo,
   ): Promise<Omit<ConversationSummary, "meta">> {
     const totalSize = segs.reduce((acc, s) => acc + s.sizeBytes, 0);
     const latestSeg = segs[segs.length - 1];
@@ -462,11 +495,14 @@ export class CodexArchiveInstance {
     );
 
     const title =
-      indexRow?.name?.trim() ||
-      stateRow?.name?.trim() ||
-      extractFirstLineTitle(stateRow?.title) ||
-      extractFirstLineTitle(stateRow?.first_user_message) ||
-      `Codex ${rootThreadId.slice(0, 8)}`;
+      resolveBestCodexTitle({
+        globalTitle: globalState.titles.get(rootThreadId),
+        indexRow,
+        stateRow,
+      }) || `Codex ${rootThreadId.slice(0, 8)}`;
+
+    const isScratch =
+      globalState.projectlessIds.has(rootThreadId) || isScratchWorkspacePath(cwd);
 
     const previewRaw = (cleanCodexSummary(stateRow?.preview ?? "") ||
       cleanCodexSummary(stateRow?.first_user_message ?? "") ||
@@ -518,6 +554,7 @@ export class CodexArchiveInstance {
       searchEnabled: false,
       sourceUri: `codex://threads/${rootThreadId}`,
       cwd: cwd || undefined,
+      ...(isScratch ? { isScratchWorkspace: true } : {}),
       gitBranch,
       archived,
       threadKind: kind,
@@ -535,6 +572,7 @@ export class CodexArchiveInstance {
     const snapshot: CodexIndexSnapshot = {
       builtAt: Date.now(), dirExists: await this.io.exists(root), timestamps,
       bySegmentId: new Map(), byRootId: new Map(), sessionIndex: new Map(),
+      globalState: { projectlessIds: new Set(), titles: new Map() },
       stateRows: new Map(), aggMap: new Map(), baseSummaries: new Map(),
     };
     if (!snapshot.dirExists) return snapshot;
@@ -544,11 +582,16 @@ export class CodexArchiveInstance {
         const end = await this.io.watch(await findHighestSqliteFile(this.io, root, prefix));
         if (end) observers.push(end);
       }
-      const [files, sessionIndex] = await Promise.all([this.scanRolloutFiles(), this.readSessionIndex()]);
+      const [files, sessionIndex, globalState] = await Promise.all([
+        this.scanRolloutFiles(),
+        this.readSessionIndex(),
+        readCodexGlobalState(this.io, root),
+      ]);
       if (generation !== this.index.generation) return snapshot;
       snapshot.byRootId = files.byRootId;
       snapshot.bySegmentId = files.bySegmentId;
       snapshot.sessionIndex = sessionIndex;
+      snapshot.globalState = globalState;
       snapshot.stateRows = await readStateDbThreads(this.io, root);
       await yieldToIO();
       if (generation !== this.index.generation) return snapshot;
@@ -559,7 +602,7 @@ export class CodexArchiveInstance {
         if (shouldYield()) await yieldToIO();
         if (generation !== this.index.generation) return snapshot;
         const base = await this.buildBaseSummaryItem(
-          id, segs, snapshot.stateRows.get(id), sessionIndex.get(id), snapshot.aggMap.get(id),
+          id, segs, snapshot.stateRows.get(id), sessionIndex.get(id), snapshot.aggMap.get(id), globalState,
         );
         snapshot.baseSummaries.set(id, base);
       }
@@ -737,7 +780,11 @@ export class CodexArchiveInstance {
     const known = snapshot?.byRootId.get(threadId);
     const indexRow = await this.sessionTitle(threadId);
     if (generation !== this.index.generation) return null;
-    const stateRow = (await readStateDbThreads(this.io, this.rootDir, threadId)).get(threadId);
+    const [stateRowsMap, globalState] = await Promise.all([
+      readStateDbThreads(this.io, this.rootDir, threadId),
+      readCodexGlobalState(this.io, this.rootDir),
+    ]);
+    const stateRow = stateRowsMap.get(threadId);
     // 详情只依赖目标文件。实时读取仍需发现目录中新产生的分段。
     let freshSegStats: SegmentFileInfo[] = [];
     const hinted = stateRow?.rollout_path?.match(ROLLOUT_FILE_RE);
@@ -811,18 +858,24 @@ export class CodexArchiveInstance {
     const archived =
       Boolean(stateRow?.archived) || freshSegStats.every((s) => s.archived);
 
+    const resolvedCwd = stateRow?.cwd ? stripVerbatimPrefix(stateRow.cwd) : undefined;
+    const isScratch =
+      globalState.projectlessIds.has(threadId) || isScratchWorkspacePath(resolvedCwd);
     const seed: CodexThreadSummarySeed = {
       id: threadId,
       title:
-        indexRow?.name?.trim() ||
-        stateRow?.name?.trim() ||
-        extractFirstLineTitle(stateRow?.title),
+        resolveBestCodexTitle({
+          globalTitle: globalState.titles.get(threadId),
+          indexRow,
+          stateRow,
+        }) || undefined,
       updatedAt:
         normalizeEpochIso(stateRow?.updated_at) ||
         indexRow?.updatedAt ||
         new Date(headSegment.mtimeMs).toISOString(),
       startedAt: normalizeEpochIso(stateRow?.created_at),
-      cwd: stateRow?.cwd ? stripVerbatimPrefix(stateRow.cwd) : undefined,
+      cwd: resolvedCwd,
+      isScratchWorkspace: isScratch || undefined,
       gitBranch: stateRow?.git_branch?.trim() || undefined,
       archived,
       source: stateRow?.source,

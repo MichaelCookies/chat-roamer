@@ -197,7 +197,7 @@ test("没有读取权限的导出插件无法访问会话文件、SQLite 或宿�
   const exporter = validatePluginManifest(JSON.parse(fs.readFileSync(path.join(builtinDir, "export-markdown/manifest.json"), "utf8")));
   external("restricted", `exports.exportConversation = ctx =>
     [ctx.fs, ctx.sqlite, ctx.searchIndex, ctx.cli, ctx.config].map(value => typeof value);`, { ...exporter,
-      id: "restricted", order: undefined, rootEnv: undefined, metadataKey: undefined, sourceCapabilities: undefined, defaultDirHint: undefined });
+      id: "restricted", order: undefined, rootEnv: undefined, storage: undefined, metadataKey: undefined, sourceCapabilities: undefined, defaultDirHint: undefined });
   const host = start();
   host.setRootDir("restricted", root);
   assert.deepEqual(await host.invoke("restricted", "exportConversation"), Array(5).fill("undefined"));

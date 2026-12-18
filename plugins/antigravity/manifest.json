@@ -7,7 +7,7 @@
   "defaultEnabled": true,
   "defaultDirHint": "~/.gemini/antigravity",
   "schemaVersion": 1,
-  "version": "1.2.1",
+  "version": "1.3.0",
   "kind": "source",
   "main": "main.js",
   "permissions": [
@@ -93,6 +93,48 @@
     "AGY_DIR",
     "ANTIGRAVITY_DIR"
   ],
+  "storage": {
+    "allowExtraRoots": true,
+    "resumeRootEnvKey": "ANTIGRAVITY_APP_DATA_DIR",
+    "profileDiscovery": [
+      {
+        "id": "cc-switch",
+        "homeSubdir": ".cc-switch/agy",
+        "nestedCandidates": [
+          ".gemini/antigravity-cli",
+          "antigravity-cli",
+          ".gemini/antigravity",
+          "antigravity",
+          ""
+        ],
+        "resumeEnvKey": "ANTIGRAVITY_APP_DATA_DIR",
+        "resumeEnvKeys": [
+          "ANTIGRAVITY_APP_DATA_DIR",
+          "AGY_DIR"
+        ],
+        "defaultChannel": "cli",
+        "sourceBadge": "来自 CC-Switch"
+      },
+      {
+        "id": "cc-switch-antigravity",
+        "homeSubdir": ".cc-switch/antigravity",
+        "nestedCandidates": [
+          ".gemini/antigravity-cli",
+          "antigravity-cli",
+          ".gemini/antigravity",
+          "antigravity",
+          ""
+        ],
+        "resumeEnvKey": "ANTIGRAVITY_APP_DATA_DIR",
+        "resumeEnvKeys": [
+          "ANTIGRAVITY_APP_DATA_DIR",
+          "AGY_DIR"
+        ],
+        "defaultChannel": "cli",
+        "sourceBadge": "来自 CC-Switch"
+      }
+    ]
+  },
   "cli": {
     "commandKey": "agy",
     "localBin": "agy/bin",

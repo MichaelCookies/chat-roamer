@@ -7,6 +7,9 @@ import { resolveAppDataDir } from "./env";
 export interface SourcePluginConfigEntry {
   enabled?: boolean;
   rootDir?: string;
+  extraRootDirs?: string[];
+  disabledProfileIds?: string[];
+  profileAliases?: Record<string, string>;
 }
 
 interface SourceConfigFile {
@@ -30,11 +33,36 @@ function parseSourceConfigFile(
   const nextSources: Record<SourceId, SourcePluginConfigEntry> = {};
   for (const [id, entry] of Object.entries(parsed.sources)) {
     if (!entry || typeof entry !== "object") continue;
+    const extraRootDirs = Array.isArray(entry.extraRootDirs)
+      ? entry.extraRootDirs
+          .filter((d): d is string => typeof d === "string" && Boolean(d.trim()))
+          .map((d) => d.trim())
+      : undefined;
+    const disabledProfileIds = Array.isArray(entry.disabledProfileIds)
+      ? Array.from(
+          new Set(
+            entry.disabledProfileIds
+              .filter((d): d is string => typeof d === "string" && Boolean(d.trim()))
+              .map((d) => d.trim()),
+          ),
+        )
+      : undefined;
+    const profileAliases: Record<string, string> = {};
+    if (entry.profileAliases && typeof entry.profileAliases === "object" && !Array.isArray(entry.profileAliases)) {
+      for (const [k, v] of Object.entries(entry.profileAliases)) {
+        if (typeof k === "string" && k.trim() && typeof v === "string" && v.trim()) {
+          profileAliases[k.trim()] = v.trim().slice(0, 48);
+        }
+      }
+    }
     nextSources[id] = {
       ...(typeof entry.enabled === "boolean" ? { enabled: entry.enabled } : {}),
       ...(typeof entry.rootDir === "string" && entry.rootDir.trim()
         ? { rootDir: entry.rootDir.trim() }
         : {}),
+      ...(extraRootDirs && extraRootDirs.length > 0 ? { extraRootDirs } : {}),
+      ...(disabledProfileIds && disabledProfileIds.length > 0 ? { disabledProfileIds } : {}),
+      ...(Object.keys(profileAliases).length > 0 ? { profileAliases } : {}),
     };
   }
   return { version: 1, sources: nextSources };
@@ -94,6 +122,24 @@ export class SourceConfigStore {
     let result: SourcePluginConfigEntry = {};
     await this.store.update((currentFile) => {
       const current = currentFile.sources[sourceId] ?? {};
+      const nextExtra =
+        patch.extraRootDirs !== undefined
+          ? patch.extraRootDirs.map((d) => d.trim()).filter(Boolean)
+          : current.extraRootDirs;
+      const nextDisabled =
+        patch.disabledProfileIds !== undefined
+          ? Array.from(new Set(patch.disabledProfileIds.map((d) => d.trim()).filter(Boolean)))
+          : current.disabledProfileIds;
+      let nextAliases = current.profileAliases;
+      if (patch.profileAliases !== undefined) {
+        const cleanAliases: Record<string, string> = {};
+        for (const [k, v] of Object.entries(patch.profileAliases)) {
+          if (typeof k === "string" && k.trim() && typeof v === "string" && v.trim()) {
+            cleanAliases[k.trim()] = v.trim().slice(0, 48);
+          }
+        }
+        nextAliases = Object.keys(cleanAliases).length > 0 ? cleanAliases : undefined;
+      }
       const next: SourcePluginConfigEntry = {
         ...(patch.enabled !== undefined
           ? { enabled: patch.enabled }
@@ -107,6 +153,9 @@ export class SourceConfigStore {
           : current.rootDir
             ? { rootDir: current.rootDir }
             : {}),
+        ...(nextExtra && nextExtra.length > 0 ? { extraRootDirs: nextExtra } : {}),
+        ...(nextDisabled && nextDisabled.length > 0 ? { disabledProfileIds: nextDisabled } : {}),
+        ...(nextAliases && Object.keys(nextAliases).length > 0 ? { profileAliases: nextAliases } : {}),
       };
       result = next;
       return {

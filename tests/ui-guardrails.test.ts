@@ -908,3 +908,89 @@ test("v1.3.0 第 4 批守卫：阅读页双栏对称居中、双模式追问面�
     "desktop/main.mjs 须通过动态插件清单解析受控外部协议并提供 archive:open-external IPC，禁止硬编码 codex:",
   );
 });
+
+test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、多目录轻量展示与 1.3.0 版本号", () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+    version: string;
+  };
+  assert.equal(pkgJson.version, "1.3.0", "根 package.json 版本号须为 1.3.0");
+
+  const desktopMain = fs.readFileSync(path.join(ROOT, "desktop/main.mjs"), "utf8");
+  assert.ok(
+    desktopMain.includes("registerSchemesAsPrivileged") &&
+      desktopMain.includes("protocol.handle") &&
+      desktopMain.includes("isCanonicalRoamerAppUrl") &&
+      !desktopMain.includes(".origin ==="),
+    "desktop/main.mjs 须注册 roamer 特权安全协议并使用 isCanonicalRoamerAppUrl，严禁使用 .origin === 比较非特殊协议",
+  );
+
+  const workerSrc = fs.readFileSync(path.join(ROOT, "desktop/server-worker.mjs"), "utf8");
+  assert.ok(
+    workerSrc.includes("serveStatic: false") && workerSrc.includes("desktopAuthToken"),
+    "desktop/server-worker.mjs 须关闭 HTTP 静态页面托管并启用每代内存密钥 desktopAuthToken",
+  );
+
+  const pluginCardTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/plugins/PluginPackageCard.vue"), "utf8"),
+  );
+  assert.ok(
+    pluginCardTpl.includes("添加附加目录") && pluginCardTpl.includes("自动发现"),
+    "PluginPackageCard.vue 须支持轻量附加目录添加与隔离档案自动发现行",
+  );
+
+  const railTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/overview/OverviewFilterRail.vue"), "utf8"),
+  );
+  assert.ok(
+    railTpl.includes("来源档案") && railTpl.includes("profileGroups.length > 1"),
+    "OverviewFilterRail.vue 仅在存在多个来源档案时展示来源档案筛选组",
+  );
+  const fixedTopIdx = railTpl.indexOf("overview-rail-fixed-top");
+  const scrollBodyIdx = railTpl.indexOf("overview-rail-scroll-body");
+  const cliCheckIdx = railTpl.indexOf("filter-cli-checkbox");
+  assert.ok(
+    fixedTopIdx >= 0 && scrollBodyIdx > fixedTopIdx && cliCheckIdx > fixedTopIdx && cliCheckIdx < scrollBodyIdx,
+    "OverviewFilterRail.vue 须将「新建对话」与「包含 CLI 会话」置于顶部固定区 overview-rail-fixed-top 内，不随下半段目录列表滚走",
+  );
+
+  const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
+  for (const scrollerSel of [".overview-rail-scroll-body", ".overview-cards-scroller"]) {
+    assert.ok(
+      overviewCss.includes(scrollerSel) && overviewCss.includes("overscroll-behavior: contain"),
+      `overview.css 须包含独立滚动区 ${scrollerSel} 并声明 overscroll-behavior: contain 隔离左右滚轮`,
+    );
+  }
+
+  const aboutSrc = fs.readFileSync(path.join(ROOT, "src/components/AboutDialog.vue"), "utf8");
+  assert.ok(
+    !aboutSrc.includes("const releaseHighlights") &&
+      aboutSrc.includes("releaseCard.items") &&
+      !aboutSrc.includes("settings-group") &&
+      aboutSrc.includes("查看本版新增功能"),
+    "AboutDialog.vue 须精简掉重复的 settings-group 更新表格，改用「查看本版新增功能」通栏按钮唤起独立弹窗",
+  );
+  const releaseDialogPath = path.join(ROOT, "src/components/ReleaseNotesDialog.vue");
+  assert.equal(fs.existsSync(releaseDialogPath), true, "须提供独立 ReleaseNotesDialog.vue 组件");
+  const releaseDialogTpl = extractTemplate(fs.readFileSync(releaseDialogPath, "utf8"));
+  assert.ok(
+    !releaseDialogTpl.includes("settings-group") &&
+      !releaseDialogTpl.includes("settings-row") &&
+      releaseDialogTpl.includes("release-notes-floating-close") &&
+      releaseDialogTpl.includes("release-notes-action-btn"),
+    "ReleaseNotesDialog.vue 须采用纵向无框阅读流与通栏次级按钮，禁用 settings-group 框套框表格",
+  );
+
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
+  const thumbRuleMatch = componentsCss.match(/\.md3e-overlay-scrollbar-thumb\s*\{[^}]*z-index:\s*(\d+)/);
+  const headerRuleMatch = layoutCss.match(/\.app-header\s*\{[^}]*z-index:\s*(\d+)/);
+  const menuRuleMatch = layoutCss.match(/\.source-dropdown-menu\s*\{[^}]*z-index:\s*(\d+)/);
+  assert.ok(thumbRuleMatch && headerRuleMatch && menuRuleMatch, "须显式声明悬浮滚动条、顶栏与数据源下拉菜单的 z-index");
+  const thumbZ = Number(thumbRuleMatch[1]);
+  const headerZ = Number(headerRuleMatch[1]);
+  const menuZ = Number(menuRuleMatch[1]);
+  assert.ok(
+    thumbZ < headerZ && thumbZ < menuZ,
+    `页面级悬浮滚动条 z-index (${thumbZ}) 必须严格低于顶栏 (${headerZ}) 与下拉菜单 (${menuZ})，防止滚动条穿透浮层菜单`,
+  );
+});

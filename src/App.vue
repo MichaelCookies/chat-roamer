@@ -2,6 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../shared/product";
+import {
+  getBuiltinReleaseNotesCard,
+  type ReleaseNoteItem,
+  type ResolvedReleaseNotesCard,
+} from "../shared/release-notes";
 import type { MailReference } from "../shared/types";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
@@ -13,9 +18,15 @@ import CreateConversationDialog from "./components/CreateConversationDialog.vue"
 import McpConsoleDialog from "./components/McpConsoleDialog.vue";
 import OverlayScrollThumb from "./components/OverlayScrollThumb.vue";
 import QueueDialog from "./components/QueueDialog.vue";
+import ReleaseNotesDialog from "./components/ReleaseNotesDialog.vue";
 import SearchDialog from "./components/SearchDialog.vue";
 import SourcePluginsDialog from "./components/SourcePluginsDialog.vue";
-import { fetchUserPreferences, patchUserPreferences } from "./lib/api";
+import {
+  fetchReleaseNotes,
+  fetchUserPreferences,
+  patchUserPreferences,
+} from "./lib/api";
+import { launchExternalUri } from "./lib/external-open";
 import { useSourcesStore } from "./stores/sources";
 
 export interface CreateConversationDraft {
@@ -33,6 +44,13 @@ const router = useRouter();
 const currentRoute = useRoute();
 
 const aboutOpen = ref(false);
+const releaseNotesOpen = ref(false);
+const releaseCard = ref<ResolvedReleaseNotesCard>(
+  getBuiltinReleaseNotesCard({
+    version: PRODUCT.version,
+    productName: PRODUCT.productName,
+  }),
+);
 const searchOpen = ref(false);
 const pluginsOpen = ref(false);
 const queueOpen = ref(false);
@@ -144,6 +162,7 @@ async function markOnboardingSeen() {
     await patchUserPreferences({
       onboardingCompleted: true,
       lastSeenVersion: PRODUCT.version,
+      lastSeenNoticeId: releaseCard.value.noticeId || PRODUCT.version,
     });
   } catch {
     // 忽略离线预览或临时写入失败
@@ -189,6 +208,40 @@ async function handleOpenAbout() {
   if (hasUpgradeNotice.value) {
     hasUpgradeNotice.value = false;
     void markOnboardingSeen();
+  }
+}
+
+function dismissReleaseNotes() {
+  releaseNotesOpen.value = false;
+  hasUpgradeNotice.value = false;
+  void markOnboardingSeen();
+}
+
+async function handleReleaseItemAction(item: ReleaseNoteItem) {
+  const act = item.action;
+  releaseNotesOpen.value = false;
+  aboutOpen.value = false;
+  hasUpgradeNotice.value = false;
+  void markOnboardingSeen();
+  if (!act) return;
+  if (item.isExternalUrl) {
+    await launchExternalUri(act);
+    return;
+  }
+  if (act === "open:plugins") {
+    pluginsOpen.value = true;
+  } else if (act === "open:mcp") {
+    mcpOpen.value = true;
+  } else if (act === "open:settings") {
+    appearanceOpen.value = true;
+  } else if (act === "open:search") {
+    searchOpen.value = true;
+  } else if (act === "spotlight:sources") {
+    await startFeatureSpotlight("sources");
+  } else if (act === "spotlight:mcp") {
+    await startFeatureSpotlight("mcp");
+  } else if (act === "spotlight:settings") {
+    await startFeatureSpotlight("settings");
   }
 }
 
@@ -246,11 +299,22 @@ async function startFeatureSpotlight(target: "sources" | "mcp" | "settings") {
 async function initOnboardingAndUpgradeState() {
   try {
     await Promise.all([sources.loadStatus(), sources.loadPackages()]);
-    const prefs = await fetchUserPreferences();
+    const [prefs, fetchedReleaseCard] = await Promise.all([
+      fetchUserPreferences(),
+      fetchReleaseNotes().catch(() => releaseCard.value),
+    ]);
+    releaseCard.value = fetchedReleaseCard;
+
     if (!prefs.onboardingCompleted) {
       await nextTick();
       setTimeout(() => {
-        if (aboutOpen.value || pluginsOpen.value || appearanceOpen.value || mcpOpen.value) {
+        if (
+          aboutOpen.value ||
+          releaseNotesOpen.value ||
+          pluginsOpen.value ||
+          appearanceOpen.value ||
+          mcpOpen.value
+        ) {
           return;
         }
         tourPersistOnFinish.value = true;
@@ -259,9 +323,21 @@ async function initOnboardingAndUpgradeState() {
       }, 180);
       return;
     }
-    if (prefs.lastSeenVersion && prefs.lastSeenVersion !== PRODUCT.version) {
-      hasUpgradeNotice.value = true;
-    } else if (!prefs.lastSeenVersion) {
+
+    const currentNoticeId = fetchedReleaseCard.noticeId || PRODUCT.version;
+    const isVersionUpgrade = prefs.lastSeenVersion !== PRODUCT.version;
+    const isRemoteNewNotice =
+      !isVersionUpgrade &&
+      currentNoticeId !== PRODUCT.version &&
+      prefs.lastSeenNoticeId !== currentNoticeId;
+
+    if (isVersionUpgrade || isRemoteNewNotice) {
+      if (fetchedReleaseCard.items.length > 0 && fetchedReleaseCard.autoPopup !== false) {
+        releaseNotesOpen.value = true;
+      } else {
+        hasUpgradeNotice.value = true;
+      }
+    } else if (prefs.lastSeenNoticeId !== currentNoticeId) {
       void markOnboardingSeen();
     }
   } catch {
@@ -392,9 +468,16 @@ onBeforeUnmount(() => {
 
     <AboutDialog
       :open="aboutOpen"
+      :release-card="releaseCard"
       @close="aboutOpen = false"
       @replay-onboarding="startReplayOnboarding"
-      @spotlight-feature="startFeatureSpotlight"
+      @open-release-notes="aboutOpen = false; releaseNotesOpen = true"
+    />
+    <ReleaseNotesDialog
+      :open="releaseNotesOpen"
+      :card="releaseCard"
+      @dismiss="dismissReleaseNotes"
+      @trigger-action="handleReleaseItemAction"
     />
     <SearchDialog :open="searchOpen" @close="searchOpen = false" />
     <SourcePluginsDialog :open="pluginsOpen" @close="pluginsOpen = false" />

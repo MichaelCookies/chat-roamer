@@ -34,6 +34,81 @@ export interface SqliteSearchItemRow {
   text: string;
 }
 
+export interface CodexGlobalStateInfo {
+  projectlessIds: Set<string>;
+  titles: Map<string, string>;
+}
+
+const UUID_KEY_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function collectGlobalTitleMap(raw: unknown, out: Map<string, string>): void {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = k.trim().toLowerCase();
+    if (!UUID_KEY_RE.test(id)) continue;
+    if (typeof v === "string" && v.trim()) {
+      out.set(id, v.trim());
+    } else if (v && typeof v === "object" && !Array.isArray(v)) {
+      const rec = v as Record<string, unknown>;
+      const t =
+        (typeof rec.title === "string" && rec.title.trim()) ||
+        (typeof rec.name === "string" && rec.name.trim()) ||
+        "";
+      if (t) out.set(id, t);
+    }
+  }
+}
+
+/**
+ * 只读解析 `.codex-global-state.json` 中的无工程线程列表（`projectless-thread-ids`）与标题缓存。
+ */
+export async function readCodexGlobalState(
+  io: ReaderIO,
+  codexDir: string,
+): Promise<CodexGlobalStateInfo> {
+  const projectlessIds = new Set<string>();
+  const titles = new Map<string, string>();
+  const statePath = path.join(codexDir, ".codex-global-state.json");
+  if (!(await io.exists(statePath))) {
+    return { projectlessIds, titles };
+  }
+  try {
+    const cleaned = (await io.text(statePath)).replace(/\0+/g, "").trim();
+    if (!cleaned) return { projectlessIds, titles };
+    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    const atom =
+      parsed["electron-persisted-atom-state"] &&
+      typeof parsed["electron-persisted-atom-state"] === "object"
+        ? (parsed["electron-persisted-atom-state"] as Record<string, unknown>)
+        : null;
+
+    for (const listCandidate of [
+      parsed["projectless-thread-ids"],
+      atom?.["projectless-thread-ids"],
+    ]) {
+      if (!Array.isArray(listCandidate)) continue;
+      for (const item of listCandidate) {
+        if (typeof item === "string" && item.trim()) {
+          projectlessIds.add(item.trim().toLowerCase());
+        }
+      }
+    }
+
+    for (const mapCandidate of [
+      parsed["thread-titles"],
+      parsed["custom-thread-titles"],
+      atom?.["thread-titles"],
+      atom?.["custom-thread-titles"],
+    ]) {
+      collectGlobalTitleMap(mapCandidate, titles);
+    }
+  } catch {
+    // 忽略写入途中或损坏的客户端状态文件
+  }
+  return { projectlessIds, titles };
+}
+
 export async function findHighestSqliteFile(
   io: ReaderIO, codexDir: string,
   prefix: string,
@@ -66,7 +141,8 @@ export async function readStateDbThreads(io: ReaderIO, codexDir: string, threadI
   if (!dbPath) return map;
 
   try {
-    const rows = await io.query(dbPath, `SELECT id, rollout_path, created_at, updated_at, source, cwd, title, name, archived, tokens_used, first_user_message, model, reasoning_effort, git_branch, preview, thread_source FROM threads${threadId ? " WHERE id = ?" : ""}`, threadId ? [threadId] : []);
+    // 使用 SELECT * 兼容不同版本 state_*.sqlite 的列演进（如真实库无虚拟列 name / preview）。
+    const rows = await io.query(dbPath, `SELECT * FROM threads${threadId ? " WHERE id = ?" : ""}`, threadId ? [threadId] : []);
     for (const raw of rows) {
       const id =
         typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";

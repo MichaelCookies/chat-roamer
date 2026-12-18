@@ -444,6 +444,7 @@ export function formatCliExitError(
 
 export interface CliRunOptions {
   cwd?: string;
+  extraEnv?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
   host?: PluginHost;
@@ -498,11 +499,15 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
       // 目录不存在时保持默认工作目录
     }
   }
+  const mergedEnv =
+    options.extraEnv && Object.keys(options.extraEnv).length > 0
+      ? { ...(resolved.env ?? process.env), ...options.extraEnv }
+      : resolved.env;
   await executeCliProcess({
     mode: "resume",
     command: resolved.command,
     args: [...resolved.prefixArgs, ...args],
-    env: resolved.env,
+    env: mergedEnv,
     cwd,
     stdinText,
     errors,
@@ -534,12 +539,16 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
     targetServiceTier: item.targetServiceTier,
   }, host);
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
+  const mergedEnv =
+    options.extraEnv && Object.keys(options.extraEnv).length > 0
+      ? { ...(resolved.env ?? process.env), ...options.extraEnv }
+      : resolved.env;
   await executeCliProcess({
     mode: "create",
     preallocatedConversationId: plan.preallocatedConversationId,
     command: resolved.command,
     args: [...resolved.prefixArgs, ...plan.args],
-    env: resolved.env,
+    env: mergedEnv,
     cwd,
     stdinText: plan.stdinText,
     errors: plan.errors,

@@ -108,8 +108,11 @@ export class McpGateway {
     this.wakeRunner =
       options.wakeRunner ??
       (async (mail) => {
-        const cwd = await resolveMailWorkspaceCwd(this.registry, mail);
-        await this.cli.run(mail, { cwd, host: this.registry.pluginHost });
+        const [cwd, extraEnv] = await Promise.all([
+          resolveMailWorkspaceCwd(this.registry, mail),
+          this.registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+        ]);
+        await this.cli.run(mail, { cwd, extraEnv, host: this.registry.pluginHost });
       });
     this.canWakeSource =
       options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));

@@ -1,4 +1,7 @@
+import crypto from "node:crypto";
 import type http from "node:http";
+
+export const DESKTOP_AUTH_HEADER = "x-roamer-desktop-token";
 
 export interface BrowserOriginCheck {
   ok: boolean;
@@ -10,7 +13,61 @@ export interface LocalHttpGuardResult {
   ok: boolean;
   statusCode?: number;
   allowedOrigin?: string;
+  desktopAuthenticated?: boolean;
   error?: string;
+}
+
+export interface LocalHttpGuardOptions {
+  pathname?: string;
+  method?: string;
+  desktopAuthToken?: string;
+}
+
+/**
+ * 恒定时间校验桌面主进程与后台服务线程共享的每代随机内存鉴权密钥。
+ */
+export function verifyDesktopAuthToken(
+  actualHeader: string | string[] | undefined,
+  expectedToken: string | undefined,
+): boolean {
+  if (typeof expectedToken !== "string" || expectedToken.length < 32) {
+    return false;
+  }
+  const actual = Array.isArray(actualHeader) ? actualHeader[0] : actualHeader;
+  if (typeof actual !== "string" || !actual) {
+    return false;
+  }
+  const expectedBuf = Buffer.from(expectedToken, "utf-8");
+  const actualBuf = Buffer.from(actual, "utf-8");
+  if (expectedBuf.byteLength !== actualBuf.byteLength) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+function isAllowedUnauthenticatedDesktopLoopbackEndpoint(
+  req: http.IncomingMessage,
+  method: string,
+  pathname: string,
+): boolean {
+  if (
+    pathname === "/mcp" ||
+    pathname === "/mcp/sse" ||
+    pathname === "/mcp/messages"
+  ) {
+    return true;
+  }
+  if (method === "GET" && pathname === "/healthz") {
+    return true;
+  }
+  if (
+    method === "POST" &&
+    pathname === "/api/hooks/claim" &&
+    req.headers["x-archive-hook-bridge"] === "1"
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -129,10 +186,11 @@ export function buildLoopbackCorsHeaders(
 }
 
 /**
- * 统一执行本机 HTTP 请求的安全边界校验（Host + Origin + Sec-Fetch-Site）。
+ * 统一执行本机 HTTP 请求的安全边界校验（Host + 桌面每代内存密钥 / Origin + Sec-Fetch-Site）。
  */
 export function guardLocalHttpRequest(
   req: http.IncomingMessage,
+  options: LocalHttpGuardOptions = {},
 ): LocalHttpGuardResult {
   if (!isValidLocalHostHeader(req.headers.host)) {
     return {
@@ -141,6 +199,41 @@ export function guardLocalHttpRequest(
       error: "非法 Host 请求头，已触发本机 DNS Rebinding 防护",
     };
   }
+
+  if (options.desktopAuthToken) {
+    if (
+      verifyDesktopAuthToken(
+        req.headers[DESKTOP_AUTH_HEADER],
+        options.desktopAuthToken,
+      )
+    ) {
+      return {
+        ok: true,
+        desktopAuthenticated: true,
+      };
+    }
+    if (
+      req.headers.origin !== undefined ||
+      req.headers["sec-fetch-site"] !== undefined
+    ) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: "桌面安全协议模式下拒绝网页跨源直连请求",
+      };
+    }
+    const method = (options.method || req.method || "GET").toUpperCase();
+    const pathname = options.pathname || "/";
+    if (!isAllowedUnauthenticatedDesktopLoopbackEndpoint(req, method, pathname)) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: "桌面安全协议模式下拒绝未授权的本机端口直连访问",
+      };
+    }
+    return { ok: true };
+  }
+
   const originCheck = validateBrowserOrigin(req);
   if (!originCheck.ok) {
     return {

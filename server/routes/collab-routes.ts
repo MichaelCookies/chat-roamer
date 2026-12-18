@@ -158,7 +158,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
     !req.headers.host ||
     (guard.allowedOrigin && guard.allowedOrigin !== new URL(baseUrl).origin) ||
     (bridge && (req.headers.origin || req.headers["x-archive-hook-bridge"] !== "1")) ||
-    (!bridge && method !== "GET" && !guard.allowedOrigin)
+    (!bridge && method !== "GET" && !guard.allowedOrigin && !guard.desktopAuthenticated)
   ) {
     sendJson(res, 403, { error: "仅允许档案馆同源操作或本机 Hook 桥接请求" });
     return true;
@@ -277,6 +277,14 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           throw new Error("目标工作目录不存在，请重新选择");
         }
       }
+      const targetStorageProfileId =
+        typeof body.targetStorageProfileId === "string" && body.targetStorageProfileId.trim()
+          ? body.targetStorageProfileId.trim()
+          : undefined;
+      const createProfileEnv = registry.resolveStorageProfileEnv(
+        targetSource,
+        targetStorageProfileId,
+      );
       const result = await mailbox.enqueueAndStartCreate(
         {
           ...body,
@@ -288,6 +296,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         async (mail, onConversationId) => {
           await ctx.executeCreateCli(mail, {
             cwd: resolvedCwd,
+            ...(createProfileEnv ? { extraEnv: createProfileEnv } : {}),
             host: registry.pluginHost,
             onConversationId,
           });
@@ -307,8 +316,11 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         sendJson(res, 200, { item: queuedForStandby, handedToStandby: true });
       } else {
         const started = await mailbox.enqueueAndStartRun(enqueuePayload, "web", async (mail) => {
-          const cwd = await resolveMailWorkspaceCwd(registry, mail);
-          await executeCli(mail, { cwd, host: registry.pluginHost });
+          const [cwd, extraEnv] = await Promise.all([
+            resolveMailWorkspaceCwd(registry, mail),
+            registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+          ]);
+          await executeCli(mail, { cwd, extraEnv, host: registry.pluginHost });
         });
         sendJson(res, 202, { item: started, handedToStandby: false });
       }
@@ -318,8 +330,11 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const targetItem = (await mailbox.list()).find((m) => m.id === mailId);
       if (targetItem) await registry.withChannel(targetItem, true);
       const cliRunner = async (mail: ContextMail) => {
-        const cwd = await resolveMailWorkspaceCwd(registry, mail);
-        await executeCli(mail, { cwd, host: registry.pluginHost });
+        const [cwd, extraEnv] = await Promise.all([
+          resolveMailWorkspaceCwd(registry, mail),
+          registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+        ]);
+        await executeCli(mail, { cwd, extraEnv, host: registry.pluginHost });
       };
       const runOpts = { allowReviewRetry: body.retryReview === true };
       if (body.wait === true) {

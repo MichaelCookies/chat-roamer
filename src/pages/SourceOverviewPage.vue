@@ -2,7 +2,7 @@
 import { computed, inject, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
-import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
+import { isScratchConversation } from "../../shared/scratch-workspace";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import AppIcon from "../components/AppIcon.vue";
@@ -56,9 +56,11 @@ function saveCliScopePreference(sourceId: string, checked: boolean): void {
   catch { /* ignore */ }
 }
 
-function normalizeWorkspaceKey(rawCwd: string | undefined): string {
-  if (!rawCwd || isScratchWorkspacePath(rawCwd)) return "";
-  const trimmed = rawCwd.trim().replace(/[\\/]+$/, "");
+function normalizeWorkspaceKey(
+  item: Pick<ConversationSummary, "cwd" | "isScratchWorkspace">,
+): string {
+  if (!item.cwd || isScratchConversation(item)) return "";
+  const trimmed = item.cwd.trim().replace(/[\\/]+$/, "");
   if (!trimmed) return "";
   return trimmed.replace(/\\/g, "/").toLowerCase();
 }
@@ -73,6 +75,7 @@ const sources = useSourcesStore();
 const headerCtx = useHeaderContext();
 const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
+const selectedProfile = ref("all");
 const selectedWorkspace = ref("all");
 const filterMode = ref<FilterMode>("all");
 const sortMode = ref<SortMode>("recent");
@@ -91,6 +94,7 @@ const linkError = ref("");
 const linkResolving = ref(false);
 const analyticsOpen = ref(false);
 const createDialogOpen = ref(false);
+const cardsScrollerRef = ref<HTMLElement | null>(null);
 const isPageActive = ref(true);
 const lastActiveSourceId = ref("");
 
@@ -113,25 +117,27 @@ async function ensureActiveSourceLoaded() {
   await sources.loadStatus();
   if (!isPageActive.value) return;
   const requested = typeof route.params.sourceId === "string" ? route.params.sourceId : "";
+  let targetId = requested;
   if (!requested) {
     const preferred = sources.preferredSourceId.value;
     if (preferred) {
+      targetId = preferred;
       void router.replace(`/source/${preferred}`);
-      return;
     }
   } else {
     const p = sources.getPlugin(requested);
     if (!p || !p.enabled) {
       const fallbackId = sources.preferredSourceId.value;
+      targetId = fallbackId || "";
       void router.replace(fallbackId ? `/source/${fallbackId}` : "/");
-      return;
     }
   }
-  if (activeSourceId.value && activePlugin.value?.enabled) {
-    document.title = `${activePlugin.value.title} ${PRODUCT.productName}`;
+  const targetPlugin = targetId ? sources.getPlugin(targetId) : undefined;
+  if (targetId && targetPlugin?.enabled) {
+    document.title = `${targetPlugin.title} ${PRODUCT.productName}`;
     readingProgress.value = getAllReadingProgress();
-    void sources.recordSourceVisit(activeSourceId.value);
-    await sources.loadList(activeSourceId.value);
+    void sources.recordSourceVisit(targetId);
+    await sources.loadList(targetId);
   } else {
     document.title = PRODUCT.productName;
   }
@@ -155,6 +161,47 @@ let skipFirstActivatedLoad = false;
 const renderedCount = ref(INITIAL_CARD_BATCH);
 let cardBatchRafId: number | null = null;
 
+function isSplitPaneScrollActive(): boolean {
+  return typeof window !== "undefined" && window.innerWidth >= 1100 && Boolean(cardsScrollerRef.value);
+}
+
+function getOverviewScrollTop(): number {
+  if (isSplitPaneScrollActive() && cardsScrollerRef.value) {
+    return cardsScrollerRef.value.scrollTop;
+  }
+  return getAppScrollTop();
+}
+
+function scrollOverviewTo(top: number, resetRail = false): void {
+  if (cardsScrollerRef.value) {
+    cardsScrollerRef.value.scrollTo({ top, behavior: "auto" });
+  }
+  if (resetRail && typeof document !== "undefined") {
+    document
+      .querySelector<HTMLElement>(".overview-rail-scroll-body")
+      ?.scrollTo({ top: 0, behavior: "auto" });
+  }
+  if (!isSplitPaneScrollActive() || top === 0) {
+    scrollAppTo({ top: isSplitPaneScrollActive() ? 0 : top, behavior: "auto" });
+  }
+}
+
+function onOverviewBlankWheel(event: WheelEvent): void {
+  if (!isSplitPaneScrollActive() || !cardsScrollerRef.value) return;
+  if (event.ctrlKey || event.metaKey || event.defaultPrevented || event.deltaY === 0) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (!target) return;
+  if (
+    target.closest(".overview-rail") ||
+    target.closest(".overview-cards-scroller") ||
+    target.closest(".app-select-menu") ||
+    target.closest("dialog")
+  ) {
+    return;
+  }
+  cardsScrollerRef.value.scrollBy({ top: event.deltaY, behavior: "auto" });
+}
+
 function cancelCardBatchRaf() {
   if (cardBatchRafId !== null && typeof cancelAnimationFrame === "function") {
     cancelAnimationFrame(cardBatchRafId);
@@ -163,7 +210,7 @@ function cancelCardBatchRaf() {
 }
 
 onBeforeRouteLeave(() => {
-  savedScrollTop = getAppScrollTop();
+  savedScrollTop = getOverviewScrollTop();
   savedScrollSourceId = activeSourceId.value;
 });
 
@@ -199,6 +246,7 @@ onActivated(() => {
     lastActiveSourceId.value = currentSource;
     savedScrollTop = 0;
     savedScrollSourceId = currentSource;
+    selectedProfile.value = "all";
     selectedWorkspace.value = "all";
     filterMode.value = "all";
     sortMode.value = "recent";
@@ -206,7 +254,7 @@ onActivated(() => {
     quickQuery.value = "";
     renderedCount.value = INITIAL_CARD_BATCH;
     includeCli.value = loadCliScopePreference(currentSource);
-    scrollAppTo({ top: 0, behavior: "auto" });
+    scrollOverviewTo(0, true);
     void ensureActiveSourceLoaded();
     scheduleCardBatch();
     return;
@@ -216,9 +264,9 @@ onActivated(() => {
   if (renderedCount.value < displayedItems.value.length) scheduleCardBatch();
   if (savedScrollSourceId === currentSource && savedScrollTop > 0) {
     const targetTop = savedScrollTop;
-    scrollAppTo({ top: targetTop, behavior: "auto" });
+    scrollOverviewTo(targetTop);
     if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => { if (isPageActive.value) scrollAppTo({ top: targetTop, behavior: "auto" }); });
+      requestAnimationFrame(() => { if (isPageActive.value) scrollOverviewTo(targetTop); });
     }
   }
 });
@@ -230,13 +278,14 @@ watch(() => [activeSourceId.value, sources.enabledPlugins.value.map((p) => p.id)
   if (switchedSource) {
     savedScrollTop = 0;
     savedScrollSourceId = nextSource;
+    selectedProfile.value = "all";
     selectedWorkspace.value = "all";
     filterMode.value = "all";
     sortMode.value = "recent";
     sortOrder.value = "desc";
     quickQuery.value = "";
     renderedCount.value = INITIAL_CARD_BATCH;
-    scrollAppTo({ top: 0, behavior: "auto" });
+    scrollOverviewTo(0, true);
   }
   includeCli.value = loadCliScopePreference(nextSource || "");
   void ensureActiveSourceLoaded();
@@ -276,12 +325,68 @@ const hasAnyGrounding = computed(() => Boolean(activePlugin.value?.capabilities.
 const hasAnyAttachments = computed(() => attachmentCount.value > 0);
 const hasAnyNotes = computed(() => bucket.value.items.some((it) => Boolean(it.meta.note.trim())));
 
+const profileGroups = computed<WorkspaceRailGroup[]>(() => {
+  const profiles = (activePlugin.value?.storageProfiles ?? []).filter(
+    (p) => p.origin === "primary" || p.enabled !== false,
+  );
+  if (profiles.length < 2) return [];
+  const rawCountByProfile = new Map<string, number>();
+  for (const item of bucket.value.items) {
+    if (item.archived || (item.threadKind && item.threadKind !== "user")) continue;
+    const pid = item.storageProfileId || "primary";
+    rawCountByProfile.set(pid, (rawCountByProfile.get(pid) ?? 0) + 1);
+  }
+  const visibleCountByProfile = new Map<string, number>();
+  for (const item of activeUserItems.value) {
+    const pid = item.storageProfileId || "primary";
+    visibleCountByProfile.set(pid, (visibleCountByProfile.get(pid) ?? 0) + 1);
+  }
+  const cliExcluded =
+    Boolean(activePlugin.value?.capabilities.supportsCliScope) && !includeCli.value;
+  const activeProfiles = profiles.filter((p) => {
+    const visible = visibleCountByProfile.get(p.id) ?? 0;
+    const rawTotal = rawCountByProfile.get(p.id) ?? 0;
+    if (p.origin === "discovered") {
+      return visible > 0;
+    }
+    if (p.origin === "manual" && cliExcluded && rawTotal > 0 && visible === 0) {
+      return false;
+    }
+    if (p.defaultChannel === "cli" && cliExcluded) {
+      return false;
+    }
+    return p.dirExists || visible > 0;
+  });
+  if (activeProfiles.length < 2) return [];
+  return [
+    {
+      id: "all",
+      label: "全部档案",
+      fullPath: "",
+      count: activeUserItems.value.length,
+    },
+    ...activeProfiles.map((p) => ({
+      id: p.id,
+      label: p.label,
+      fullPath: p.rootDir,
+      count: visibleCountByProfile.get(p.id) ?? 0,
+    })),
+  ];
+});
+
+watch(profileGroups, (groups) => {
+  if (selectedProfile.value === "all") return;
+  if (!groups.some((g) => g.id === selectedProfile.value)) {
+    selectedProfile.value = "all";
+  }
+});
+
 const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
   if (!activePlugin.value?.capabilities.supportsWorkspaceCwd) return [];
   const map = new Map<string, { rawPath: string; count: number; latestAt: string }>();
   let noCwdCount = 0;
   for (const item of activeUserItems.value) {
-    const key = normalizeWorkspaceKey(item.cwd);
+    const key = normalizeWorkspaceKey(item);
     if (!key) {
       noCwdCount += 1;
       continue;
@@ -341,6 +446,7 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
 watch(workspaceGroups, (groups) => {
   if (selectedWorkspace.value === "all") return;
   if (!groups.some((g) => g.id === selectedWorkspace.value)) {
+    selectedProfile.value = "all";
     selectedWorkspace.value = "all";
   }
 });
@@ -357,11 +463,16 @@ const parsedQuickDeepLink = computed(() =>
 const filteredItems = computed(() => {
   const q = quickQuery.value.trim().toLowerCase();
   const excludeCli = Boolean(activePlugin.value?.capabilities.supportsCliScope) && !includeCli.value;
+  const profFilter = selectedProfile.value;
   const wsFilter = selectedWorkspace.value;
   const list = bucket.value.items.filter((item) => {
     if (excludeCli && item.clientChannel === "cli") return false;
+    if (profFilter !== "all") {
+      const pid = item.storageProfileId || "primary";
+      if (pid !== profFilter) return false;
+    }
     if (wsFilter !== "all" && activePlugin.value?.capabilities.supportsWorkspaceCwd) {
-      const key = normalizeWorkspaceKey(item.cwd);
+      const key = normalizeWorkspaceKey(item);
       if (wsFilter === "__none__") {
         if (key) return false;
       } else if (key !== wsFilter) {
@@ -419,7 +530,7 @@ function scheduleCardBatch() {
   });
 }
 
-watch(() => [selectedWorkspace.value, filterMode.value, sortMode.value, sortOrder.value, quickQuery.value, includeCli.value, displayLimit.value], () => {
+watch(() => [selectedProfile.value, selectedWorkspace.value, filterMode.value, sortMode.value, sortOrder.value, quickQuery.value, includeCli.value, displayLimit.value], () => {
   renderedCount.value = INITIAL_CARD_BATCH;
   scheduleCardBatch();
 });
@@ -526,6 +637,7 @@ async function submitArchiveDir() {
   dirError.value = "";
   try {
     await sources.configurePlugin(activeSourceId.value, { rootDir: dirInput.value });
+    selectedProfile.value = "all";
     selectedWorkspace.value = "all";
     filterMode.value = "all";
     dirDialogOpen.value = false;
@@ -589,31 +701,20 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
     </button>
   </div>
 
-  <div v-else-if="activePlugin" class="overview-page-stack">
-    <div v-if="importNotice" class="md3e-alert md3e-alert--info">
-      {{ importNotice }}
-    </div>
-
-    <div
-      v-if="activeUserItems.length > 0"
-      class="md3e-collapse"
-      :class="{ 'is-open': analyticsOpen }"
-    >
-      <div class="md3e-collapse-inner">
-        <div class="overview-analytics-drawer">
-          <MetricBentoGrid :plugin="activePlugin" :bucket="bucket" :active-items="activeUserItems" />
-          <ConversationBreakdownCard :plugin="activePlugin" :items="activeUserItems" />
-        </div>
-      </div>
-    </div>
-
+  <div
+    v-else-if="activePlugin"
+    class="overview-page-stack"
+    @wheel="onOverviewBlankWheel"
+  >
     <div class="overview-workspace-shell">
       <OverviewFilterRail
         :plugin="activePlugin"
+        :profile-groups="profileGroups"
+        :selected-profile="selectedProfile"
         :workspace-groups="workspaceGroups"
         :selected-workspace="selectedWorkspace"
         :filter-mode="filterMode"
-        :active-count="bucket.counts.active"
+        :active-count="activeTotals.conversations"
         :starred-count="starredCount"
         :thought-count="thoughtCount"
         :grounding-count="groundingCount"
@@ -629,6 +730,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
         :include-cli="includeCli"
         :cli-count="cliCount"
         :refreshing="bucket.loadingList"
+        @update:selected-profile="selectedProfile = $event"
         @update:selected-workspace="selectedWorkspace = $event"
         @update:filter-mode="filterMode = $event as FilterMode"
         @update:include-cli="setIncludeCli"
@@ -640,81 +742,105 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
       />
 
       <section class="overview-main-column">
-        <OverviewFilterToolbar
-          :plugin="activePlugin"
-          :workspace-groups="workspaceGroups"
-          :selected-workspace="selectedWorkspace"
-          :filter-mode="filterMode"
-          :active-count="bucket.counts.active"
-          :archived-count="bucket.counts.archived"
-          :internal-count="bucket.counts.internal"
-          :has-any-thoughts="hasAnyThoughts"
-          :has-any-grounding="hasAnyGrounding"
-          :has-any-attachments="hasAnyAttachments"
-          :has-any-notes="hasAnyNotes"
-          :all-tags="allTags"
-          :include-cli="includeCli"
-          :cli-count="cliCount"
-          :quick-query="quickQuery"
-          :sort-mode="sortMode"
-          :sort-options="sortOptions"
-          :sort-order="sortOrder"
-          :sort-order-options="sortOrderOptions"
-          :display-limit="displayLimit"
-          :limit-options="limitOptions"
-          :refreshing="bucket.loadingList"
-          @update:selected-workspace="selectedWorkspace = $event"
-          @update:filter-mode="filterMode = $event as FilterMode"
-          @update:include-cli="setIncludeCli"
-          @update:quick-query="quickQuery = $event"
-          @update:sort-mode="setSortMode($event as SortMode)"
-          @update:sort-order="sortOrder = $event as SortOrder"
-          @update:display-limit="displayLimit = $event as DisplayLimit"
-          @quick-enter="parsedQuickDeepLink && void openByDeepLink(quickQuery)"
-          @open-create="createDialogOpen = true"
-          @open-dir="openDirDialog"
-          @open-link="linkInput = ''; linkError = ''; linkDialogOpen = true"
-          @refresh="sources.loadList(activeSourceId, true)"
-          @import-files="handleImportFiles"
-        />
+        <div class="overview-toolbar-pinned">
+          <div v-if="importNotice" class="md3e-alert md3e-alert--info" style="margin-bottom: 10px">
+            {{ importNotice }}
+          </div>
 
-        <div v-if="parsedQuickDeepLink" class="md3e-alert md3e-alert--info" style="margin-bottom: 16px">
-          <span>检测到对话 ID：<code>{{ parsedQuickDeepLink.extractedId }}</code></span>
-          <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="openByDeepLink(quickQuery)">直达打开阅读页</button>
-        </div>
-
-        <div v-if="bucket.listError" class="md3e-alert md3e-alert--error">
-          <span>{{ bucket.listError }}</span>
-          <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="sources.loadList(activePlugin.id, true)">重试</button>
-        </div>
-
-        <div v-else-if="bucket.loadingList && bucket.items.length === 0" class="loading-state">
-          <AppSpinner label="加载对话列表" />
-          <span>正在解析本地 {{ activePlugin.name }} 对话记录...</span>
-        </div>
-
-        <div v-else-if="!bucket.dirExists && bucket.items.length === 0" class="md3e-alert">
-          <span>
-            <template v-if="bucket.archiveDir">
-              当前数据源目录不存在（<code>{{ bucket.archiveDir }}</code>），可点击「切换目录」或打开右上角插件管理调整。
-            </template>
-            <template v-else>
-              当前数据源尚未指定本地会话文件夹，可点击「切换目录」或在插件管理中配置路径。
-            </template>
-          </span>
-          <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="openDirDialog">切换目录</button>
-        </div>
-
-        <div v-else-if="displayedItems.length === 0" class="md3e-alert">没有符合当前筛选条件的记录。</div>
-
-        <div v-else class="conversation-grid">
-          <OverviewConversationCard
-            v-for="item in visibleCards"
-            :key="item.id"
-            :item="item"
-            :progress="progressEntry(item)"
-            @toggle-star="(s, i) => void sources.toggleStar(s, i)"
+          <OverviewFilterToolbar
+            :plugin="activePlugin"
+            :profile-groups="profileGroups"
+            :selected-profile="selectedProfile"
+            :workspace-groups="workspaceGroups"
+            :selected-workspace="selectedWorkspace"
+            :filter-mode="filterMode"
+            :active-count="activeTotals.conversations"
+            :archived-count="bucket.counts.archived"
+            :internal-count="bucket.counts.internal"
+            :has-any-thoughts="hasAnyThoughts"
+            :has-any-grounding="hasAnyGrounding"
+            :has-any-attachments="hasAnyAttachments"
+            :has-any-notes="hasAnyNotes"
+            :all-tags="allTags"
+            :include-cli="includeCli"
+            :cli-count="cliCount"
+            :quick-query="quickQuery"
+            :sort-mode="sortMode"
+            :sort-options="sortOptions"
+            :sort-order="sortOrder"
+            :sort-order-options="sortOrderOptions"
+            :display-limit="displayLimit"
+            :limit-options="limitOptions"
+            :refreshing="bucket.loadingList"
+            @update:selected-profile="selectedProfile = $event"
+            @update:selected-workspace="selectedWorkspace = $event"
+            @update:filter-mode="filterMode = $event as FilterMode"
+            @update:include-cli="setIncludeCli"
+            @update:quick-query="quickQuery = $event"
+            @update:sort-mode="setSortMode($event as SortMode)"
+            @update:sort-order="sortOrder = $event as SortOrder"
+            @update:display-limit="displayLimit = $event as DisplayLimit"
+            @quick-enter="parsedQuickDeepLink && void openByDeepLink(quickQuery)"
+            @open-create="createDialogOpen = true"
+            @open-dir="openDirDialog"
+            @open-link="linkInput = ''; linkError = ''; linkDialogOpen = true"
+            @refresh="sources.loadList(activeSourceId, true)"
+            @import-files="handleImportFiles"
           />
+
+          <div v-if="parsedQuickDeepLink" class="md3e-alert md3e-alert--info" style="margin-bottom: 10px">
+            <span>检测到对话 ID：<code>{{ parsedQuickDeepLink.extractedId }}</code></span>
+            <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="openByDeepLink(quickQuery)">直达打开阅读页</button>
+          </div>
+        </div>
+
+        <div ref="cardsScrollerRef" class="overview-cards-scroller">
+          <div
+            v-if="activeUserItems.length > 0"
+            class="md3e-collapse"
+            :class="{ 'is-open': analyticsOpen }"
+          >
+            <div class="md3e-collapse-inner">
+              <div class="overview-analytics-drawer">
+                <MetricBentoGrid :plugin="activePlugin" :bucket="bucket" :active-items="activeUserItems" />
+                <ConversationBreakdownCard :plugin="activePlugin" :items="activeUserItems" />
+              </div>
+            </div>
+          </div>
+
+          <div v-if="bucket.listError" class="md3e-alert md3e-alert--error">
+            <span>{{ bucket.listError }}</span>
+            <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="sources.loadList(activePlugin.id, true)">重试</button>
+          </div>
+
+          <div v-else-if="bucket.loadingList && bucket.items.length === 0" class="loading-state">
+            <AppSpinner label="加载对话列表" />
+            <span>正在解析本地 {{ activePlugin.name }} 对话记录...</span>
+          </div>
+
+          <div v-else-if="!bucket.dirExists && bucket.items.length === 0" class="md3e-alert">
+            <span>
+              <template v-if="bucket.archiveDir">
+                当前数据源目录不存在（<code>{{ bucket.archiveDir }}</code>），可点击「切换目录」或打开右上角插件管理调整。
+              </template>
+              <template v-else>
+                当前数据源尚未指定本地会话文件夹，可点击「切换目录」或在插件管理中配置路径。
+              </template>
+            </span>
+            <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="openDirDialog">切换目录</button>
+          </div>
+
+          <div v-else-if="displayedItems.length === 0" class="md3e-alert">没有符合当前筛选条件的记录。</div>
+
+          <div v-else class="conversation-grid">
+            <OverviewConversationCard
+              v-for="item in visibleCards"
+              :key="item.id"
+              :item="item"
+              :progress="progressEntry(item)"
+              @toggle-star="(s, i) => void sources.toggleStar(s, i)"
+            />
+          </div>
         </div>
       </section>
     </div>
@@ -743,6 +869,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
       :open="createDialogOpen"
       mode="direct"
       :initial-source-id="activeSourceId"
+      :initial-storage-profile-id="selectedProfile !== 'all' ? selectedProfile : ''"
       :initial-workspace-mode="selectedWorkspace === '__none__' ? 'scratch' : undefined"
       :initial-cwd="selectedWorkspace !== 'all' && selectedWorkspace !== '__none__' ? (workspaceGroups.find((g) => g.id === selectedWorkspace)?.fullPath || '') : ''"
       @close="createDialogOpen = false"

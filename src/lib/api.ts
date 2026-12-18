@@ -70,7 +70,7 @@ export function fetchSourcesStatus(): Promise<SourcesStatusResponse> {
 
 export function updateSourcePlugin(
   sourceId: SourceId,
-  patch: { enabled?: boolean; rootDir?: string },
+  patch: { enabled?: boolean; rootDir?: string; extraRootDirs?: string[] },
 ): Promise<{ updated: SourcePluginSummary; status: SourcesStatusResponse }> {
   return requestJson(`/api/sources/${encodeURIComponent(sourceId)}`, {
     method: "PATCH",
@@ -222,8 +222,9 @@ export function fetchActiveTasks() {
   return requestJson<ActiveTaskProbe>("/api/system/active-tasks");
 }
 
-export function fetchPlugins(): Promise<PluginsListResponse> {
-  return requestJson<PluginsListResponse>("/api/plugins");
+export function fetchPlugins(options?: { counts?: boolean }): Promise<PluginsListResponse> {
+  const qs = options?.counts ? "?counts=1" : "";
+  return requestJson<PluginsListResponse>(`/api/plugins${qs}`);
 }
 
 export function patchPluginPackage(
@@ -320,6 +321,7 @@ export function createConversationViaMailbox(body: {
   targetSource: Harness;
   targetCwd?: string;
   workspaceMode?: import("../../shared/types").CreateWorkspaceMode;
+  targetStorageProfileId?: string;
   content: string;
   targetModel?: string;
   targetEffort?: string;
@@ -407,6 +409,7 @@ export function removeExternalThemePack(
 export interface UserPreferencesResponse {
   onboardingCompleted: boolean;
   lastSeenVersion: string;
+  lastSeenNoticeId: string;
   createWorkspaceMode: import("../../shared/types").CreateWorkspaceMode;
   updatedAt: string;
 }
@@ -418,6 +421,7 @@ export function fetchUserPreferences(): Promise<UserPreferencesResponse> {
 export function patchUserPreferences(patch: {
   onboardingCompleted?: boolean;
   lastSeenVersion?: string;
+  lastSeenNoticeId?: string;
   createWorkspaceMode?: import("../../shared/types").CreateWorkspaceMode;
 }): Promise<UserPreferencesResponse> {
   return requestJson<UserPreferencesResponse>("/api/preferences", {
@@ -425,4 +429,12 @@ export function patchUserPreferences(patch: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
+}
+
+export function fetchReleaseNotes(): Promise<
+  import("../../shared/release-notes").ResolvedReleaseNotesCard
+> {
+  return requestJson<import("../../shared/release-notes").ResolvedReleaseNotesCard>(
+    "/api/release-notes",
+  );
 }

@@ -363,7 +363,10 @@ export function useSourcesStore() {
     state.statusError = "";
     const run = (async () => {
       try {
-        const status = await fetchSourcesStatus();
+        const [status] = await Promise.all([
+          fetchSourcesStatus(),
+          loadUsageStats(),
+        ]);
         state.plugins = status.sources;
         state.statusLoaded = true;
       } catch (err) {
@@ -376,7 +379,6 @@ export function useSourcesStore() {
     })();
     inFlightStatusPromise = run;
     await run;
-    await loadUsageStats();
     void loadPackages();
     void loadMcpStatus(force);
     void loadMailbox();
@@ -402,12 +404,23 @@ export function useSourcesStore() {
     }
   }
 
-  async function loadPackages(): Promise<void> {
+  async function loadPackages(options?: { counts?: boolean }): Promise<void> {
     state.loadingPackages = true;
     try {
-      const res = await fetchPlugins();
+      const res = await fetchPlugins(options);
       state.packages = res.plugins;
       state.packageErrors = res.errors;
+      if (options?.counts) {
+        const byId = new Map(
+          res.plugins
+            .filter((p) => p.kind === "source" && p.storageProfiles)
+            .map((p) => [p.id, p.storageProfiles!]),
+        );
+        for (const src of state.plugins) {
+          const nextProfiles = byId.get(src.id);
+          if (nextProfiles) src.storageProfiles = nextProfiles;
+        }
+      }
     } catch {
       // keep previous package snapshot if transient fetch fails
     } finally {
@@ -669,7 +682,7 @@ export function useSourcesStore() {
 
   async function configurePlugin(
     sourceId: SourceId,
-    patch: { enabled?: boolean; rootDir?: string },
+    patch: { enabled?: boolean; rootDir?: string; extraRootDirs?: string[] },
   ): Promise<SourcePluginSummary> {
     const { updated, status } = await updateSourcePlugin(sourceId, patch);
     state.plugins = status.sources;
@@ -677,7 +690,11 @@ export function useSourcesStore() {
     if (!updated.enabled) {
       delete state.buckets[sourceId];
       clearSourceDetailCache(sourceId, false);
-    } else if (patch.rootDir !== undefined || patch.enabled === true) {
+    } else if (
+      patch.rootDir !== undefined ||
+      patch.extraRootDirs !== undefined ||
+      patch.enabled === true
+    ) {
       const bucket = ensureBucket(sourceId);
       clearSourceDetailCache(sourceId, true);
       bucket.items = [];
@@ -730,9 +747,15 @@ export function useSourcesStore() {
       res.plugin.grantedPermissions.includes("read_sessions");
     const shouldReload =
       patch.rootDir !== undefined ||
+      patch.extraRootDirs !== undefined ||
+      patch.disabledProfileIds !== undefined ||
+      patch.profileAliases !== undefined ||
       patch.enabled === true ||
       readPermChanged;
     await refreshSourceAfterPackageChange(res.plugin, shouldReload);
+    if (shouldReload) {
+      void loadPackages({ counts: true });
+    }
     void loadMcpStatus(true);
     void loadClientConnections();
     return res.plugin;

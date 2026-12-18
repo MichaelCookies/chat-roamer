@@ -12,6 +12,8 @@ export interface WorkspaceRailGroup {
 
 defineProps<{
   plugin: SourcePluginSummary;
+  profileGroups: WorkspaceRailGroup[];
+  selectedProfile: string;
   workspaceGroups: WorkspaceRailGroup[];
   selectedWorkspace: string;
   filterMode: string;
@@ -34,6 +36,7 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "update:selectedProfile": [profileId: string];
   "update:selectedWorkspace": [wsId: string];
   "update:filterMode": [mode: string];
   "update:includeCli": [val: boolean];
@@ -62,68 +65,124 @@ function onFileSelected(event: Event) {
 <template>
   <aside class="overview-rail" aria-label="对话操作与目录筛选">
     <div class="overview-rail-card">
-      <div class="overview-rail-actions">
-        <button
-          v-if="plugin.capabilities.supportsCreateConversation"
-          type="button"
-          class="md3e-btn md3e-btn--filled md3e-btn--sm overview-rail-create-btn"
-          @click="emit('openCreate')"
-        >
-          <AppIcon name="plus" :size="16" />
-          <span>新建对话</span>
-        </button>
-
-        <div class="overview-rail-quick-grid">
+      <div class="overview-rail-fixed-top">
+        <div class="overview-rail-actions">
           <button
+            v-if="plugin.capabilities.supportsCreateConversation"
             type="button"
-            class="reader-text-trigger overview-rail-quick-btn"
-            :disabled="refreshing"
-            @click="emit('refresh')"
+            class="md3e-btn md3e-btn--filled md3e-btn--sm overview-rail-create-btn"
+            @click="emit('openCreate')"
           >
-            <AppIcon
-              name="refresh"
-              :size="14"
-              :class="{ 'reader-refresh-icon is-spinning-inline': refreshing }"
-            />
-            <span>{{ refreshing ? "扫描中" : "刷新" }}</span>
+            <AppIcon name="plus" :size="16" />
+            <span>新建对话</span>
           </button>
 
-          <button
-            type="button"
-            class="reader-text-trigger overview-rail-quick-btn"
-            @click="emit('openDir')"
-          >
-            <AppIcon name="tune" :size="14" />
-            <span>切换目录</span>
-          </button>
-
-          <button
-            v-if="plugin.capabilities.supportsDeepLink"
-            type="button"
-            class="reader-text-trigger overview-rail-quick-btn"
-            @click="emit('openLink')"
-          >
-            <AppIcon name="link" :size="14" />
-            <span>链接直达</span>
-          </button>
-
-          <template v-if="plugin.capabilities.supportsClientFileImport">
+          <div class="overview-rail-quick-grid">
             <button
               type="button"
               class="reader-text-trigger overview-rail-quick-btn"
-              @click="triggerFileImport"
+              :disabled="refreshing"
+              @click="emit('refresh')"
             >
-              <AppIcon name="upload" :size="14" />
-              <span>载入文件</span>
+              <AppIcon
+                name="refresh"
+                :size="14"
+                :class="{ 'reader-refresh-icon is-spinning-inline': refreshing }"
+              />
+              <span>{{ refreshing ? "扫描中" : "刷新" }}</span>
             </button>
-            <input
-              ref="fileInputRef"
-              type="file"
-              multiple
-              hidden
-              @change="onFileSelected"
+
+            <button
+              type="button"
+              class="reader-text-trigger overview-rail-quick-btn"
+              @click="emit('openDir')"
+            >
+              <AppIcon name="tune" :size="14" />
+              <span>切换目录</span>
+            </button>
+
+            <button
+              v-if="plugin.capabilities.supportsDeepLink"
+              type="button"
+              class="reader-text-trigger overview-rail-quick-btn"
+              @click="emit('openLink')"
+            >
+              <AppIcon name="link" :size="14" />
+              <span>链接直达</span>
+            </button>
+
+            <template v-if="plugin.capabilities.supportsClientFileImport">
+              <button
+                type="button"
+                class="reader-text-trigger overview-rail-quick-btn"
+                @click="triggerFileImport"
+              >
+                <AppIcon name="upload" :size="14" />
+                <span>载入文件</span>
+              </button>
+              <input
+                ref="fileInputRef"
+                type="file"
+                multiple
+                hidden
+                @change="onFileSelected"
+              />
+            </template>
+          </div>
+        </div>
+
+        <label
+          v-if="plugin.capabilities.supportsCliScope"
+          class="filter-cli-checkbox overview-rail-cli-check"
+          :class="{ 'is-checked': includeCli }"
+          title="切换是否在统计与列表中包含 CLI 会话"
+        >
+          <input
+            type="checkbox"
+            class="filter-cli-checkbox-input"
+            :checked="includeCli"
+            @change="emit('update:includeCli', ($event.target as HTMLInputElement).checked)"
+          />
+          <span class="filter-cli-checkbox-box" aria-hidden="true">
+            <AppIcon v-if="includeCli" name="check" :size="13" />
+          </span>
+          <span class="overview-rail-item-label">{{ plugin.capabilities.cliScopeLabel || "包含 CLI 会话" }}</span>
+          <span v-if="cliCount > 0" class="overview-rail-item-count md3e-tabular">{{ cliCount }}</span>
+        </label>
+      </div>
+
+      <div class="overview-rail-scroll-body">
+        <div
+          v-if="profileGroups.length > 1"
+          class="overview-rail-section"
+        >
+        <div class="overview-rail-caption">来源档案</div>
+        <div class="overview-rail-list" role="listbox" aria-label="来源档案筛选">
+          <button
+            v-for="prof in profileGroups"
+            :key="prof.id"
+            type="button"
+            role="option"
+            :aria-selected="selectedProfile === prof.id"
+            class="overview-rail-item"
+            :class="{ 'is-active': selectedProfile === prof.id }"
+            :title="prof.fullPath || prof.label"
+            @click="
+              emit(
+                'update:selectedProfile',
+                selectedProfile === prof.id && prof.id !== 'all' ? 'all' : prof.id,
+              )
+            "
+          >
+            <AppIcon
+              :name="prof.id === 'all' ? 'list' : 'folder'"
+              :size="15"
             />
-          </template>
+            <span class="overview-rail-item-label">
+              {{ prof.label }}
+            </span>
+            <span class="overview-rail-item-count md3e-tabular">{{ prof.count }}</span>
+          </button>
         </div>
       </div>
 
@@ -260,25 +319,6 @@ function onFileSelected(event: Event) {
             <span class="overview-rail-item-count md3e-tabular">{{ internalCount }}</span>
           </button>
         </div>
-
-        <label
-          v-if="plugin.capabilities.supportsCliScope"
-          class="filter-cli-checkbox overview-rail-cli-check"
-          :class="{ 'is-checked': includeCli }"
-          title="切换是否在统计与列表中包含 CLI 会话"
-        >
-          <input
-            type="checkbox"
-            class="filter-cli-checkbox-input"
-            :checked="includeCli"
-            @change="emit('update:includeCli', ($event.target as HTMLInputElement).checked)"
-          />
-          <span class="filter-cli-checkbox-box" aria-hidden="true">
-            <AppIcon v-if="includeCli" name="check" :size="13" />
-          </span>
-          <span class="overview-rail-item-label">{{ plugin.capabilities.cliScopeLabel || "包含 CLI 会话" }}</span>
-          <span v-if="cliCount > 0" class="overview-rail-item-count md3e-tabular">{{ cliCount }}</span>
-        </label>
       </div>
 
       <div v-if="allTags.length > 0" class="overview-rail-section">
@@ -295,6 +335,7 @@ function onFileSelected(event: Event) {
             <span class="overview-rail-item-label">#{{ tag }}</span>
           </button>
         </div>
+      </div>
       </div>
     </div>
   </aside>

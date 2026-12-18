@@ -258,6 +258,12 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
                 {{ sourceLabel(hit.source) }}
               </span>
               <span
+                v-if="hit.storageProfileLabel"
+                class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+              >
+                {{ hit.storageProfileLabel }}
+              </span>
+              <span
                 v-if="hit.clientChannel === 'cli'"
                 style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)"
               >

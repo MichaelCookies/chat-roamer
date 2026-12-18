@@ -32,6 +32,9 @@ const globalNotice = ref("");
 const canPickDirectory = computed(() =>
   Boolean(typeof window !== "undefined" && window.archiveDesktop?.pickDirectory),
 );
+const canOpenDirectoryPath = computed(() =>
+  Boolean(typeof window !== "undefined" && window.archiveDesktop?.openDirectoryPath),
+);
 
 const sourcePackages = computed(() => sources.state.packages.filter((p) => p.kind === "source"));
 const exporterPackages = computed(() => sources.state.packages.filter((p) => p.kind === "exporter"));
@@ -56,7 +59,7 @@ watch(
     confirmRemoveId.value = "";
     for (const k of Object.keys(dismissedErrorIds)) delete dismissedErrorIds[k];
     syncDrafts(sources.state.packages, true);
-    void sources.loadPackages().then(() => syncDrafts(sources.state.packages, true));
+    void sources.loadPackages({ counts: true }).then(() => syncDrafts(sources.state.packages, true));
   },
   { immediate: true },
 );
@@ -126,6 +129,105 @@ async function saveRootDir(pluginId: string) {
     errorById[pluginId] = err instanceof Error ? err.message : "更新目录路径失败";
   } finally {
     busyIds[pluginId] = false;
+  }
+}
+
+async function addExtraDir(pkg: PluginPackageSummary, dirPath: string) {
+  const trimmed = dirPath.trim();
+  if (!trimmed) return;
+  const current = pkg.extraRootDirs ?? [];
+  if (current.includes(trimmed)) return;
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  try {
+    await sources.updatePluginPackage(pkg.id, {
+      extraRootDirs: [...current, trimmed],
+    });
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "添加附加目录失败";
+  } finally {
+    busyIds[pkg.id] = false;
+  }
+}
+
+async function chooseExtraDirInDesktop(pkg: PluginPackageSummary) {
+  const picked = await window.archiveDesktop?.pickDirectory?.(pkg.rootDir || "");
+  if (!picked) return;
+  await addExtraDir(pkg, picked);
+}
+
+async function removeExtraDir(pkg: PluginPackageSummary, targetDir: string) {
+  const current = pkg.extraRootDirs ?? [];
+  const next = current.filter((d) => d !== targetDir);
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  try {
+    await sources.updatePluginPackage(pkg.id, {
+      extraRootDirs: next,
+    });
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "移除附加目录失败";
+  } finally {
+    busyIds[pkg.id] = false;
+  }
+}
+
+async function toggleProfileEnabled(
+  pkg: PluginPackageSummary,
+  profileId: string,
+  nextEnabled: boolean,
+) {
+  if (!profileId || profileId === "primary") return;
+  const current = new Set(pkg.disabledProfileIds ?? []);
+  if (nextEnabled) current.delete(profileId);
+  else current.add(profileId);
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  try {
+    await sources.updatePluginPackage(pkg.id, {
+      disabledProfileIds: Array.from(current),
+    });
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "更新目录状态失败";
+  } finally {
+    busyIds[pkg.id] = false;
+  }
+}
+
+async function saveProfileAlias(
+  pkg: PluginPackageSummary,
+  profileId: string,
+  alias: string,
+) {
+  if (!profileId) return;
+  const nextAliases: Record<string, string> = { ...(pkg.profileAliases ?? {}) };
+  const trimmed = alias.trim().slice(0, 48);
+  if (trimmed) nextAliases[profileId] = trimmed;
+  else delete nextAliases[profileId];
+  busyIds[pkg.id] = true;
+  errorById[pkg.id] = "";
+  try {
+    await sources.updatePluginPackage(pkg.id, {
+      profileAliases: nextAliases,
+    });
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "保存目录别名失败";
+  } finally {
+    busyIds[pkg.id] = false;
+  }
+}
+
+async function openProfileDir(pkg: PluginPackageSummary, dirPath: string) {
+  const opener = window.archiveDesktop?.openDirectoryPath;
+  if (!opener || !dirPath.trim()) return;
+  errorById[pkg.id] = "";
+  try {
+    const res = await opener(dirPath);
+    if (res && !res.ok && res.error) {
+      errorById[pkg.id] = res.error;
+    }
+  } catch (err) {
+    errorById[pkg.id] = err instanceof Error ? err.message : "无法打开文件夹";
   }
 }
 
@@ -240,7 +342,7 @@ async function handleGithubInstall() {
 
 <template>
   <AppDialog :open="open" title="插件中心" @close="emit('close')">
-    <div style="display: grid; gap: 16px">
+    <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0">
       <div class="md3e-connected-group" role="tablist" aria-label="插件分类">
         <button
           type="button"
@@ -326,7 +428,7 @@ async function handleGithubInstall() {
         <div
           v-if="activeTab === 'sources' || activeTab === 'exporters'"
           :key="activeTab"
-          style="display: grid; gap: 14px"
+          style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0"
         >
           <div
             v-if="currentList.length === 0"
@@ -356,11 +458,18 @@ async function handleGithubInstall() {
             :reloaded-hint="reloadedHintId === pkg.id"
             :confirming-remove="confirmRemoveId === pkg.id"
             :can-pick-directory="canPickDirectory"
+            :can-open-directory-path="canOpenDirectoryPath"
             @update:dir-draft="dirDrafts[pkg.id] = $event"
             @toggle-enabled="toggleEnabled(pkg)"
             @toggle-permission="togglePermission(pkg, $event)"
             @choose-dir="chooseDirInDesktop(pkg.id)"
             @save-root-dir="saveRootDir(pkg.id)"
+            @add-extra-dir="addExtraDir(pkg, $event)"
+            @choose-extra-dir="chooseExtraDirInDesktop(pkg)"
+            @remove-extra-dir="removeExtraDir(pkg, $event)"
+            @toggle-profile-enabled="(pid, en) => toggleProfileEnabled(pkg, pid, en)"
+            @save-profile-alias="(pid, alias) => saveProfileAlias(pkg, pid, alias)"
+            @open-profile-dir="openProfileDir(pkg, $event)"
             @reload="handleReload(pkg.id)"
             @request-remove="confirmRemoveId = pkg.id"
             @confirm-remove="confirmRemove(pkg)"

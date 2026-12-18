@@ -10,6 +10,7 @@ const {
   preferredPort,
   execPath,
   isPackaged,
+  desktopAuthToken,
 } = workerData;
 
 process.env.ARCHIVE_DATA_DIR = dataDir;
@@ -24,6 +25,12 @@ async function boot() {
     pathToFileURL(serverEntry).href
   );
 
+  const bundledAssetOptions = {
+    builtinPluginsDir: path.resolve(clientDistDir, "..", "plugins"),
+    bundledThemesDir: path.resolve(clientDistDir, "..", "themes"),
+    strictBundledThemes: true,
+  };
+
   const stdioOptions = isPackaged
     ? {
         stdioCommand: execPath,
@@ -32,14 +39,13 @@ async function boot() {
           ELECTRON_RUN_AS_NODE: "1",
           ARCHIVE_DATA_DIR: dataDir,
         },
-        builtinPluginsDir: path.resolve(clientDistDir, "..", "plugins"),
-        bundledThemesDir: path.resolve(clientDistDir, "..", "themes"),
-        strictBundledThemes: true,
+        ...bundledAssetOptions,
       }
-    : {};
+    : bundledAssetOptions;
 
   const started = await startArchiveServerAsync({
-    serveStatic: true,
+    serveStatic: false,
+    desktopAuthToken,
     clientDistDir,
     stdioEntryPath,
     ...stdioOptions,

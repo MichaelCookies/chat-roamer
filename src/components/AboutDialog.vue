@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { formatProductCopyright, PRODUCT } from "../../shared/product";
+import type { ResolvedReleaseNotesCard } from "../../shared/release-notes";
 import { useSourcesStore } from "../stores/sources";
 import type { DesktopDataStorageInfo } from "../types/desktop";
 import AppDialog from "./AppDialog.vue";
@@ -8,12 +9,13 @@ import AppIcon from "./AppIcon.vue";
 
 const props = defineProps<{
   open: boolean;
+  releaseCard: ResolvedReleaseNotesCard;
 }>();
 
 const emit = defineEmits<{
   close: [];
   replayOnboarding: [];
-  spotlightFeature: [target: "sources" | "mcp" | "settings"];
+  openReleaseNotes: [];
 }>();
 
 const sources = useSourcesStore();
@@ -30,28 +32,6 @@ const installedSourcesLabel = computed(() => {
   const names = sources.state.plugins.map((item) => item.name);
   return names.length > 0 ? names.join("、") : "按需通过插件中心扩展";
 });
-
-const releaseHighlights: ReadonlyArray<{
-  id: string;
-  title: string;
-  target: "sources" | "mcp" | "settings";
-}> = [
-  {
-    id: "theme-pack",
-    title: "主题包导入与纯色块快速切换",
-    target: "settings",
-  },
-  {
-    id: "close-tray",
-    title: "关闭窗口三态记忆与系统托盘常驻",
-    target: "settings",
-  },
-  {
-    id: "mcp-health",
-    title: "MCP 客户端连接自检与漂移重连",
-    target: "mcp",
-  },
-];
 
 watch(
   () => props.open,
@@ -72,7 +52,12 @@ async function openDataDir() {
 </script>
 
 <template>
-  <AppDialog :open="open" :title="`关于${PRODUCT.productName}`" @close="emit('close')">
+  <AppDialog
+    :open="open"
+    :title="`关于${PRODUCT.productName}`"
+    dialog-class="about-dialog"
+    @close="emit('close')"
+  >
     <div style="display: grid; gap: 16px">
       <div style="display: flex; align-items: center; gap: 14px">
         <img
@@ -154,28 +139,14 @@ async function openDataDir() {
         </template>
       </div>
 
-      <div style="display: grid; gap: 8px">
-        <strong style="font-size: 13.5px">本版新功能</strong>
-        <div class="settings-group">
-          <div
-            v-for="item in releaseHighlights"
-            :key="item.id"
-            class="settings-row"
-            style="min-height: 42px; padding-top: 8px; padding-bottom: 8px"
-          >
-            <span class="settings-row-title" style="font-size: 13px; font-weight: 500">
-              {{ item.title }}
-            </span>
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
-              style="flex-shrink: 0"
-              @click="emit('spotlightFeature', item.target)"
-            >
-              定位查看
-            </button>
-          </div>
-        </div>
+      <div v-if="releaseCard.items.length > 0">
+        <button
+          type="button"
+          class="release-notes-action-btn"
+          @click="emit('openReleaseNotes')"
+        >
+          <span>查看本版新增功能</span>
+        </button>
       </div>
 
       <div

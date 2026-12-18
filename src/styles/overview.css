@@ -39,32 +39,56 @@
     white-space: nowrap;
   }
 
-  /* 总览大屏左侧轻筛选侧轨 + 右侧自适应多列画布（半屏 <1100px 自动收起侧轨退回单栏） */
+  /* 总览大屏双侧顶区固定 + 左右独立滚动侧轨与多列画布（半屏 <1100px 自动收起侧轨退回单栏滚动） */
   .overview-workspace-shell {
     display: grid;
-    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-columns: 236px minmax(0, 1fr);
     gap: 20px;
     align-items: start;
     min-width: 0;
   }
   .overview-rail {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100dvh - 92px);
-    overflow-y: auto;
-    overflow-x: hidden;
     min-width: 0;
   }
   .overview-rail-card {
-    display: grid;
-    gap: 12px;
-    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     border-radius: var(--m3-shape-lg);
     border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
     background-color: var(--m3-surface-container-low);
+    overflow: hidden;
   }
   [data-theme-variant="dark"] .overview-rail-card {
     background-color: var(--m3-surface-container);
+  }
+  .overview-rail-fixed-top {
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 12px 12px 10px;
+  }
+  .overview-rail-fixed-top:has(+ .overview-rail-scroll-body:not(:empty)) {
+    border-bottom: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+  }
+  .overview-rail-scroll-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 0 12px 12px;
+  }
+  .overview-rail-scroll-body:empty {
+    display: none;
+  }
+  .overview-rail-scroll-body > .overview-rail-section:first-child {
+    border-top: 0;
+    padding-top: 10px;
   }
   .overview-rail-actions {
     display: grid;
@@ -87,6 +111,8 @@
   }
   .overview-rail-section {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 4px;
     padding-top: 10px;
     border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
@@ -100,6 +126,8 @@
   }
   .overview-rail-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 2px;
   }
   .overview-rail-item {
@@ -108,6 +136,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
+    min-width: 0;
     min-height: 34px;
     padding: 0 10px;
     border: 0;
@@ -132,8 +161,11 @@
     color: var(--m3-on-secondary-container);
     font-weight: 600;
   }
+  .overview-rail-item > svg {
+    flex-shrink: 0;
+  }
   .overview-rail-item-label {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -159,10 +191,61 @@
     display: flex;
     flex-direction: column;
   }
+  .overview-toolbar-pinned {
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .overview-cards-scroller {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
   .overview-toolbar-stack {
     display: grid;
     gap: 10px;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
+  }
+  @media (min-width: 1100px) {
+    .overview-page-stack {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .overview-workspace-shell {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+      align-items: stretch;
+    }
+    .overview-rail {
+      height: 100%;
+      min-height: 0;
+      padding-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .overview-rail-card {
+      flex: 0 1 auto;
+      max-height: 100%;
+      min-height: 0;
+    }
+    .overview-main-column {
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .overview-cards-scroller {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      padding-bottom: 28px;
+    }
   }
   .overview-compact-actions {
     display: flex;

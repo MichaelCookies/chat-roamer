@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("archiveDesktop", {
     ipcRenderer.invoke("archive:pick-directory", defaultPath),
   getDataStorage: () => ipcRenderer.invoke("archive:get-data-storage"),
   openDataDirectory: () => ipcRenderer.invoke("archive:open-data-dir"),
+  openDirectoryPath: (targetDir) => ipcRenderer.invoke("archive:open-directory-path", targetDir),
   setDataDirectory: (targetDir) => ipcRenderer.invoke("archive:set-data-dir", targetDir),
   getTraySettings: () => ipcRenderer.invoke("archive:get-tray-settings"),
   setTraySettings: (patch) => ipcRenderer.invoke("archive:set-tray-settings", patch),

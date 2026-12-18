@@ -1,5 +1,5 @@
-import type { PluginPermission, PluginKind, ExporterSpecManifest } from "../shared/types";
-export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec } from "../shared/types";
+import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageManifest } from "../shared/types";
+export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule } from "../shared/types";
 
 export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
 export interface CliSpec { errors?: Array<{ contains: string; message: string }>; commandKey: string; appxPrefix?: string; localBin?: string }
@@ -23,6 +23,7 @@ export interface PluginManifest {
   order?: number;
   metadataKey?: "filename";
   rootEnv?: string[];
+  storage?: PluginStorageManifest;
   cli?: CliSpec;
   configFiles?: ConfigFiles;
   sourceCapabilities?: SourceCapabilitiesManifest;
@@ -172,10 +173,103 @@ function validateExporter(value: unknown) {
   }
 }
 
+const BANNED_RESUME_ENV_KEYS = new Set([
+  "PATH",
+  "PATHEXT",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "ELECTRON_RUN_AS_NODE",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "COMSPEC",
+  "SYSTEMROOT",
+  "WINDIR",
+  "HOME",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+]);
+
+function safeResumeEnvKey(value: unknown, key: string) {
+  text(value, key);
+  check(/^[A-Z][A-Z0-9_]{1,63}$/.test(value) && !BANNED_RESUME_ENV_KEYS.has(value), key);
+}
+
+function validateStorage(value: unknown) {
+  const storage = record(
+    value,
+    ["allowExtraRoots", "resumeRootEnvKey", "profileDiscovery"],
+    "storage",
+  );
+  if ("allowExtraRoots" in storage) {
+    check(typeof storage.allowExtraRoots === "boolean", "storage.allowExtraRoots");
+  }
+  if ("resumeRootEnvKey" in storage) {
+    safeResumeEnvKey(storage.resumeRootEnvKey, "storage.resumeRootEnvKey");
+  }
+  if ("profileDiscovery" in storage) {
+    check(Array.isArray(storage.profileDiscovery), "storage.profileDiscovery");
+    const ruleIds = new Set<string>();
+    for (const rawRule of storage.profileDiscovery) {
+      const rule = record(
+        rawRule,
+        [
+          "id",
+          "homeSubdir",
+          "nestedCandidates",
+          "resumeEnvKey",
+          "resumeEnvKeys",
+          "defaultChannel",
+          "sourceBadge",
+        ],
+        "storage.profileDiscovery",
+      );
+      identifier(rule.id, "storage.profileDiscovery.id");
+      check(!ruleIds.has(rule.id as string), "storage.profileDiscovery.id");
+      ruleIds.add(rule.id as string);
+      relative(rule.homeSubdir, "storage.profileDiscovery.homeSubdir");
+      text(rule.sourceBadge, "storage.profileDiscovery.sourceBadge");
+      if ("resumeEnvKey" in rule) {
+        safeResumeEnvKey(rule.resumeEnvKey, "storage.profileDiscovery.resumeEnvKey");
+      }
+      if ("resumeEnvKeys" in rule) {
+        strings(rule.resumeEnvKeys, "storage.profileDiscovery.resumeEnvKeys");
+        check(rule.resumeEnvKeys.length > 0, "storage.profileDiscovery.resumeEnvKeys");
+        for (const ek of rule.resumeEnvKeys) {
+          safeResumeEnvKey(ek, "storage.profileDiscovery.resumeEnvKeys");
+        }
+      }
+      if ("defaultChannel" in rule) {
+        check(
+          rule.defaultChannel === "cli" || rule.defaultChannel === "desktop",
+          "storage.profileDiscovery.defaultChannel",
+        );
+      }
+      if ("nestedCandidates" in rule) {
+        check(
+          Array.isArray(rule.nestedCandidates) &&
+            rule.nestedCandidates.length > 0 &&
+            rule.nestedCandidates.length === new Set(rule.nestedCandidates).size,
+          "storage.profileDiscovery.nestedCandidates",
+        );
+        for (const candidate of rule.nestedCandidates) {
+          check(typeof candidate === "string", "storage.profileDiscovery.nestedCandidates");
+          if (candidate !== "") {
+            relative(candidate, "storage.profileDiscovery.nestedCandidates");
+          }
+        }
+      }
+    }
+  }
+}
+
 /** 仅校验静态 JSON。所有路径、授权和启用状态仍由宿主决定。 */
 export function validatePluginManifest(value: unknown): PluginManifest {
   const m = record(value, ["schemaVersion", "id", "name", "title", "version", "description", "author", "homepage",
-    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "configFiles", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
+    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "storage", "configFiles", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
   check(m.schemaVersion === 1, "schemaVersion");
   identifier(m.id, "id");
   for (const key of ["name", "title", "description"]) text(m[key], key);
@@ -221,10 +315,11 @@ export function validatePluginManifest(value: unknown): PluginManifest {
       check(m.permissions.includes("edit_client_config"), "edit_client_config");
     }
     if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
+    if ("storage" in m) validateStorage(m.storage);
     if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
   } else {
     check(!("sourceCapabilities" in m) && !("defaultDirHint" in m), "sourceCapabilities");
-    check(!("cli" in m || "configFiles" in m || "rootEnv" in m), "exporter");
+    check(!("cli" in m || "configFiles" in m || "rootEnv" in m || "storage" in m), "exporter");
     validateExporter(m.exporterSpec);
   }
   return value as PluginManifest;

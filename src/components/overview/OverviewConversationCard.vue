@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
-import { isScratchWorkspacePath } from "../../../shared/scratch-workspace";
+import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationSummary } from "../../../shared/types";
 import { formatDateRange } from "../../lib/format";
 import type { ReadingProgressEntry } from "../../lib/progress";
@@ -20,9 +20,10 @@ function formatCompactTokens(tokens: number): string {
   return tokens.toLocaleString();
 }
 
-function formatCwdShort(cwd?: string): string {
+function formatCwdShort(item: ConversationSummary): string {
+  if (isScratchConversation(item)) return "无工程（临时对话）";
+  const cwd = item.cwd;
   if (!cwd) return "";
-  if (isScratchWorkspacePath(cwd)) return "无工程（临时对话）";
   return cwd.length <= 44 ? cwd : `…${cwd.slice(-42)}`;
 }
 </script>
@@ -51,17 +52,17 @@ function formatCwdShort(cwd?: string): string {
       </div>
 
       <div
-        v-if="item.cwd || item.gitBranch"
+        v-if="item.cwd || item.isScratchWorkspace || item.gitBranch"
         class="codex-cwd-line"
-        :class="{ 'is-scratch': isScratchWorkspacePath(item.cwd) }"
-        :title="isScratchWorkspacePath(item.cwd) ? '不绑定本地代码仓库的临时会话' : (item.cwd || item.gitBranch)"
+        :class="{ 'is-scratch': isScratchConversation(item) }"
+        :title="isScratchConversation(item) ? '不绑定本地代码仓库的临时会话' : (item.cwd || item.gitBranch)"
       >
-        <template v-if="item.cwd">
-          <AppIcon :name="isScratchWorkspacePath(item.cwd) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
-          <span>{{ formatCwdShort(item.cwd) }}</span>
+        <template v-if="item.cwd || item.isScratchWorkspace">
+          <AppIcon :name="isScratchConversation(item) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
+          <span>{{ formatCwdShort(item) }}</span>
         </template>
         <template v-if="item.gitBranch">
-          <span v-if="item.cwd" class="reader-meta-divider" />
+          <span v-if="item.cwd || item.isScratchWorkspace" class="reader-meta-divider" />
           <AppIcon name="branch" :size="13" style="flex-shrink: 0" />
           <span style="flex-shrink: 0">{{ item.gitBranch }}</span>
         </template>
@@ -70,9 +71,12 @@ function formatCwdShort(cwd?: string): string {
       <p v-if="item.preview" class="conversation-card-preview">{{ item.preview }}</p>
 
       <div
-        v-if="item.archived || (item.threadKind && item.threadKind !== 'user') || item.meta.tags.length > 0"
+        v-if="item.storageProfileLabel || item.archived || (item.threadKind && item.threadKind !== 'user') || item.meta.tags.length > 0"
         class="conversation-card-meta"
       >
+        <span v-if="item.storageProfileLabel" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+          {{ item.storageProfileLabel }}
+        </span>
         <span v-if="item.archived" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
           已归档
         </span>

@@ -63,7 +63,7 @@ export async function handleThemeRoutes(ctx: ThemeRouteContext): Promise<boolean
 
   if (!pathname.startsWith("/api/themes")) return false;
 
-  if (guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+  if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
     sendJson(res, 403, { error: "仅允许同源管理主题包" });
     return true;
   }

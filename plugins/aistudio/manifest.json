@@ -3,7 +3,7 @@
   "id": "aistudio",
   "name": "AI Studio",
   "title": "AI Studio",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "本地 Google AI Studio 导出对话归档与长文阅读。",
   "author": "Michael Cookies",
   "kind": "source",
@@ -28,5 +28,8 @@
     "AISTUDIO_ARCHIVE_DIR",
     "ARCHIVE_DIR"
   ],
+  "storage": {
+    "allowExtraRoots": true
+  },
   "metadataKey": "filename"
 }

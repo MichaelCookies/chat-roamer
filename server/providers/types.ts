@@ -27,7 +27,11 @@ export interface DeepLinkResolution {
 export interface ArchiveSourceInstance {
   readonly sourceId: SourceId;
   getRootDir(): string;
+  getAllRootDirs?(): string[];
   setRootDir(nextDir: string): Promise<ArchiveListResponse>;
+  getProfileConversationCounts?(): Record<string, number>;
+  ensureProfileConversationCounts?(): Promise<Record<string, number>>;
+  resolveConversationResumeEnv?(conversationId: string): Promise<Record<string, string> | undefined>;
   listConversations(options?: {
     refresh?: boolean;
     live?: boolean;
@@ -61,5 +65,6 @@ export interface ArchiveSourcePlugin {
     pluginHost: import("../../core/plugin-host").PluginHost;
     rootDir: string;
     metaStore: LocalMetaStore;
+    profiles?: import("./storage-profiles").ResolvedStorageProfile[];
   }): ArchiveSourceInstance;
 }

@@ -134,9 +134,13 @@ const hasTelemetryActivity = computed(() => {
   );
 });
 
-const endpointUrl = computed(
-  () => status.value?.endpoint || `${window.location.origin}/mcp`,
-);
+const endpointUrl = computed(() => {
+  if (status.value?.endpoint) return status.value.endpoint;
+  const isHttpOrigin =
+    typeof window !== "undefined" &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:");
+  return isHttpOrigin ? `${window.location.origin}/mcp` : "http://127.0.0.1:18180/mcp";
+});
 
 const stdioConfigJson = computed(() => {
   const entry = status.value?.stdioEntryPath || "dist/server/mcp.mjs";

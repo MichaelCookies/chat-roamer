@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { isScratchWorkspacePath } from "../../../shared/scratch-workspace";
+import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationDetail, ExporterOptionSpec, ExporterPluginSummary, SourcePluginSummary } from "../../../shared/types";
 import { useAppToasts } from "../../composables/useAppToasts";
 import { runExporterPlugin } from "../../lib/api";
@@ -37,7 +37,7 @@ const sources = useSourcesStore();
 const { pushToast } = useAppToasts();
 const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
-const isScratchCwd = computed(() => isScratchWorkspacePath(props.detail.cwd));
+const isScratchCwd = computed(() => isScratchConversation(props.detail));
 const externalOpenAction = computed(() =>
   props.isLocalAssistant ? resolveExternalOpenAction(props.activePlugin, props.detail) : null,
 );
@@ -370,7 +370,10 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">
+    <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">
+      <span v-if="detail.storageProfileLabel" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+        {{ detail.storageProfileLabel }}
+      </span>
       <span v-if="detail.gitBranch" class="md3e-badge md3e-badge--tone-secondary md3e-badge--mono md3e-badge--shape-soft">
         <AppIcon name="branch" :size="13" />
         {{ detail.gitBranch }}

@@ -2,8 +2,9 @@ import { toConversationSummary } from "../../shared/markdown-export";
 import { decodeConversationId, parseAiStudioJson } from "../../shared/providers/aistudio-parser";
 import type { ConversationDetail, ConversationSummary, SearchHit, SearchMatch } from "../../shared/types";
 
-interface Entry { stamp: string; summary: ConversationSummary }
+interface Entry { filename: string; stamp: string; summary: ConversationSummary }
 const summaries = new Map<string, Entry>();
+const indexedStamps = new Map<string, string>();
 const details = new Map<string, { stamp: string; detail: ConversationDetail }>();
 const maxSize = 64 * 1024 * 1024;
 let weight = 0;
@@ -48,8 +49,9 @@ export async function readDetail(ctx: PluginContext, id: string) {
 async function scan(ctx: PluginContext, refresh: boolean) {
   const names = await ctx.fs!.entries();
   if (refresh) {
-    // 强刷时即使文件的长度和 mtime 未变，也必须重建 FTS 对应行。
+    // 强刷时清空摘要缓存与已建全文索引标记，待下次搜索时按需重建 FTS 行。
     summaries.clear();
+    indexedStamps.clear();
     await ctx.searchIndex!.removeMissingIds([]);
   }
   const next = new Map<string, Entry>();
@@ -72,16 +74,30 @@ async function scan(ctx: PluginContext, refresh: boolean) {
     } catch { continue; }
     if (!detail) continue;
     const summary = toConversationSummary(detail);
-    const body = detail.messages.map(m => `${m.text}\n${m.thought?.text ?? ""}`).join("\n");
-    await ctx.searchIndex!.upsertDocuments([{ id: detail.id, title: detail.title, stamp, body }]);
-    next.set(name, { summary, stamp });
+    next.set(name, { filename: name, summary, stamp });
   }
   const items = [...next.values()];
-  await ctx.searchIndex!.removeMissingIds(items.map(item => item.summary.id));
   for (const name of details.keys()) if (!next.has(name)) forget(name);
+  for (const name of indexedStamps.keys()) if (!next.has(name)) indexedStamps.delete(name);
   summaries.clear();
   for (const [key, item] of next) summaries.set(key, item);
   return items;
+}
+
+async function syncSearchIndex(ctx: PluginContext, items: Entry[]) {
+  const pendingDocs: Array<{ id: string; title: string; stamp: string; body: string }> = [];
+  for (const item of items) {
+    if (indexedStamps.get(item.filename) === item.stamp) continue;
+    const detail = await readDetail(ctx, item.summary.id);
+    if (!detail) continue;
+    const body = detail.messages.map((m) => `${m.text}\n${m.thought?.text ?? ""}`).join("\n");
+    pendingDocs.push({ id: detail.id, title: detail.title, stamp: item.stamp, body });
+    indexedStamps.set(item.filename, item.stamp);
+  }
+  if (pendingDocs.length > 0) {
+    await ctx.searchIndex!.upsertDocuments(pendingDocs);
+  }
+  await ctx.searchIndex!.removeMissingIds(items.map((item) => item.summary.id));
 }
 
 // 同一实例的增量扫描有序提交，避免旧扫描误删新索引。单篇读取无需等待扫描。
@@ -107,6 +123,9 @@ export async function searchConversations(ctx: PluginContext, query: string, opt
   const queryLower = query.trim().toLowerCase();
   if (!queryLower || !(await ctx.fs!.stat("").catch(() => null))?.isDirectory) return [];
   const items = await scanSummaries(ctx);
+  const syncTask = tail.then(() => syncSearchIndex(ctx, items));
+  tail = syncTask.then(() => {}, () => {});
+  await syncTask;
   const candidates = new Set((await ctx.searchIndex!.search(queryLower, items.length)).map(row => row.id));
   const includeThoughts = !!options.includeThoughts;
   const hits: SearchHit[] = [];

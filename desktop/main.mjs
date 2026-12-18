@@ -1,8 +1,20 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session, shell, Tray } from "electron";
+import {
+  buildProxiedApiHeaders,
+  filterProxiedResponseHeaders,
+  isCanonicalRoamerAppUrl,
+  mergeDesktopPrefsPatch,
+  normalizeDesktopPrefsRecord,
+  resolveRoamerStaticAsset,
+  ROAMER_APP_ORIGIN_URL,
+  ROAMER_SCHEME,
+  sanitizeMigratedLocalStorage,
+} from "./roamer-protocol.mjs";
 
 function resolveUnpackedDistDir(appPath, isPackaged) {
   if (isPackaged) {
@@ -73,6 +85,19 @@ if (!hasLock) {
   process.exit(0);
 }
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: ROAMER_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
+
 app.commandLine.appendSwitch("enable-smooth-scrolling");
 app.commandLine.appendSwitch(
   "enable-features",
@@ -83,8 +108,12 @@ let mainWindow = null;
 let closePromptListenerReady = false;
 let serverWorker = null;
 let workerShuttingDown = false;
-let appBaseUrl = "";
+let appBaseUrl = `${ROAMER_APP_ORIGIN_URL}/`;
 let activePort = 0;
+let activeDesktopToken = "";
+let roamerProtocolRegistered = false;
+let localStorageMigrationSeedActive = false;
+let localStorageMigrationPromise = null;
 let runningTaskCount = 0;
 let tray = null;
 let isQuitting = false;
@@ -95,47 +124,19 @@ function hasTrayArg(argv) {
   return Array.isArray(argv) && argv.some((arg) => arg === "--tray" || arg === "--background");
 }
 
-function normalizeCloseBehavior(rawBehavior, legacyCloseToTray) {
-  if (rawBehavior === "ask" || rawBehavior === "tray" || rawBehavior === "quit") {
-    return rawBehavior;
-  }
-  if (typeof legacyCloseToTray === "boolean") {
-    return legacyCloseToTray ? "tray" : "quit";
-  }
-  return "ask";
-}
-
 function readDesktopPrefs() {
-  const defaults = { closeBehavior: "ask", closeToTray: true, autoLaunch: false };
   try {
-    if (!fs.existsSync(DESKTOP_PREFS_FILE)) return defaults;
+    if (!fs.existsSync(DESKTOP_PREFS_FILE)) return normalizeDesktopPrefsRecord(null);
     const raw = JSON.parse(fs.readFileSync(DESKTOP_PREFS_FILE, "utf-8"));
-    const closeBehavior = normalizeCloseBehavior(raw?.closeBehavior, raw?.closeToTray);
-    return {
-      closeBehavior,
-      closeToTray: closeBehavior !== "quit",
-      autoLaunch: typeof raw?.autoLaunch === "boolean" ? raw.autoLaunch : defaults.autoLaunch,
-    };
+    return normalizeDesktopPrefsRecord(raw);
   } catch {
-    return defaults;
+    return normalizeDesktopPrefsRecord(null);
   }
 }
 
 function writeDesktopPrefs(patch) {
   const prev = readDesktopPrefs();
-  const nextBehavior =
-    patch?.closeBehavior === "ask" || patch?.closeBehavior === "tray" || patch?.closeBehavior === "quit"
-      ? patch.closeBehavior
-      : typeof patch?.closeToTray === "boolean"
-        ? patch.closeToTray
-          ? "tray"
-          : "quit"
-        : prev.closeBehavior;
-  const next = {
-    closeBehavior: nextBehavior,
-    closeToTray: nextBehavior !== "quit",
-    autoLaunch: typeof patch?.autoLaunch === "boolean" ? patch.autoLaunch : prev.autoLaunch,
-  };
+  const next = mergeDesktopPrefsPatch(prev, patch);
   fs.mkdirSync(BASE_USER_DATA_DIR, { recursive: true });
   const tmp = `${DESKTOP_PREFS_FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf-8");
@@ -249,6 +250,7 @@ function resolveDesktopPaths() {
   return {
     appPath,
     isPackaged,
+    distDir,
     clientDistDir,
     serverEntry,
     stdioEntryPath,
@@ -258,15 +260,6 @@ function resolveDesktopPaths() {
     isPortable,
     isCustomDataDir,
   };
-}
-
-function isSameAppOrigin(targetUrl) {
-  if (!targetUrl || !appBaseUrl) return false;
-  try {
-    return new URL(targetUrl).origin === new URL(appBaseUrl).origin;
-  } catch {
-    return false;
-  }
 }
 
 const BANNED_EXTERNAL_PROTOCOLS = new Set([
@@ -329,7 +322,7 @@ function collectDeclaredExternalProtocols() {
 
 function shouldOpenExternally(targetUrl) {
   if (typeof targetUrl !== "string" || !targetUrl.trim()) return false;
-  if (isSameAppOrigin(targetUrl)) {
+  if (isCanonicalRoamerAppUrl(targetUrl)) {
     return false;
   }
   let parsed;
@@ -338,18 +331,30 @@ function shouldOpenExternally(targetUrl) {
   } catch {
     return false;
   }
-  const protocol = parsed.protocol.toLowerCase();
-  if (BANNED_EXTERNAL_PROTOCOLS.has(protocol)) return false;
-  return collectDeclaredExternalProtocols().has(protocol);
+  const protocolName = parsed.protocol.toLowerCase();
+  if (BANNED_EXTERNAL_PROTOCOLS.has(protocolName)) return false;
+  return collectDeclaredExternalProtocols().has(protocolName);
 }
 
 function isTrustedIpcSender(event) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  if (event?.sender !== mainWindow.webContents) return false;
+  const mainFrame = mainWindow.webContents.mainFrame;
+  if (event?.senderFrame && mainFrame && event.senderFrame !== mainFrame) {
+    const sameRouting =
+      typeof event.senderFrame.routingId === "number" &&
+      event.senderFrame.routingId === mainFrame.routingId &&
+      event.senderFrame.processId === mainFrame.processId;
+    if (!sameRouting) return false;
+  }
   const frameUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
-  return isSameAppOrigin(frameUrl);
+  return isCanonicalRoamerAppUrl(frameUrl);
 }
 
 function startServerWorker(paths, preferredPort) {
   return new Promise((resolve, reject) => {
+    workerShuttingDown = false;
+    const generationToken = crypto.randomBytes(32).toString("hex");
     const worker = new Worker(pathToFileURL(paths.workerEntry), {
       workerData: {
         serverEntry: paths.serverEntry,
@@ -359,6 +364,7 @@ function startServerWorker(paths, preferredPort) {
         preferredPort,
         execPath: process.execPath,
         isPackaged: paths.isPackaged,
+        desktopAuthToken: generationToken,
       },
     });
     serverWorker = worker;
@@ -375,6 +381,7 @@ function startServerWorker(paths, preferredPort) {
       if (msg.type === "ready") {
         settled = true;
         cleanupStartup();
+        activeDesktopToken = generationToken;
         runningTaskCount = Math.max(0, Number(msg.runningCount) || 0);
         resolve({ url: msg.url, port: msg.port });
       } else if (msg.type === "error") {
@@ -410,12 +417,14 @@ function startServerWorker(paths, preferredPort) {
     worker.on("error", (err) => {
       if (!settled || workerShuttingDown || serverWorker !== worker) return;
       serverWorker = null;
+      activeDesktopToken = "";
       const msg = err instanceof Error ? err.message : String(err);
       dialog.showErrorBox(`${PRODUCT.productName}后台服务异常`, msg);
     });
     worker.on("exit", (code) => {
       if (!settled || workerShuttingDown || serverWorker !== worker) return;
       serverWorker = null;
+      activeDesktopToken = "";
       if (code !== 0) {
         dialog.showErrorBox(`${PRODUCT.productName}后台服务意外退出`, `后台线程已退出 (code=${code})，请重启应用。`);
       }
@@ -425,6 +434,7 @@ function startServerWorker(paths, preferredPort) {
 
 async function stopServerWorker() {
   const worker = serverWorker;
+  activeDesktopToken = "";
   if (!worker || workerShuttingDown) return;
   workerShuttingDown = true;
   serverWorker = null;
@@ -476,8 +486,181 @@ function readPreferredDesktopPort(dataDir) {
   return 18180;
 }
 
+function registerRoamerProtocolHandler() {
+  if (roamerProtocolRegistered) return;
+  roamerProtocolRegistered = true;
+  protocol.handle(ROAMER_SCHEME, async (request) => {
+    if (!isCanonicalRoamerAppUrl(request.url)) {
+      return new Response("Not Found", {
+        status: 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    const url = new URL(request.url);
+    if (localStorageMigrationSeedActive && url.pathname === "/__roamer_ls_seed__") {
+      return new Response("<!doctype html><meta charset=\"utf-8\"><title></title>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      if (url.pathname === "/api/hooks/claim") {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+      const reqOrigin = request.headers.get("origin");
+      if (reqOrigin && reqOrigin !== ROAMER_APP_ORIGIN_URL) {
+        return new Response(JSON.stringify({ error: "拒绝跨源访问桌面内部接口" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+      if (!activePort || !activeDesktopToken) {
+        await ensureService();
+      }
+      const incoming = {};
+      request.headers.forEach((value, key) => {
+        incoming[key] = value;
+      });
+      const headers = buildProxiedApiHeaders(incoming, activeDesktopToken);
+      const upperMethod = String(request.method || "GET").toUpperCase();
+      let bodyBuf;
+      if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+        const rawBuf = await request.arrayBuffer();
+        if (rawBuf.byteLength > 0) {
+          bodyBuf = Buffer.from(rawBuf);
+        }
+      }
+      try {
+        const upstream = await fetch(`http://127.0.0.1:${activePort}${url.pathname}${url.search}`, {
+          method: upperMethod,
+          headers,
+          body: bodyBuf,
+        });
+        const respHeaders = filterProxiedResponseHeaders(upstream.headers);
+        const respBuf = await upstream.arrayBuffer();
+        return new Response(respBuf, {
+          status: upstream.status,
+          headers: respHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "本地后台服务连接失败";
+        return new Response(JSON.stringify({ error: msg }), {
+          status: 502,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+    }
+
+    const paths = resolveDesktopPaths();
+    const asset = await resolveRoamerStaticAsset(paths.clientDistDir, request.method, url.pathname);
+    return new Response(asset.body ?? asset.bodyText ?? "", {
+      status: asset.status,
+      headers: asset.headers,
+    });
+  });
+}
+
+async function migrateLegacyLocalStorageIfNeeded(preferredPort) {
+  const prefs = readDesktopPrefs();
+  if (prefs.localStorageMigrated) return;
+  const levelDbDir = path.join(BASE_USER_DATA_DIR, "Local Storage", "leveldb");
+  if (!fs.existsSync(levelDbDir)) {
+    writeDesktopPrefs({ localStorageMigrated: true });
+    return;
+  }
+  if (localStorageMigrationPromise) {
+    await localStorageMigrationPromise;
+    return;
+  }
+  localStorageMigrationPromise = (async () => {
+    const probeUrl = `http://127.0.0.1:${preferredPort}/__roamer_ls_migrate__`;
+    let httpIntercepted = false;
+    let probeWin = null;
+    const timeoutGuard = new Promise((resolve) => setTimeout(resolve, 2500));
+    try {
+      await Promise.race([
+        (async () => {
+          session.defaultSession.protocol.handle("http", (req) => {
+            if (req.url === probeUrl) {
+              return new Response("<!doctype html><meta charset=\"utf-8\"><title></title>", {
+                status: 200,
+                headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+              });
+            }
+            return new Response("Not Found", { status: 404 });
+          });
+          httpIntercepted = true;
+          probeWin = new BrowserWindow({
+            show: false,
+            width: 160,
+            height: 120,
+            webPreferences: {
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          });
+          await probeWin.loadURL(probeUrl);
+          const rawJson = await probeWin.webContents.executeJavaScript(
+            "JSON.stringify(Object.assign({}, window.localStorage))",
+            true,
+          );
+          session.defaultSession.protocol.unhandle("http");
+          httpIntercepted = false;
+
+          const legacyRaw = typeof rawJson === "string" ? JSON.parse(rawJson) : {};
+          const preliminary = sanitizeMigratedLocalStorage(legacyRaw);
+          if (Object.keys(preliminary).length > 0) {
+            localStorageMigrationSeedActive = true;
+            await probeWin.loadURL(`${ROAMER_APP_ORIGIN_URL}/__roamer_ls_seed__`);
+            const existingJson = await probeWin.webContents.executeJavaScript(
+              "JSON.stringify(Object.keys(window.localStorage))",
+              true,
+            );
+            const existingKeys = Array.isArray(JSON.parse(existingJson)) ? JSON.parse(existingJson) : [];
+            const finalEntries = sanitizeMigratedLocalStorage(legacyRaw, new Set(existingKeys));
+            if (Object.keys(finalEntries).length > 0) {
+              const payloadLiteral = JSON.stringify(finalEntries);
+              await probeWin.webContents.executeJavaScript(
+                `(() => { const entries = ${payloadLiteral}; for (const [k, v] of Object.entries(entries)) { window.localStorage.setItem(k, v); } return Object.keys(entries).length; })()`,
+                true,
+              );
+            }
+          }
+          writeDesktopPrefs({ localStorageMigrated: true });
+        })(),
+        timeoutGuard,
+      ]);
+    } catch {
+      // 迁移异常时回退默认本地偏好并标记结束，避免阻塞主窗口冷启动
+      writeDesktopPrefs({ localStorageMigrated: true });
+    } finally {
+      localStorageMigrationSeedActive = false;
+      if (httpIntercepted) {
+        try {
+          session.defaultSession.protocol.unhandle("http");
+        } catch {
+          // ignore
+        }
+      }
+      if (probeWin && !probeWin.isDestroyed()) {
+        probeWin.destroy();
+      }
+    }
+  })();
+  try {
+    await localStorageMigrationPromise;
+  } finally {
+    localStorageMigrationPromise = null;
+  }
+}
+
 async function ensureService() {
-  if (serverWorker && appBaseUrl) {
+  if (serverWorker && activePort > 0 && activeDesktopToken) {
     return { url: appBaseUrl, port: activePort };
   }
   if (serviceStartPromise) {
@@ -491,11 +674,11 @@ async function ensureService() {
       process.env.PORT || process.env.WEB_DEV_PORT || readPreferredDesktopPort(paths.dataDir),
     );
     const started = await startServerWorker(paths, preferredPort);
-    appBaseUrl = started.url;
+    appBaseUrl = `${ROAMER_APP_ORIGIN_URL}/`;
     activePort = started.port;
     applyAutoLaunchSetting(readDesktopPrefs());
     refreshTrayMenu();
-    return started;
+    return { url: appBaseUrl, port: activePort };
   })();
   try {
     return await serviceStartPromise;
@@ -611,6 +794,10 @@ async function ensureWindow() {
   }
 
   const paths = resolveDesktopPaths();
+  const preferredPort = Number(
+    process.env.PORT || process.env.WEB_DEV_PORT || readPreferredDesktopPort(paths.dataDir),
+  );
+  await migrateLegacyLocalStorageIfNeeded(preferredPort);
   const isWin = process.platform === "win32";
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -764,6 +951,80 @@ ipcMain.handle("archive:open-data-dir", async (event) => {
   return paths.dataDir;
 });
 
+ipcMain.handle("archive:open-directory-path", async (event, rawTargetDir) => {
+  if (!isTrustedIpcSender(event)) return { ok: false, error: "未授权的窗口来源" };
+  if (typeof rawTargetDir !== "string" || !rawTargetDir.trim()) {
+    return { ok: false, error: "目录路径不能为空" };
+  }
+  const candidate = path.resolve(rawTargetDir.trim());
+  const canon = (p) => {
+    try {
+      const real = fs.realpathSync.native(path.resolve(p));
+      return process.platform === "win32" ? real.toLowerCase() : real;
+    } catch {
+      const abs = path.resolve(p);
+      return process.platform === "win32" ? abs.toLowerCase() : abs;
+    }
+  };
+  let stat;
+  try {
+    stat = fs.statSync(candidate);
+  } catch {
+    return { ok: false, error: "该目录当前不存在" };
+  }
+  if (!stat.isDirectory()) {
+    return { ok: false, error: "目标路径不是有效文件夹" };
+  }
+  const paths = resolveDesktopPaths();
+  const allowedDirs = new Set([canon(paths.dataDir), canon(paths.defaultDataDir)]);
+  try {
+    if (!activePort || !activeDesktopToken) {
+      await ensureService();
+    }
+    const headers = buildProxiedApiHeaders({}, activeDesktopToken);
+    const [srcRes, pkgRes] = await Promise.all([
+      fetch(`http://127.0.0.1:${activePort}/api/sources`, { headers }),
+      fetch(`http://127.0.0.1:${activePort}/api/plugins`, { headers }),
+    ]);
+    for (const res of [srcRes, pkgRes]) {
+      if (!res.ok) continue;
+      const payload = await res.json();
+      const list = Array.isArray(payload?.sources)
+        ? payload.sources
+        : Array.isArray(payload?.plugins)
+          ? payload.plugins
+          : [];
+      for (const item of list) {
+        if (typeof item?.rootDir === "string" && item.rootDir.trim()) {
+          allowedDirs.add(canon(item.rootDir));
+        }
+        if (Array.isArray(item?.extraRootDirs)) {
+          for (const extra of item.extraRootDirs) {
+            if (typeof extra === "string" && extra.trim()) allowedDirs.add(canon(extra));
+          }
+        }
+        if (Array.isArray(item?.storageProfiles)) {
+          for (const prof of item.storageProfiles) {
+            if (typeof prof?.rootDir === "string" && prof.rootDir.trim()) {
+              allowedDirs.add(canon(prof.rootDir));
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // 若后台列表获取失败，仅放行基础应用数据目录
+  }
+  if (!allowedDirs.has(canon(candidate))) {
+    return { ok: false, error: "仅允许打开已登记的会话存储目录" };
+  }
+  const openErr = await shell.openPath(candidate);
+  if (openErr) {
+    return { ok: false, error: openErr };
+  }
+  return { ok: true };
+});
+
 ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
   if (!isTrustedIpcSender(event)) return { ok: false, error: "未授权的窗口来源" };
   const paths = resolveDesktopPaths();
@@ -798,11 +1059,31 @@ ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
     tray = null;
   }
   await stopServerWorker();
-  for (const filename of ["meta.json", "sources.json", "mcp.json", "mailbox.json"]) {
+  for (const filename of [
+    "meta.json",
+    "sources.json",
+    "mcp.json",
+    "mailbox.json",
+    "preferences.json",
+    "usage-stats.json",
+    "plugins-registry.json",
+    "model-catalog.json",
+  ]) {
     const srcFile = path.join(paths.dataDir, filename);
     const dstFile = path.join(nextDir, filename);
     if (fs.existsSync(srcFile) && !fs.existsSync(dstFile)) {
       fs.copyFileSync(srcFile, dstFile);
+    }
+  }
+  for (const dirName of ["plugins", "themes"]) {
+    const srcDir = path.join(paths.dataDir, dirName);
+    const dstDir = path.join(nextDir, dirName);
+    if (fs.existsSync(srcDir) && !fs.existsSync(dstDir)) {
+      try {
+        fs.cpSync(srcDir, dstDir, { recursive: true, force: false });
+      } catch {
+        // ignore partial directory migration failure
+      }
     }
   }
   const oldWrapper = path.join(paths.dataDir, "hook-bridge.cmd");
@@ -909,6 +1190,7 @@ app.on("second-instance", (_event, commandLine) => {
 
 app.whenReady().then(async () => {
   try {
+    registerRoamerProtocolHandler();
     await ensureService();
     ensureTray();
     if (!hasTrayArg(process.argv)) {

@@ -7,7 +7,7 @@
   "defaultEnabled": true,
   "defaultDirHint": "~/.codex",
   "schemaVersion": 1,
-  "version": "1.2.1",
+  "version": "1.3.0",
   "kind": "source",
   "main": "main.js",
   "permissions": [
@@ -67,6 +67,32 @@
   "rootEnv": [
     "CODEX_HOME"
   ],
+  "storage": {
+    "allowExtraRoots": true,
+    "resumeRootEnvKey": "CODEX_HOME",
+    "profileDiscovery": [
+      {
+        "id": "cc-switch",
+        "homeSubdir": ".cc-switch/codex-accounts",
+        "nestedCandidates": [
+          ".codex",
+          ""
+        ],
+        "resumeEnvKey": "CODEX_HOME",
+        "sourceBadge": "来自 CC-Switch"
+      },
+      {
+        "id": "cc-switch-codex",
+        "homeSubdir": ".cc-switch/codex",
+        "nestedCandidates": [
+          ".codex",
+          ""
+        ],
+        "resumeEnvKey": "CODEX_HOME",
+        "sourceBadge": "来自 CC-Switch"
+      }
+    ]
+  },
   "cli": {
     "commandKey": "codex",
     "appxPrefix": "OpenAI.Codex_",

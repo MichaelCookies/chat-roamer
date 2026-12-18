@@ -3,6 +3,7 @@ import {
   normalizeMeta,
   parseValidIso,
 } from "../markdown-export";
+import { isScratchWorkspacePath } from "../scratch-workspace";
 import { stripVerbatimPrefix, truncateText } from "../text-utils";
 import type {
   ChatMessage,
@@ -46,6 +47,7 @@ export interface CodexRolloutMeta {
   sessionId?: string;
   timestamp?: string;
   cwd?: string;
+  isScratchWorkspace?: boolean;
   gitBranch?: string;
   originator?: string;
   cliVersion?: string;
@@ -70,6 +72,7 @@ export interface CodexThreadSummarySeed {
   updatedAt?: string;
   startedAt?: string;
   cwd?: string;
+  isScratchWorkspace?: boolean;
   gitBranch?: string;
   archived?: boolean;
   source?: unknown;
@@ -808,6 +811,7 @@ export function parseCodexRolloutEvents(
     return pending;
   };
 
+  let latestThreadName = "";
   for (const segment of segments) {
     if (typeof segment.sizeBytes === "number" && !seed.sizeBytes) {
       totalSizeBytes += segment.sizeBytes;
@@ -1029,6 +1033,17 @@ export function parseCodexRolloutEvents(
               pending.thoughtTokens = (pending.thoughtTokens ?? 0) + reasonTok;
             }
           }
+          continue;
+        }
+
+        if (msgType === "thread_name_updated") {
+          const nextName =
+            typeof pl.thread_name === "string" && pl.thread_name.trim()
+              ? pl.thread_name.trim()
+              : typeof pl.name === "string" && pl.name.trim()
+                ? pl.name.trim()
+                : "";
+          if (nextName) latestThreadName = nextName;
           continue;
         }
 
@@ -1384,6 +1399,7 @@ export function parseCodexRolloutEvents(
 
   const resolvedTitle =
     (seed.title && seed.title.trim()) ||
+    latestThreadName ||
     previewFlat.slice(0, 64) ||
     `Codex Thread ${seed.id.slice(0, 8)}`;
 
@@ -1437,6 +1453,9 @@ export function parseCodexRolloutEvents(
     searchEnabled: false,
     sourceUri,
     cwd: latestCwd || undefined,
+    ...(seed.isScratchWorkspace || isScratchWorkspacePath(latestCwd)
+      ? { isScratchWorkspace: true }
+      : {}),
     gitBranch,
     archived: Boolean(seed.archived),
     threadKind: classified.kind,
