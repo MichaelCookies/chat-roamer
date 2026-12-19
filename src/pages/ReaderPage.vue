@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
-import AppIcon from "../components/AppIcon.vue";
-import AppSpinner from "../components/AppSpinner.vue";
+import { UiAlert, UiButton, UiCard, UiEmptyState, UiIcon, UiIconButton } from "../components/ui";
 import AutoCollabDialog from "../components/AutoCollabDialog.vue";
 import ConversationMessage from "../components/ConversationMessage.vue";
 import CreateConversationDialog from "../components/CreateConversationDialog.vue";
@@ -446,21 +445,24 @@ onBeforeUnmount(() => {
 <template>
   <div class="reader-shell" :class="{ 'has-outline': Boolean(detail && userTurns.length > 0) }">
     <main class="reader-main">
-      <div v-if="loading && !detail" class="loading-state">
-        <AppSpinner label="加载对话" />
-        <span>{{ creatingWait ? "正在初始化新对话并等待首轮响应…" : "正在加载对话正文与公式排版..." }}</span>
-      </div>
+      <UiEmptyState
+        v-if="loading && !detail"
+        variant="loading"
+        :text="creatingWait ? '正在初始化新对话并等待首轮响应…' : '正在加载对话正文与公式排版...'"
+      />
 
-      <div v-else-if="error && !detail" class="md3e-alert md3e-alert--error">
+      <UiAlert v-else-if="error && !detail" tone="error">
         <span style="display: inline-flex; align-items: center; gap: 8px">
-          <AppIcon name="alert" :size="18" />
+          <UiIcon name="alert" :size="18" />
           <span>{{ error }}</span>
         </span>
-        <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
-          <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="loadConversation">重试</button>
-          <RouterLink :to="backRoute" class="md3e-btn md3e-btn--outlined md3e-btn--sm">返回总览</RouterLink>
-        </div>
-      </div>
+        <template #action>
+          <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
+            <UiButton variant="tonal" size="sm" @click="loadConversation">重试</UiButton>
+            <UiButton variant="outlined" size="sm" @click="router.push(backRoute)">返回总览</UiButton>
+          </div>
+        </template>
+      </UiAlert>
 
       <template v-else-if="detail">
         <div ref="headerCardAnchorRef" class="reader-header-anchor">
@@ -487,8 +489,8 @@ onBeforeUnmount(() => {
           <div v-if="viewport.hiddenEarlierCount.value > 0" class="window-boundary-bar">
             <span class="md3e-tabular">上方还有 {{ viewport.hiddenEarlierCount.value }} 条消息未展开</span>
             <div style="display: inline-flex; gap: 8px; flex-wrap: wrap">
-              <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="viewport.loadEarlier">加载更早 {{ Math.min(LOAD_STEP, viewport.hiddenEarlierCount.value) }} 条</button>
-              <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="viewport.jumpToStart">回到第 1 轮</button>
+              <UiButton variant="tonal" size="sm" @click="viewport.loadEarlier">加载更早 {{ Math.min(LOAD_STEP, viewport.hiddenEarlierCount.value) }} 条</UiButton>
+              <UiButton variant="text" tone="primary" size="sm" @click="viewport.jumpToStart">回到第 1 轮</UiButton>
             </div>
           </div>
 
@@ -504,8 +506,8 @@ onBeforeUnmount(() => {
           <div v-if="viewport.hiddenLaterCount.value > 0" :ref="(el) => (viewport.bottomSentinelRef.value = el as HTMLElement | null)" class="window-boundary-bar">
             <span class="md3e-tabular">下方还有 {{ viewport.hiddenLaterCount.value }} 条消息，向下滚动自动加载</span>
             <div style="display: inline-flex; gap: 8px; flex-wrap: wrap">
-              <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="viewport.loadLater">加载后续 {{ Math.min(LOAD_STEP, viewport.hiddenLaterCount.value) }} 条</button>
-              <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="viewport.jumpToEnd">直达末尾</button>
+              <UiButton variant="tonal" size="sm" @click="viewport.loadLater">加载后续 {{ Math.min(LOAD_STEP, viewport.hiddenLaterCount.value) }} 条</UiButton>
+              <UiButton variant="text" tone="primary" size="sm" @click="viewport.jumpToEnd">直达末尾</UiButton>
             </div>
           </div>
 
@@ -528,9 +530,9 @@ onBeforeUnmount(() => {
             @open-external="openExternalClient"
           />
 
-          <div v-if="!isLocalAssistant" class="reader-tail-section md3e-card md3e-card--shape-lg" style="padding: 16px 20px; font-size: 13px; color: var(--m3-on-surface-variant)">
+          <UiCard v-if="!isLocalAssistant" shape="lg" class="reader-tail-section" style="padding: 16px 20px; font-size: 13px; color: var(--m3-on-surface-variant)">
             此对话为云盘下载的本地静态归档，不可直接续聊；可在本地编程助手对话底部的「跨助手协作」中将其选为参考源。
-          </div>
+          </UiCard>
         </div>
 
         <div
@@ -548,31 +550,31 @@ onBeforeUnmount(() => {
             :class="{ 'has-both': Boolean(viewport.resumePrompt.value && viewport.hasUpdates.value) }"
           >
             <div v-if="viewport.resumePrompt.value" class="reader-float-pill reader-float-pill--tonal">
-              <button
-                type="button"
+              <UiButton
+                variant="bare"
                 class="reader-float-pill-action"
                 @click="viewport.scrollToTurn(viewport.resumePrompt.value!.messageId, viewport.resumePrompt.value!.turnNumber)"
               >
                 <span class="md3e-tabular">回到上次读的第 {{ viewport.resumePrompt.value.turnNumber }} 轮</span>
-              </button>
-              <button
-                type="button"
+              </UiButton>
+              <UiIconButton
+                variant="bare"
                 class="reader-float-pill-dismiss"
                 aria-label="忽略续读提示"
                 @click="viewport.dismissResumePrompt()"
               >
-                <AppIcon name="close" :size="14" />
-              </button>
+                <UiIcon name="close" :size="14" />
+              </UiIconButton>
             </div>
 
-            <button
+            <UiButton
               v-if="viewport.hasUpdates.value"
-              type="button"
+              variant="bare"
               class="reader-float-pill reader-float-pill--primary"
               @click="viewport.jumpToEnd"
             >
               <span>有新消息，查看末尾</span>
-            </button>
+            </UiButton>
           </div>
 
           <ReaderComposerPopover

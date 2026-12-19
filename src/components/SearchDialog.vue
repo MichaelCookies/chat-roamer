@@ -8,9 +8,18 @@ import {
 import type { SearchHit } from "../../shared/types";
 import { resolveSourceDeepLink, searchSources } from "../lib/api";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
-import AppSpinner from "./AppSpinner.vue";
+import {
+  UiAlert,
+  UiBadge,
+  UiButton,
+  UiCard,
+  UiDialog,
+  UiEmptyState,
+  UiIcon,
+  UiSearchInput,
+  UiSegmented,
+  UiSwitch,
+} from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -24,7 +33,7 @@ const route = useRoute();
 const router = useRouter();
 const sources = useSourcesStore();
 
-const inputRef = ref<HTMLInputElement | null>(null);
+const inputRef = ref<InstanceType<typeof UiSearchInput> | null>(null);
 const query = ref("");
 const includeThoughts = ref(false);
 const searchSource = ref<string>("all");
@@ -171,98 +180,90 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
 </script>
 
 <template>
-  <AppDialog :open="open" title="全局搜索对话历史" @close="emit('close')">
+  <UiDialog :open="open" title="全局搜索对话历史" @close="emit('close')">
     <div style="display: grid; gap: 16px">
       <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
-        <input
+        <UiSearchInput
           ref="inputRef"
           v-model="query"
-          type="search"
-          class="md3e-input"
+          variant="dialog"
           style="flex: 1 1 280px"
           placeholder="输入关键词搜索对话..."
         />
-        <label class="md3e-switch" style="flex-shrink: 0">
-          <input
-            v-model="includeThoughts"
-            type="checkbox"
-            class="md3e-switch-input"
-          />
-          <span>含思考过程</span>
-        </label>
+        <UiSwitch v-model="includeThoughts" style="flex-shrink: 0">
+          含思考过程
+        </UiSwitch>
       </div>
 
-      <div
+      <UiSegmented
         v-if="sources.enabledPlugins.value.length > 1"
-        class="md3e-connected-group"
-        role="group"
-        aria-label="筛选检索来源"
+        size="sm"
+        label="筛选检索来源"
       >
-        <button
-          type="button"
-          class="md3e-connected-item md3e-connected-item--sm"
-          :class="{ 'is-active': searchSource === 'all' }"
+        <UiButton
+          variant="segment"
+          size="sm"
+          :active="searchSource === 'all'"
           :aria-pressed="searchSource === 'all'"
           @click="searchSource = 'all'"
         >
           全部已启用
-        </button>
-        <button
+        </UiButton>
+        <UiButton
           v-for="plugin in sources.enabledPlugins.value"
           :key="plugin.id"
-          type="button"
-          class="md3e-connected-item md3e-connected-item--sm"
-          :class="{ 'is-active': searchSource === plugin.id }"
+          variant="segment"
+          size="sm"
+          :active="searchSource === plugin.id"
           :aria-pressed="searchSource === plugin.id"
           @click="searchSource = plugin.id"
         >
           {{ plugin.name }}
-        </button>
-      </div>
+        </UiButton>
+      </UiSegmented>
 
-      <div v-if="detectedDeepLink" class="md3e-alert md3e-alert--info">
+      <UiAlert v-if="detectedDeepLink" tone="info">
         <span>
           检测到 {{ sourceLabel(detectedDeepLink.sourceId) }} 链接：
           <code>{{ detectedDeepLink.extractedId }}</code>
         </span>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--filled md3e-btn--sm"
-          @click="jumpDirectLink(detectedDeepLink)"
-        >
-          直达会话
-        </button>
-      </div>
+        <template #action>
+          <UiButton
+            variant="filled"
+            size="sm"
+            @click="jumpDirectLink(detectedDeepLink)"
+          >
+            直达会话
+          </UiButton>
+        </template>
+      </UiAlert>
 
-      <div v-if="error" class="md3e-alert md3e-alert--error">
+      <UiAlert v-if="error" tone="error">
         {{ error }}
-      </div>
+      </UiAlert>
 
-      <div v-else-if="loading" class="loading-state" style="min-height: 120px">
-        <AppSpinner label="搜索中" />
-      </div>
+      <UiEmptyState v-else-if="loading" variant="loading" text="" style="min-height: 120px" />
 
-      <div v-else-if="query.trim() && hits.length === 0" class="md3e-alert">
+      <UiAlert v-else-if="query.trim() && hits.length === 0" tone="info">
         没有在已启用的数据源中找到匹配片段。
-      </div>
+      </UiAlert>
 
       <div v-else-if="hits.length > 0" class="search-hit-list">
-        <div
+        <UiCard
           v-for="hit in hits"
           :key="`${hit.source}:${hit.conversationId}`"
-          class="md3e-card md3e-card--elevation-low md3e-card--shape-lg search-hit-card"
+          elevation="low"
+          shape="lg"
+          class="search-hit-card"
         >
           <div class="conversation-card-head">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0">
-              <span class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+              <UiBadge tone="secondary" shape="soft">
                 {{ sourceLabel(hit.source) }}
-              </span>
-              <span
-                v-if="hit.storageProfileLabel"
-                class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
-              >
+              </UiBadge>
+              <UiBadge v-if="hit.storageProfileLabel" tone="neutral" shape="soft">
                 {{ hit.storageProfileLabel }}
-              </span>
+              </UiBadge>
               <span
                 v-if="hit.clientChannel === 'cli'"
                 style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)"
@@ -277,15 +278,15 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               </span>
               <strong style="font-size: 15px">{{ hit.title }}</strong>
             </div>
-            <span class="md3e-badge md3e-badge--tone-primary md3e-tabular">
+            <UiBadge tone="primary" shape="pill" tabular>
               {{ hit.totalMatches }} 处匹配
-            </span>
+            </UiBadge>
           </div>
           <div style="display: grid; gap: 6px">
-            <button
+            <UiButton
               v-for="(m, idx) in hit.matches"
               :key="idx"
-              type="button"
+              variant="bare"
               class="search-match-btn"
               @click="jumpToMatch(hit, m.turnNumber, m.messageId)"
             >
@@ -300,16 +301,16 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               </div>
               <!-- eslint-disable-next-line vue/no-v-html -->
               <div class="search-match-snippet" v-html="highlightSnippet(m.snippet)" />
-            </button>
+            </UiButton>
           </div>
-        </div>
+        </UiCard>
       </div>
 
       <div
         v-else
         style="padding: 8px 0 4px; font-size: 13.5px; color: var(--m3-on-surface-variant); display: flex; align-items: center; gap: 8px"
       >
-        <AppIcon name="info" :size="17" />
+        <UiIcon name="info" :size="17" />
         <span>
           {{
             sources.enabledPlugins.value.length === 0
@@ -319,5 +320,5 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
         </span>
       </div>
     </div>
-  </AppDialog>
+  </UiDialog>
 </template>

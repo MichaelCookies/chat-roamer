@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import type { Harness, HookPreview } from "../../shared/types";
 import { updateHooks } from "../lib/api";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import AppIcon from "./AppIcon.vue";
-import AppSelectMenu from "./AppSelectMenu.vue";
+import {
+  UiAlert,
+  UiButton,
+  UiFlyout,
+  UiIcon,
+  UiInput,
+  UiMenuItem,
+  UiSelect,
+} from "./ui";
 
 const sources = useSourcesStore();
 const harnessOptions = computed(() =>
@@ -34,35 +41,10 @@ const scope = ref("workspace");
 const workspace = ref("");
 const action = ref<"install" | "uninstall">("install");
 const actionMenuOpen = ref(false);
-const actionMenuAnchorRef = ref<HTMLElement | null>(null);
 const plan = ref<HookPreview>();
 const busy = ref(false);
 const message = ref("");
 const error = ref("");
-
-function onDocumentClick(event: MouseEvent) {
-  if (!actionMenuOpen.value) return;
-  const el = actionMenuAnchorRef.value;
-  if (el && !el.contains(event.target as Node)) {
-    actionMenuOpen.value = false;
-  }
-}
-
-function onKeyDown(event: KeyboardEvent) {
-  if (event.key === "Escape" && actionMenuOpen.value) {
-    actionMenuOpen.value = false;
-  }
-}
-
-onMounted(() => {
-  document.addEventListener("click", onDocumentClick);
-  window.addEventListener("keydown", onKeyDown);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener("click", onDocumentClick);
-  window.removeEventListener("keydown", onKeyDown);
-});
 
 watch([harness, scope, workspace, action], () => {
   plan.value = undefined;
@@ -116,7 +98,7 @@ async function copy(text: string) {
     <div class="context-fields">
       <div class="hook-field">
         <span style="font-size: 13px; font-weight: 500">客户端</span>
-        <AppSelectMenu
+        <UiSelect
           :model-value="harness"
           :options="harnessOptions"
           variant="field"
@@ -127,7 +109,7 @@ async function copy(text: string) {
       </div>
       <div class="hook-field">
         <span style="font-size: 13px; font-weight: 500">生效范围</span>
-        <AppSelectMenu
+        <UiSelect
           :model-value="scope"
           :options="scopeOptions"
           variant="field"
@@ -139,105 +121,92 @@ async function copy(text: string) {
     </div>
     <label v-if="scope === 'workspace'">
       项目文件夹路径
-      <input
+      <UiInput
         v-model="workspace"
         :disabled="busy"
-        class="md3e-input"
         placeholder="输入已存在的本机绝对路径"
       />
     </label>
     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
-      <div ref="actionMenuAnchorRef" class="md3e-menu-anchor">
-        <button
-          type="button"
-          class="reader-text-trigger"
-          :disabled="busy"
-          aria-label="操作类型"
-          :aria-expanded="actionMenuOpen"
-          aria-haspopup="menu"
-          @click.stop="actionMenuOpen = !actionMenuOpen"
-        >
-          <span>{{ action === "install" ? "安装连接" : "移除连接" }}</span>
-          <AppIcon name="chevron-down" :size="15" />
-        </button>
-        <Transition name="md3e-menu">
-          <div
-            v-if="actionMenuOpen"
-            class="md3e-menu-surface is-vue-transition"
-            style="left: 0; top: calc(100% + 6px); min-width: 148px"
-            role="menu"
+      <UiFlyout
+        :open="actionMenuOpen"
+        direction="down"
+        align="start"
+        :surface-style="{ left: '0', top: 'calc(100% + 6px)', minWidth: '148px' }"
+        @close="actionMenuOpen = false"
+      >
+        <template #anchor>
+          <UiButton
+            variant="ghost"
+            :disabled="busy"
+            aria-label="操作类型"
+            :aria-expanded="actionMenuOpen"
+            aria-haspopup="menu"
+            @click.stop="actionMenuOpen = !actionMenuOpen"
           >
-            <button
-              type="button"
-              class="md3e-menu-item"
-              style="justify-content: space-between"
-              role="menuitem"
-              @click="action = 'install'; actionMenuOpen = false"
-            >
-              <span>安装连接</span>
-              <AppIcon v-if="action === 'install'" name="check" :size="15" style="color: var(--m3-primary)" />
-            </button>
-            <button
-              type="button"
-              class="md3e-menu-item"
-              style="justify-content: space-between"
-              role="menuitem"
-              @click="action = 'uninstall'; actionMenuOpen = false"
-            >
-              <span>移除连接</span>
-              <AppIcon v-if="action === 'uninstall'" name="check" :size="15" style="color: var(--m3-primary)" />
-            </button>
-          </div>
-        </Transition>
-      </div>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+            <span>{{ action === "install" ? "安装连接" : "移除连接" }}</span>
+            <UiIcon name="chevron-down" :size="15" />
+          </UiButton>
+        </template>
+        <UiMenuItem
+          style="justify-content: space-between"
+          :selected="action === 'install'"
+          @click="action = 'install'; actionMenuOpen = false"
+        >
+          <span>安装连接</span>
+          <UiIcon v-if="action === 'install'" name="check" :size="15" class="md3e-menu-item-check" />
+        </UiMenuItem>
+        <UiMenuItem
+          style="justify-content: space-between"
+          :selected="action === 'uninstall'"
+          @click="action = 'uninstall'; actionMenuOpen = false"
+        >
+          <span>移除连接</span>
+          <UiIcon v-if="action === 'uninstall'" name="check" :size="15" class="md3e-menu-item-check" />
+        </UiMenuItem>
+      </UiFlyout>
+      <UiButton
+        variant="tonal"
+        size="sm"
         :disabled="busy || (scope === 'workspace' && !workspace.trim())"
         @click="apply(false)"
       >
         预览变更
-      </button>
+      </UiButton>
     </div>
 
     <div v-for="file in plan?.files" :key="file.path" class="context-item">
       <strong>{{ file.path }}</strong>
       <div class="mcp-section-head">
         <span>标准配置片段</span>
-        <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="copy(file.snippet)">
+        <UiButton variant="text" tone="primary" size="sm" @click="copy(file.snippet)">
           复制片段
-        </button>
+        </UiButton>
       </div>
       <pre>{{ file.snippet }}</pre>
       <strong>本次变更</strong>
       <pre>{{ file.diff || "无需变更" }}</pre>
     </div>
 
-    <button
+    <UiButton
       v-if="plan?.files.some((file) => file.diff)"
-      type="button"
-      class="md3e-btn md3e-btn--filled md3e-btn--sm"
+      variant="filled"
+      size="sm"
       :disabled="busy"
       @click="apply(true)"
     >
       确认{{ action === "install" ? "写入" : "移除" }}
-    </button>
+    </UiButton>
 
-    <div
+    <UiAlert
       v-if="message || error"
       role="status"
-      class="md3e-alert"
-      :class="error ? 'md3e-alert--error' : 'md3e-alert--info'"
+      :tone="error ? 'error' : 'info'"
+      closable
+      close-label="关闭提示"
+      @close="error = ''; message = ''"
     >
-      <span class="md3e-alert-text" style="white-space: pre-line">{{ error || message }}</span>
-      <button
-        type="button"
-        class="md3e-alert-close"
-        aria-label="关闭提示"
-        @click="error = ''; message = ''"
-      >
-        <AppIcon name="close" :size="15" />
-      </button>
-    </div>
+      <span style="white-space: pre-line">{{ error || message }}</span>
+    </UiAlert>
   </section>
 </template>

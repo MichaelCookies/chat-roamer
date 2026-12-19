@@ -2,8 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import type { PluginPackageSummary, PluginPermission } from "../../shared/types";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import { UiAlert, UiButton, UiCard, UiDialog, UiIcon, UiSegmented } from "./ui";
 import PluginInstallStoragePanel from "./plugins/PluginInstallStoragePanel.vue";
 import PluginPackageCard from "./plugins/PluginPackageCard.vue";
 
@@ -341,88 +340,80 @@ async function handleGithubInstall() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="插件中心" @close="emit('close')">
+  <UiDialog :open="open" title="插件中心" @close="emit('close')">
     <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0">
-      <div class="md3e-connected-group" role="tablist" aria-label="插件分类">
-        <button
-          type="button"
+      <UiSegmented size="md" label="插件分类">
+        <UiButton
+          variant="segment"
+          size="md"
           role="tab"
           :aria-selected="activeTab === 'sources'"
-          class="md3e-connected-item md3e-tabular"
-          :class="{ 'is-active': activeTab === 'sources' }"
+          class="md3e-tabular"
+          :active="activeTab === 'sources'"
           @click="activeTab = 'sources'"
         >
           对话来源 ({{ sourcePackages.length }})
-        </button>
-        <button
-          type="button"
+        </UiButton>
+        <UiButton
+          variant="segment"
+          size="md"
           role="tab"
           :aria-selected="activeTab === 'exporters'"
-          class="md3e-connected-item md3e-tabular"
-          :class="{ 'is-active': activeTab === 'exporters' }"
+          class="md3e-tabular"
+          :active="activeTab === 'exporters'"
           @click="activeTab = 'exporters'"
         >
           导出格式 ({{ exporterPackages.length }})
-        </button>
-        <button
-          type="button"
+        </UiButton>
+        <UiButton
+          variant="segment"
+          size="md"
           role="tab"
           :aria-selected="activeTab === 'install'"
-          class="md3e-connected-item"
-          :class="{ 'is-active': activeTab === 'install' }"
+          :active="activeTab === 'install'"
           @click="activeTab = 'install'"
         >
           安装插件
-        </button>
-      </div>
+        </UiButton>
+      </UiSegmented>
 
-      <div
+      <UiAlert
         v-if="globalError || globalNotice"
         role="status"
-        class="md3e-alert"
-        :class="globalError ? 'md3e-alert--error' : 'md3e-alert--info'"
+        :tone="globalError ? 'error' : 'info'"
+        closable
+        close-label="关闭提示"
+        @close="
+          globalError = '';
+          globalNotice = '';
+        "
       >
-        <span class="md3e-alert-text">{{ globalError || globalNotice }}</span>
-        <button
-          type="button"
-          class="md3e-alert-close"
-          aria-label="关闭提示"
-          @click="
-            globalError = '';
-            globalNotice = '';
-          "
-        >
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
+        {{ globalError || globalNotice }}
+      </UiAlert>
 
-      <div
+      <UiAlert
         v-for="pkgErr in visiblePackageErrors"
         :key="pkgErr.id"
-        class="md3e-alert md3e-alert--error"
+        tone="error"
+        closable
+        close-label="忽略错误提示"
+        @close="dismissedErrorIds[pkgErr.id] = true"
       >
-        <span class="md3e-alert-text">插件 {{ pkgErr.id }} 未就绪：{{ pkgErr.cleanMessage }}</span>
-        <div style="display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0">
-          <button
-            type="button"
-            class="md3e-btn md3e-btn--text md3e-btn--sm"
+        插件 {{ pkgErr.id }} 未就绪：{{ pkgErr.cleanMessage }}
+        <template #action>
+          <UiButton
+            variant="text"
+            tone="primary"
+            size="sm"
             style="color: inherit"
             :disabled="busyIds[pkgErr.id]"
             @click="handleReload(pkgErr.id)"
           >
-            <AppIcon name="refresh" :size="14" />
+            <UiIcon name="refresh" :size="14" />
             <span>重新加载</span>
-          </button>
-          <button
-            type="button"
-            class="md3e-alert-close"
-            aria-label="忽略错误提示"
-            @click="dismissedErrorIds[pkgErr.id] = true"
-          >
-            <AppIcon name="close" :size="15" />
-          </button>
-        </div>
-      </div>
+          </UiButton>
+        </template>
+      </UiAlert>
 
       <Transition name="md3e-tab-panel" mode="out-in">
         <div
@@ -430,22 +421,24 @@ async function handleGithubInstall() {
           :key="activeTab"
           style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0"
         >
-          <div
+          <UiCard
             v-if="currentList.length === 0"
-            class="md3e-card md3e-card--shape-lg md3e-card--elevation-low plugin-manage-card"
+            elevation="low"
+            shape="lg"
+            class="plugin-manage-card"
             style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
           >
             <span style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
               当前未安装此类别插件
             </span>
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
+            <UiButton
+              variant="ghost"
+              tone="primary"
               @click="activeTab = 'install'"
             >
               前往安装插件
-            </button>
-          </div>
+            </UiButton>
+          </UiCard>
 
           <PluginPackageCard
             v-for="pkg in currentList"
@@ -496,5 +489,5 @@ async function handleGithubInstall() {
         />
       </Transition>
     </div>
-  </AppDialog>
+  </UiDialog>
 </template>

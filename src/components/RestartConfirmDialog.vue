@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ActiveTaskProbe } from "../../shared/types";
-import AppDialog from "./AppDialog.vue";
+import { UiButton, UiDialog } from "./ui";
 
 defineProps<{
   open: boolean;
@@ -15,7 +15,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <AppDialog :open="open" title="检测到活跃任务" @close="emit('cancel')">
+  <UiDialog :open="open" title="检测到活跃任务" @close="emit('cancel')">
     <div style="display: grid; gap: 14px">
       <p style="margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant)">
         {{ actionLabel }}需要重启相关服务才能生效。系统探测到以下活跃任务，直接重启可能导致当前任务中断，是否继续？
@@ -51,12 +51,12 @@ const emit = defineEmits<{
     </div>
 
     <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--outlined md3e-btn--sm" @click="emit('cancel')">
+      <UiButton variant="outlined" size="sm" @click="emit('cancel')">
         暂不重启
-      </button>
-      <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="emit('confirm')">
+      </UiButton>
+      <UiButton variant="filled" size="sm" @click="emit('confirm')">
         仍要重启生效
-      </button>
+      </UiButton>
     </template>
-  </AppDialog>
+  </UiDialog>
 </template>

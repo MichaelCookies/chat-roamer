@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { PRODUCT } from "../../shared/product";
 import type { ActiveTaskProbe } from "../../shared/types";
 import { fetchActiveTasks } from "../lib/api";
@@ -14,8 +14,19 @@ import type {
   DesktopDataStorageInfo,
   DesktopTraySettings,
 } from "../types/desktop";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import {
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiDialog,
+  UiFileTrigger,
+  UiFlyout,
+  UiIcon,
+  UiMenuItem,
+  UiSegmented,
+  UiSettingGroup,
+  UiSwitch,
+} from "./ui";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 const props = defineProps<{
@@ -29,8 +40,7 @@ const emit = defineEmits<{
 const theme = useTheme();
 
 const importMenuOpen = ref(false);
-const importMenuRef = ref<HTMLElement | null>(null);
-const fileInputRef = ref<HTMLInputElement | null>(null);
+const fileInputRef = ref<InstanceType<typeof UiFileTrigger> | null>(null);
 const actionBusy = ref(false);
 const actionNotice = ref("");
 const actionError = ref("");
@@ -114,35 +124,15 @@ watch(
   { immediate: true },
 );
 
-function onDocumentClick(event: MouseEvent) {
-  if (!importMenuOpen.value) return;
-  const el = importMenuRef.value;
-  if (el && !el.contains(event.target as Node)) {
-    importMenuOpen.value = false;
-  }
-}
-
-onMounted(() => {
-  document.addEventListener("click", onDocumentClick);
-});
-
-onBeforeUnmount(() => {
-  document.removeEventListener("click", onDocumentClick);
-});
-
 function triggerPickFile() {
   importMenuOpen.value = false;
   actionError.value = "";
   actionNotice.value = "";
-  if (fileInputRef.value) {
-    fileInputRef.value.value = "";
-    fileInputRef.value.click();
-  }
+  fileInputRef.value?.open();
 }
 
-async function onFileSelected(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+async function onFilesChanged(files: FileList | null) {
+  const file = files?.[0];
   if (!file || actionBusy.value) return;
   actionBusy.value = true;
   actionError.value = "";
@@ -321,35 +311,27 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
 </script>
 
 <template>
-  <AppDialog :open="open" title="设置" @close="emit('close')">
-    <input
+  <UiDialog :open="open" title="设置" @close="emit('close')">
+    <UiFileTrigger
       ref="fileInputRef"
-      type="file"
       accept=".json,.zip,application/json,application/zip"
-      style="display: none"
-      @change="onFileSelected"
+      @change="onFilesChanged"
     />
 
     <div style="display: grid; gap: 20px">
-      <div
+      <UiAlert
         v-if="actionError || actionNotice"
         role="status"
-        class="md3e-alert"
-        :class="actionError ? 'md3e-alert--error' : 'md3e-alert--info'"
+        :tone="actionError ? 'error' : 'info'"
+        closable
+        close-label="关闭提示"
+        @close="
+          actionError = '';
+          actionNotice = '';
+        "
       >
-        <span class="md3e-alert-text">{{ actionError || actionNotice }}</span>
-        <button
-          type="button"
-          class="md3e-alert-close"
-          aria-label="关闭提示"
-          @click="
-            actionError = '';
-            actionNotice = '';
-          "
-        >
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
+        {{ actionError || actionNotice }}
+      </UiAlert>
 
       <section style="display: grid; gap: 10px">
         <div
@@ -357,89 +339,67 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
         >
           <h3 style="margin: 0; font-size: 15px">主题</h3>
 
-          <div ref="importMenuRef" class="md3e-menu-anchor">
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
-              :aria-expanded="importMenuOpen"
-              aria-haspopup="menu"
-              :disabled="actionBusy"
-              @click="importMenuOpen = !importMenuOpen"
-            >
-              <AppIcon name="upload" :size="15" />
-              <span>导入主题包</span>
-              <AppIcon name="chevron-down" :size="14" />
-            </button>
-
-            <Transition name="md3e-menu">
-              <div
-                v-if="importMenuOpen"
-                class="md3e-menu-surface is-vue-transition"
-                style="right: 0; top: calc(100% + 6px)"
-                role="menu"
-                aria-label="主题包操作"
+          <UiFlyout
+            :open="importMenuOpen"
+            direction="down"
+            align="end"
+            :surface-style="{ right: '0', top: 'calc(100% + 6px)' }"
+            aria-label="主题包操作"
+            @close="importMenuOpen = false"
+          >
+            <template #anchor>
+              <UiButton
+                variant="ghost"
+                tone="primary"
+                :aria-expanded="importMenuOpen"
+                aria-haspopup="menu"
+                :disabled="actionBusy"
+                @click="importMenuOpen = !importMenuOpen"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="md3e-menu-item"
-                  @click="triggerPickFile"
-                >
-                  <AppIcon name="document" :size="16" />
-                  <span>选择主题文件（.json / .zip）</span>
-                </button>
-                <button
-                  v-if="canPickLocalDir"
-                  type="button"
-                  role="menuitem"
-                  class="md3e-menu-item"
-                  @click="triggerPickFolder"
-                >
-                  <AppIcon name="folder-plus" :size="16" />
-                  <span>选择本地主题文件夹</span>
-                </button>
-                <div class="md3e-menu-divider" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="md3e-menu-item"
-                  @click="handleOpenThemesDir"
-                >
-                  <AppIcon name="folder" :size="16" />
-                  <span>打开外部主题目录</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="md3e-menu-item"
-                  @click="handleReloadThemes"
-                >
-                  <AppIcon name="refresh" :size="16" />
-                  <span>刷新主题列表</span>
-                </button>
-              </div>
-            </Transition>
-          </div>
+                <UiIcon name="upload" :size="15" />
+                <span>导入主题包</span>
+                <UiIcon name="chevron-down" :size="14" />
+              </UiButton>
+            </template>
+            <UiMenuItem @click="triggerPickFile">
+              <UiIcon name="document" :size="16" />
+              <span>选择主题文件（.json / .zip）</span>
+            </UiMenuItem>
+            <UiMenuItem v-if="canPickLocalDir" @click="triggerPickFolder">
+              <UiIcon name="folder-plus" :size="16" />
+              <span>选择本地主题文件夹</span>
+            </UiMenuItem>
+            <div class="md3e-menu-divider" />
+            <UiMenuItem @click="handleOpenThemesDir">
+              <UiIcon name="folder" :size="16" />
+              <span>打开外部主题目录</span>
+            </UiMenuItem>
+            <UiMenuItem @click="handleReloadThemes">
+              <UiIcon name="refresh" :size="16" />
+              <span>刷新主题列表</span>
+            </UiMenuItem>
+          </UiFlyout>
         </div>
 
-        <div
+        <UiAlert
           v-if="theme.externalThemeErrors.value.length > 0"
-          class="md3e-alert md3e-alert--error"
-          style="display: grid; gap: 4px"
+          tone="error"
           role="status"
+          style="display: grid; gap: 4px"
         >
           <span
             v-for="errItem in theme.externalThemeErrors.value"
             :key="errItem.id"
-            style="font-size: 12.5px"
+            style="font-size: 12.5px; display: block"
           >
             {{ errItem.id }}：{{ errItem.error }}
           </span>
-        </div>
+        </UiAlert>
 
-        <div
+        <UiCard
           v-if="theme.stylePacks.value.length === 0"
-          class="md3e-card md3e-card--shape-lg md3e-card--elevation-low"
+          shape="lg"
+          elevation="low"
           style="padding: 13px 16px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
         >
           <span style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
@@ -453,24 +413,23 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
             class="reader-text-trigger is-primary"
             style="text-decoration: none"
           >
-            <AppIcon name="github" :size="15" />
+            <UiIcon name="github" :size="15" />
             <span>下载默认主题包（WinUI3）</span>
-            <AppIcon name="external-link" :size="13" />
+            <UiIcon name="external-link" :size="13" />
           </a>
-        </div>
+        </UiCard>
 
         <div v-else class="appearance-grid-2">
-          <div
+          <UiCard
             v-for="pack in theme.stylePacks.value"
             :key="pack.id"
             role="button"
             tabindex="0"
-            class="md3e-card md3e-card--shape-lg md3e-card--interactive appearance-option appearance-option--compact"
-            :class="
-              theme.surfaceStyle.value === pack.id
-                ? 'md3e-card--selected'
-                : 'md3e-card--elevation-low'
-            "
+            shape="lg"
+            interactive
+            :selected="theme.surfaceStyle.value === pack.id"
+            :elevation="theme.surfaceStyle.value === pack.id ? 'none' : 'low'"
+            class="appearance-option appearance-option--compact"
             @click="
               confirmingRemovePackId = null;
               theme.setSurfaceStyle(pack.id);
@@ -490,25 +449,26 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
                 <strong style="font-size: 14.5px">{{ pack.name }}</strong>
               </span>
               <span class="theme-card-actions">
-                <button
+                <UiButton
                   v-if="pack.origin === 'user' && pack.packId"
-                  type="button"
-                  class="reader-text-trigger is-danger theme-remove-trigger"
+                  variant="ghost"
+                  tone="danger"
+                  class="theme-remove-trigger"
                   :disabled="actionBusy"
                   @click.stop="handleRemovePack(pack.packId)"
                 >
                   {{
                     confirmingRemovePackId === pack.packId ? "确认移除？" : "移除"
                   }}
-                </button>
-                <AppIcon
+                </UiButton>
+                <UiIcon
                   v-if="theme.surfaceStyle.value === pack.id"
                   name="check"
                   :size="17"
                 />
               </span>
             </div>
-          </div>
+          </UiCard>
         </div>
 
         <div
@@ -518,15 +478,15 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
           aria-label="主题配色"
         >
           <div class="theme-color-swatch-list">
-            <button
+            <UiButton
               v-for="pkg in theme.availableThemes.value"
               :key="pkg.id"
-              type="button"
+              variant="bare"
               role="radio"
               :aria-checked="theme.activeThemeId.value === pkg.id"
               :aria-label="pkg.name"
               class="theme-color-swatch-btn"
-              :class="{ 'is-active': theme.activeThemeId.value === pkg.id }"
+              :active="theme.activeThemeId.value === pkg.id"
               :style="{
                 backgroundColor: pkg.palette[theme.resolvedVariant.value].primary,
                 color: pkg.palette[theme.resolvedVariant.value]['on-primary'],
@@ -536,18 +496,19 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
                 theme.setTheme(pkg.id);
               "
             >
-              <AppIcon
+              <UiIcon
                 v-if="theme.activeThemeId.value === pkg.id"
                 name="check"
                 :size="16"
               />
-            </button>
+            </UiButton>
           </div>
 
-          <button
+          <UiButton
             v-if="activeRemovableSchemePackId"
-            type="button"
-            class="reader-text-trigger is-danger theme-remove-trigger"
+            variant="ghost"
+            tone="danger"
+            class="theme-remove-trigger"
             :disabled="actionBusy"
             @click="handleRemovePack(activeRemovableSchemePackId)"
           >
@@ -556,120 +517,87 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
                 ? "确认移除？"
                 : "移除此配色"
             }}
-          </button>
+          </UiButton>
         </div>
       </section>
 
       <section style="display: grid; gap: 10px">
         <h3 style="margin: 0; font-size: 15px">显示与阅读</h3>
-        <div class="settings-group">
+        <UiSettingGroup>
           <div class="settings-row settings-row--wrap">
             <div class="settings-row-info">
               <span class="settings-row-title">明暗模式</span>
             </div>
-            <div class="md3e-connected-group" role="radiogroup" aria-label="明暗模式">
-              <button
-                v-for="item in modeOptions"
-                :key="item.value"
-                type="button"
-                role="radio"
-                :aria-checked="theme.preference.value === item.value"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': theme.preference.value === item.value }"
-                @click="theme.setPreference(item.value)"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+            <UiSegmented
+              :model-value="theme.preference.value"
+              :options="modeOptions"
+              size="sm"
+              label="明暗模式"
+              @update:model-value="theme.setPreference($event)"
+            />
           </div>
 
           <div class="settings-row settings-row--wrap">
             <div class="settings-row-info">
               <span class="settings-row-title">阅读字号</span>
             </div>
-            <div class="md3e-connected-group" role="radiogroup" aria-label="阅读字号">
-              <button
-                v-for="item in sizeOptions"
-                :key="item.value"
-                type="button"
-                role="radio"
-                :aria-checked="theme.readingSize.value === item.value"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': theme.readingSize.value === item.value }"
-                @click="theme.setReadingSize(item.value)"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+            <UiSegmented
+              :model-value="theme.readingSize.value"
+              :options="sizeOptions"
+              size="sm"
+              label="阅读字号"
+              @update:model-value="theme.setReadingSize($event)"
+            />
           </div>
 
           <div class="settings-row settings-row--wrap">
             <div class="settings-row-info">
               <span class="settings-row-title">打开对话默认位置</span>
             </div>
-            <div class="md3e-connected-group" role="radiogroup" aria-label="打开对话默认位置">
-              <button
-                v-for="item in entryPositionOptions"
-                :key="item.value"
-                type="button"
-                role="radio"
-                :aria-checked="theme.entryPosition.value === item.value"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': theme.entryPosition.value === item.value }"
-                @click="theme.setEntryPosition(item.value)"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+            <UiSegmented
+              :model-value="theme.entryPosition.value"
+              :options="entryPositionOptions"
+              size="sm"
+              label="打开对话默认位置"
+              @update:model-value="theme.setEntryPosition($event)"
+            />
           </div>
 
           <label class="settings-row settings-row--clickable">
             <div class="settings-row-info">
               <span class="settings-row-title">渲染本人消息 Markdown</span>
             </div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input"
-              :checked="theme.renderUserMarkdown.value"
+            <UiSwitch
+              :model-value="theme.renderUserMarkdown.value"
               aria-label="渲染本人消息 Markdown"
-              @change="theme.setRenderUserMarkdown(($event.target as HTMLInputElement).checked)"
+              @update:model-value="theme.setRenderUserMarkdown($event)"
             />
           </label>
-        </div>
+        </UiSettingGroup>
       </section>
 
       <section v-if="hasDesktopSystemSection" style="display: grid; gap: 10px">
         <h3 style="margin: 0; font-size: 15px">窗口与存储</h3>
-        <div class="settings-group">
+        <UiSettingGroup>
           <div v-if="traySettings" class="settings-row settings-row--wrap">
             <div class="settings-row-info">
               <span class="settings-row-title">点击关闭按钮时</span>
             </div>
-            <div class="md3e-connected-group" role="radiogroup" aria-label="点击关闭按钮时">
-              <button
-                v-for="item in closeBehaviorOptions"
-                :key="item.value"
-                type="button"
-                role="radio"
-                :aria-checked="traySettings.closeBehavior === item.value"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': traySettings.closeBehavior === item.value }"
-                :disabled="trayBusy"
-                @click="updateDesktopTray({ closeBehavior: item.value })"
-              >
-                {{ item.label }}
-              </button>
-            </div>
+            <UiSegmented
+              :model-value="traySettings.closeBehavior"
+              :options="closeBehaviorOptions"
+              size="sm"
+              label="点击关闭按钮时"
+              @update:model-value="updateDesktopTray({ closeBehavior: $event })"
+            />
           </div>
 
           <label v-if="traySettings" class="settings-row settings-row--clickable">
             <div class="settings-row-info">
               <span class="settings-row-title">开机静默启动</span>
             </div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input"
-              :checked="traySettings.autoLaunch"
+            <UiSwitch
+              :model-value="traySettings.autoLaunch"
               :disabled="trayBusy || !traySettings.canAutoLaunch"
               aria-label="开机静默启动"
               @change="updateDesktopTray({ autoLaunch: !traySettings.autoLaunch })"
@@ -701,46 +629,45 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               </span>
             </div>
             <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
-              <button
-                type="button"
-                class="reader-text-trigger"
+              <UiButton
+                variant="ghost"
                 :disabled="storageBusy"
                 @click="openAppDataDir"
               >
                 打开
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 v-if="!storageInfo.isPortable && storageInfo.isCustom"
-                type="button"
-                class="reader-text-trigger"
+                variant="ghost"
                 :disabled="storageBusy"
                 @click="requestChangeDataDirectory(null, '恢复默认应用数据目录')"
               >
                 恢复默认
-              </button>
-              <button
+              </UiButton>
+              <UiButton
                 v-if="!storageInfo.isPortable"
-                type="button"
-                class="reader-text-trigger is-primary"
+                variant="ghost"
+                tone="primary"
                 :disabled="storageBusy"
                 @click="pickCustomDataDir"
               >
                 更改位置
-              </button>
+              </UiButton>
             </div>
           </div>
-        </div>
+        </UiSettingGroup>
       </section>
     </div>
 
     <template #actions>
-      <button
-        type="button"
-        class="md3e-btn md3e-btn--text"
+      <UiButton
+        variant="text"
+        tone="primary"
+        size="md"
         @click="theme.resetAppearance()"
       >
         恢复默认外观
-      </button>
+      </UiButton>
     </template>
 
     <RestartConfirmDialog
@@ -753,5 +680,5 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
       "
       @confirm="runConfirmedStorageChange"
     />
-  </AppDialog>
+  </UiDialog>
 </template>

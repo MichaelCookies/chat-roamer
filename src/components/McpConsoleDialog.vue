@@ -12,11 +12,25 @@ import { fetchActiveTasks } from "../lib/api";
 import { formatPluginClientName } from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
-import AppSpinner from "./AppSpinner.vue";
+import {
+  UiAlert,
+  UiAvatar,
+  UiButton,
+  UiCard,
+  UiCodeBlock,
+  UiDialog,
+  UiDisclosure,
+  UiEmptyState,
+  UiFlyout,
+  UiIcon,
+  UiInput,
+  UiMenuItem,
+  UiSegmented,
+  UiSettingGroup,
+  UiStepper,
+  UiSwitch,
+} from "./ui";
 import HookManager from "./HookManager.vue";
-import PluginIcon from "./PluginIcon.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 const props = defineProps<{
@@ -396,37 +410,28 @@ function formatShortTime(iso: string): string {
 </script>
 
 <template>
-  <AppDialog :open="open" title="MCP 与本地助手连接" @close="emit('close')">
-    <div v-if="!status" class="loading-state" style="min-height: 160px">
-      <AppSpinner label="加载 MCP 状态" />
-      <span>正在读取连接状态…</span>
-    </div>
+  <UiDialog :open="open" title="MCP 与本地助手连接" @close="emit('close')">
+    <UiEmptyState v-if="!status" variant="loading" text="正在读取连接状态…" style="min-height: 160px" />
 
     <div v-else style="display: grid; gap: 18px">
-      <div
+      <UiAlert
         v-if="errorMsg || noticeMsg"
         role="status"
-        class="md3e-alert"
-        :class="errorMsg ? 'md3e-alert--error' : 'md3e-alert--info'"
+        :tone="errorMsg ? 'error' : 'info'"
+        closable
+        close-label="关闭提示"
+        @close="errorMsg = ''; noticeMsg = ''"
       >
-        <span class="md3e-alert-text">{{ errorMsg || noticeMsg }}</span>
-        <button
-          type="button"
-          class="md3e-alert-close"
-          aria-label="关闭提示"
-          @click="errorMsg = ''; noticeMsg = ''"
-        >
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
+        {{ errorMsg || noticeMsg }}
+      </UiAlert>
 
       <!-- 1. 允许外部 AI 查阅对话历史 -->
       <section class="mcp-section">
-        <div class="settings-group">
+        <UiSettingGroup>
           <label class="settings-row settings-row--clickable">
             <div class="settings-row-info">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-                <AppIcon
+                <UiIcon
                   :name="isEnabled && effectiveSources.length > 0 ? 'link' : 'link-off'"
                   :size="16"
                 />
@@ -437,10 +442,8 @@ function formatShortTime(iso: string): string {
               </span>
             </div>
 
-            <input
-              type="checkbox"
-              class="md3e-switch-input"
-              :checked="isEnabled"
+            <UiSwitch
+              :model-value="isEnabled"
               :disabled="saving"
               aria-label="允许外部 AI 查阅对话历史"
               @change="toggleMasterEnabled"
@@ -450,53 +453,50 @@ function formatShortTime(iso: string): string {
           <div class="settings-row settings-row--wrap">
             <code class="mcp-endpoint-url">{{ endpointUrl }}</code>
             <div class="settings-row-control">
-              <button
-                type="button"
-                class="reader-text-trigger"
+              <UiButton
+                variant="ghost"
                 @click="copyValue('endpoint', endpointUrl, 'MCP 服务地址')"
               >
                 {{ copiedKey === "endpoint" ? "已复制" : "复制地址" }}
-              </button>
+              </UiButton>
 
-              <div v-if="snippetPlugins.length > 0" class="mcp-copy-menu-wrap" style="position: relative">
-                <button
-                  type="button"
-                  class="reader-text-trigger is-primary"
-                  :aria-expanded="copyMenuOpen"
-                  :aria-haspopup="'menu'"
-                  @click.stop="copyMenuOpen = !copyMenuOpen"
-                >
-                  <span>复制接入配置</span>
-                  <AppIcon name="chevron-down" :size="14" />
-                </button>
-                <Transition name="md3e-menu">
-                  <div
-                    v-if="copyMenuOpen"
-                    class="md3e-menu-surface is-vue-transition"
-                    style="right: 0; top: calc(100% + 6px); min-width: 248px"
-                    role="menu"
+              <UiFlyout
+                v-if="snippetPlugins.length > 0"
+                :open="copyMenuOpen"
+                direction="down"
+                align="end"
+                class="mcp-copy-menu-wrap"
+                :surface-style="{ right: '0', top: 'calc(100% + 6px)', minWidth: '248px' }"
+                @close="copyMenuOpen = false"
+              >
+                <template #anchor>
+                  <UiButton
+                    variant="ghost"
+                    tone="primary"
+                    :aria-expanded="copyMenuOpen"
+                    aria-haspopup="menu"
+                    @click.stop="copyMenuOpen = !copyMenuOpen"
                   >
-                    <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
-                      <div v-if="pIdx > 0" class="md3e-menu-divider" />
-                      <div class="md3e-menu-group">{{ plugin.name }}</div>
-                      <button
-                        v-for="snip in plugin.capabilities.mcpSnippets"
-                        :key="`${plugin.id}:${snip.key}`"
-                        type="button"
-                        class="md3e-menu-item"
-                        role="menuitem"
-                        @click="copyValue(`${plugin.id}:${snip.key}`, renderSnippet(snip.template), `${plugin.name} ${snip.label}`)"
-                      >
-                        <PluginIcon :plugin-id="plugin.id" :size="15" />
-                        <span>{{ snip.label }}</span>
-                      </button>
-                    </template>
-                  </div>
-                </Transition>
-              </div>
+                    <span>复制接入配置</span>
+                    <UiIcon name="chevron-down" :size="14" />
+                  </UiButton>
+                </template>
+                <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
+                  <div v-if="pIdx > 0" class="md3e-menu-divider" />
+                  <div class="md3e-menu-group">{{ plugin.name }}</div>
+                  <UiMenuItem
+                    v-for="snip in plugin.capabilities.mcpSnippets"
+                    :key="`${plugin.id}:${snip.key}`"
+                    @click="copyValue(`${plugin.id}:${snip.key}`, renderSnippet(snip.template), `${plugin.name} ${snip.label}`)"
+                  >
+                    <UiAvatar kind="plugin" :plugin-id="plugin.id" :size="15" />
+                    <span>{{ snip.label }}</span>
+                  </UiMenuItem>
+                </template>
+              </UiFlyout>
             </div>
           </div>
-        </div>
+        </UiSettingGroup>
       </section>
 
       <!-- 2. 可查阅的历史来源（无复选框，边框与浅底色表达选中态） -->
@@ -511,19 +511,19 @@ function formatShortTime(iso: string): string {
           当前未安装任何对话来源插件
         </div>
         <div v-else class="mcp-check-grid">
-          <button
+          <UiCard
             v-for="src in status.availableSources"
             :key="src.id"
-            type="button"
+            as="button"
+            selectable
+            :selected="status.config.exposedSources.includes(src.id)"
             role="checkbox"
             :aria-checked="status.config.exposedSources.includes(src.id)"
-            class="md3e-selectable"
-            :class="{ 'is-selected': status.config.exposedSources.includes(src.id) }"
             :disabled="saving"
             style="padding: 12px 14px; border-radius: var(--m3-shape-md); display: flex; align-items: center; gap: 10px"
             @click="toggleExposedSource(src.id)"
           >
-            <PluginIcon :plugin-id="src.id" :size="17" />
+            <UiAvatar kind="plugin" :plugin-id="src.id" :size="17" />
             <div style="min-width: 0; flex: 1">
               <strong style="font-size: 13.5px; display: block">{{ src.name }}</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
@@ -536,7 +536,7 @@ function formatShortTime(iso: string): string {
                 }}
               </span>
             </div>
-          </button>
+          </UiCard>
         </div>
       </section>
 
@@ -546,15 +546,13 @@ function formatShortTime(iso: string): string {
           <h3 class="mcp-section-title">本地编程助手消息联动</h3>
         </div>
 
-        <div class="settings-group">
+        <UiSettingGroup>
           <label class="settings-row settings-row--clickable">
             <div class="settings-row-info">
               <span class="settings-row-title">允许 AI 助手之间互相发送消息</span>
             </div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input"
-              :checked="status.config.allowInjection"
+            <UiSwitch
+              :model-value="status.config.allowInjection"
               :disabled="saving"
               @change="applyPatch({ allowInjection: !status.config.allowInjection })"
             />
@@ -564,10 +562,8 @@ function formatShortTime(iso: string): string {
             <div class="settings-row-info">
               <span class="settings-row-title">允许外部 AI 自动唤醒空闲对话</span>
             </div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input"
-              :checked="status.config.allowAutoWake"
+            <UiSwitch
+              :model-value="status.config.allowAutoWake"
               :disabled="saving || !status.config.allowInjection"
               @change="applyPatch({ allowAutoWake: !status.config.allowAutoWake })"
             />
@@ -577,28 +573,20 @@ function formatShortTime(iso: string): string {
             <div class="settings-row-info">
               <span class="settings-row-title">默认发送方式</span>
             </div>
-            <div class="md3e-connected-group" role="radiogroup" aria-label="默认发送方式">
-              <button
-                v-for="opt in sendModeOptions"
-                :key="opt.id"
-                type="button"
-                role="radio"
-                :aria-checked="status.config.defaultSendMode === opt.id"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': status.config.defaultSendMode === opt.id }"
-                :disabled="saving"
-                @click="setDefaultSendMode(opt.id)"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
+            <UiSegmented
+              :model-value="status.config.defaultSendMode"
+              :options="sendModeOptions.map((o) => ({ value: o.id, label: o.label, disabled: saving }))"
+              size="sm"
+              label="默认发送方式"
+              @update:model-value="setDefaultSendMode($event)"
+            />
           </div>
-        </div>
+        </UiSettingGroup>
 
-        <div v-if="assistantList.length > 0" class="settings-group">
+        <UiSettingGroup v-if="assistantList.length > 0">
           <div v-for="item in assistantList" :key="item.id" class="settings-row">
             <div class="assistant-connect-name">
-              <PluginIcon :plugin-id="item.id" :size="16" />
+              <UiAvatar kind="plugin" :plugin-id="item.id" :size="16" />
               <div style="display: grid; gap: 2px; min-width: 0">
                 <span>{{ item.name }}</span>
                 <span
@@ -615,66 +603,61 @@ function formatShortTime(iso: string): string {
               </div>
             </div>
             <div class="assistant-connect-actions">
-              <button
+              <UiButton
                 v-if="clients?.[item.id]?.healthState === 'drifted'"
-                type="button"
-                class="reader-text-trigger is-primary"
+                variant="ghost"
+                tone="primary"
                 :disabled="saving"
                 @click="handleClientResync(item.id, item.name)"
               >
                 重新同步
-              </button>
-              <button
-                type="button"
-                class="reader-text-trigger"
-                :class="clients?.[item.id]?.connected ? 'is-danger' : 'is-primary'"
+              </UiButton>
+              <UiButton
+                variant="ghost"
+                :tone="clients?.[item.id]?.connected ? 'danger' : 'primary'"
                 :disabled="saving"
                 @click="handleClientToggle(item.id, item.name)"
               >
                 {{ clients?.[item.id]?.connected ? "断开连接" : "一键连接" }}
-              </button>
+              </UiButton>
             </div>
           </div>
-        </div>
+        </UiSettingGroup>
       </section>
 
       <!-- 4. 高级设置（默认收起） -->
-      <div class="mcp-details md3e-disclosure" :class="{ 'is-open': advancedOpen }">
-        <button
-          type="button"
-          class="mcp-details-summary"
-          :aria-expanded="advancedOpen"
-          @click="advancedOpen = !advancedOpen"
-        >
+      <UiDisclosure
+        v-model:open="advancedOpen"
+        class="mcp-details"
+        summary-class="mcp-details-summary"
+      >
+        <template #summary>
           <span>高级设置（服务端口、隐私细项、单项目配置、接口权限与调用日志）</span>
-          <AppIcon name="chevron-down" :size="18" class="md3e-disclosure-chevron" />
-        </button>
-        <div class="md3e-collapse" :class="{ 'is-open': advancedOpen }">
-          <div class="md3e-collapse-inner">
-            <div style="display: grid; gap: 16px; padding: 6px 14px 14px">
-          <div class="settings-group">
+        </template>
+        <div style="display: grid; gap: 16px; padding: 6px 14px 14px">
+          <UiSettingGroup>
             <div class="settings-row settings-row--wrap">
               <div class="settings-row-info">
                 <span class="settings-row-title">本地服务监听端口</span>
               </div>
               <div class="settings-row-control">
-                <input
-                  v-model.number="portDraft"
+                <UiInput
+                  :model-value="portDraft"
                   type="number"
                   min="1024"
                   max="65535"
-                  class="md3e-input"
-                  style="width: 96px; min-height: 32px; text-align: center; font-family: var(--m3-font-mono); font-size: 13px"
+                  style="width: 96px; min-height: 32px; text-align: center; font-family: var(--app-font); font-variant-numeric: tabular-nums; font-size: 13px"
                   aria-label="本地服务监听端口"
+                  @update:model-value="portDraft = Number($event)"
                 />
-                <button
-                  type="button"
-                  class="reader-text-trigger is-primary"
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
                   :disabled="saving"
                   @click="applyPortAndRestart"
                 >
                   保存并重启服务
-                </button>
+                </UiButton>
               </div>
             </div>
 
@@ -682,83 +665,73 @@ function formatShortTime(iso: string): string {
               <div class="settings-row-info">
                 <span class="settings-row-title">连续自动联动次数上限</span>
               </div>
-              <div class="md3e-stepper" role="group" aria-label="连续自动联动次数上限">
-                <button
-                  type="button"
-                  class="md3e-stepper-btn"
-                  aria-label="减少次数上限"
-                  :disabled="saving || (status.config.defaultMaxHops ?? 3) <= 1"
-                  @click="stepMaxHops(-1)"
-                >
-                  −
-                </button>
-                <span class="md3e-stepper-val">{{ status.config.defaultMaxHops ?? 3 }}</span>
-                <button
-                  type="button"
-                  class="md3e-stepper-btn"
-                  aria-label="增加次数上限"
-                  :disabled="saving || (status.config.defaultMaxHops ?? 3) >= 10"
-                  @click="stepMaxHops(1)"
-                >
-                  +
-                </button>
-              </div>
+              <UiStepper
+                :model-value="status.config.defaultMaxHops ?? 3"
+                :min="1"
+                :max="10"
+                :step="1"
+                label="连续自动联动次数上限"
+                dec-label="减少次数上限"
+                inc-label="增加次数上限"
+                :disabled="saving"
+                @update:model-value="(val) => stepMaxHops(val - (status!.config.defaultMaxHops ?? 3))"
+              />
             </div>
-          </div>
+          </UiSettingGroup>
 
           <div style="display: grid; gap: 8px">
             <strong style="font-size: 13px">内容隐私细项</strong>
             <div class="mcp-privacy-row">
-              <button
-                type="button"
+              <UiCard
+                as="button"
+                selectable
+                :selected="status.config.privacy.allowArchived"
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowArchived"
-                class="md3e-selectable"
-                :class="{ 'is-selected': status.config.privacy.allowArchived }"
                 :disabled="saving"
                 style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowArchived')"
               >
                 包含已归档对话
-              </button>
-              <button
-                type="button"
+              </UiCard>
+              <UiCard
+                as="button"
+                selectable
+                :selected="status.config.privacy.allowThoughts"
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowThoughts"
-                class="md3e-selectable"
-                :class="{ 'is-selected': status.config.privacy.allowThoughts }"
                 :disabled="saving"
                 style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowThoughts')"
               >
                 包含模型思考过程
-              </button>
-              <button
-                type="button"
+              </UiCard>
+              <UiCard
+                as="button"
+                selectable
+                :selected="status.config.privacy.allowInternal"
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowInternal"
-                class="md3e-selectable"
-                :class="{ 'is-selected': status.config.privacy.allowInternal }"
                 :disabled="saving"
                 style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
                 @click="togglePrivacy('allowInternal')"
               >
                 包含子代理内部对话
-              </button>
+              </UiCard>
             </div>
           </div>
 
           <div style="display: grid; gap: 8px">
             <strong style="font-size: 13px">MCP 工具接口权限</strong>
             <div class="mcp-tool-list">
-              <button
+              <UiCard
                 v-for="tool in status.availableTools"
                 :key="tool.name"
-                type="button"
+                as="button"
+                selectable
+                :selected="status.config.enabledTools.includes(tool.name)"
                 role="checkbox"
                 :aria-checked="status.config.enabledTools.includes(tool.name)"
-                class="md3e-selectable"
-                :class="{ 'is-selected': status.config.enabledTools.includes(tool.name) }"
                 :disabled="saving"
                 style="padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; gap: 4px"
                 @click="toggleTool(tool.name)"
@@ -768,7 +741,7 @@ function formatShortTime(iso: string): string {
                   <span style="font-family: var(--m3-font-mono); font-size: 11.5px; color: var(--m3-on-surface-variant)">{{ tool.name }}</span>
                 </div>
                 <span class="mcp-tool-desc">{{ TOOL_LABELS[tool.name]?.desc || tool.description }}</span>
-              </button>
+              </UiCard>
             </div>
           </div>
 
@@ -777,19 +750,21 @@ function formatShortTime(iso: string): string {
             <HookManager />
           </div>
 
-          <div class="mcp-code-wrap">
-            <div class="mcp-code-head">
-              <strong style="font-size: 13px">Stdio 转发桥（兼容仅支持 stdio 的客户端）</strong>
-              <button
-                type="button"
-                class="reader-text-trigger is-primary"
-                @click="copyValue('stdio-json', stdioConfigJson, 'Stdio 配置')"
-              >
-                {{ copiedKey === "stdio-json" ? "已复制" : "复制 JSON" }}
-              </button>
-            </div>
-            <pre class="mcp-code-pre" style="white-space: pre-wrap; word-break: break-all"><code>{{ stdioConfigJson }}</code></pre>
-          </div>
+          <UiCodeBlock class="mcp-code-wrap" pre-class="mcp-code-pre" style="white-space: pre-wrap; word-break: break-all">
+            <template #header>
+              <div class="mcp-code-head">
+                <strong style="font-size: 13px">Stdio 转发桥（兼容仅支持 stdio 的客户端）</strong>
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
+                  @click="copyValue('stdio-json', stdioConfigJson, 'Stdio 配置')"
+                >
+                  {{ copiedKey === "stdio-json" ? "已复制" : "复制 JSON" }}
+                </UiButton>
+              </div>
+            </template>
+            <code>{{ stdioConfigJson }}</code>
+          </UiCodeBlock>
 
           <div style="display: grid; gap: 8px">
             <div class="mcp-section-head">
@@ -829,10 +804,9 @@ function formatShortTime(iso: string): string {
                   {{ item.ok ? formatDurationMs(item.durationMs) : item.blocked ? "已拦截" : "失败" }}
                 </span>
               </div>
-              <button
+              <UiButton
                 v-if="status.telemetry.recentCalls.length > 5"
-                type="button"
-                class="reader-text-trigger"
+                variant="ghost"
                 style="justify-self: start; margin-top: 2px"
                 @click="callLogExpanded = !callLogExpanded"
               >
@@ -841,13 +815,11 @@ function formatShortTime(iso: string): string {
                     ? "收起较早记录"
                     : `展开其余 ${Math.min(20, status.telemetry.recentCalls.length) - 5} 条调用记录`
                 }}
-              </button>
-            </div>
-          </div>
+              </UiButton>
             </div>
           </div>
         </div>
-      </div>
+      </UiDisclosure>
     </div>
 
     <RestartConfirmDialog
@@ -857,5 +829,5 @@ function formatShortTime(iso: string): string {
       @cancel="confirmState.open = false; confirmState.run = null"
       @confirm="confirmRestartAction"
     />
-  </AppDialog>
+  </UiDialog>
 </template>

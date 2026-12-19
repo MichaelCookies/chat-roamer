@@ -578,7 +578,10 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "src/components/SourcePluginsDialog.vue",
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
-    assert.ok(src.includes("md3e-connected-group"), `${relPath} 必须使用 .md3e-connected-group`);
+    assert.ok(
+      src.includes("md3e-connected-group") || src.includes("UiSegmented"),
+      `${relPath} 必须使用 UiSegmented / .md3e-connected-group`,
+    );
   }
 
   for (const relPath of [
@@ -605,7 +608,7 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "McpConsoleDialog.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器 .reader-text-trigger",
   );
   assert.ok(
-    mcpConsoleSrc.includes("'is-danger' : 'is-primary'"),
+    mcpConsoleSrc.includes("'is-danger' : 'is-primary'") || mcpConsoleSrc.includes("'danger' : 'primary'"),
     "McpConsoleDialog.vue 客户端连接状态操作须使用主题色「一键连接」与红色「断开连接」文字触发器",
   );
   assert.ok(
@@ -649,7 +652,9 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "ReaderHeaderCard.vue 不得在顶部重复堆叠「继续提问」按钮（底部悬浮按钮已常驻提供该入口）",
   );
   assert.ok(
-    readerHeader.includes('class="reader-text-trigger is-primary"') && readerHeader.includes("引用并新建对话"),
+    (readerHeader.includes('class="reader-text-trigger is-primary"') ||
+      (readerHeader.includes('variant="ghost"') && readerHeader.includes('tone="primary"'))) &&
+      readerHeader.includes("引用并新建对话"),
     "ReaderHeaderCard.vue 导出须为无边框主题色文字按钮且提供「引用并新建对话」入口",
   );
   const readerPage = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
@@ -807,10 +812,15 @@ test("v1.3.0 桌面大屏去网页味骨架守卫：一体化顶栏、总览轻�
   const searchDialogVue = extractTemplate(
     fs.readFileSync(path.join(ROOT, "src/components/SearchDialog.vue"), "utf8"),
   );
-  const searchGroupIdx = searchDialogVue.indexOf('class="md3e-connected-group"');
-  assert.ok(searchGroupIdx >= 0, "SearchDialog.vue 缺少 .md3e-connected-group");
-  const searchGroupTagStart = searchDialogVue.lastIndexOf("<div", searchGroupIdx);
-  const searchGroupTagSlice = searchDialogVue.slice(searchGroupTagStart, searchGroupIdx + 40);
+  const searchGroupIdx =
+    searchDialogVue.indexOf('class="md3e-connected-group"') >= 0
+      ? searchDialogVue.indexOf('class="md3e-connected-group"')
+      : searchDialogVue.indexOf("<UiSegmented");
+  assert.ok(searchGroupIdx >= 0, "SearchDialog.vue 缺少 UiSegmented / .md3e-connected-group");
+  const searchGroupTagSlice = searchDialogVue.slice(
+    Math.max(0, searchGroupIdx - 4),
+    searchGroupIdx + 120,
+  );
   assert.ok(
     searchGroupTagSlice.includes('v-if="sources.enabledPlugins.value.length > 1"'),
     "SearchDialog.vue 来源分段筛选栏仅可在启用数据源 > 1 时渲染，禁止空骨架出现空槽",

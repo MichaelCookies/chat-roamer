@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SourcePluginSummary } from "../../../shared/types";
-import AppDialog from "../AppDialog.vue";
-import AppIcon from "../AppIcon.vue";
+import { UiAlert, UiButton, UiDialog, UiIcon, UiInput } from "../ui";
 
 defineProps<{
   plugin: SourcePluginSummary;
@@ -28,53 +27,57 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <AppDialog :open="dirDialogOpen" :title="`切换 ${plugin.name} 数据目录`" @close="emit('update:dirDialogOpen', false)">
+  <UiDialog :open="dirDialogOpen" :title="`切换 ${plugin.name} 数据目录`" @close="emit('update:dirDialogOpen', false)">
     <div style="display: grid; gap: 12px">
       <p style="font-size: 14px; color: var(--m3-on-surface-variant)">
         指定 {{ plugin.name }} 对话历史所在的本地文件夹路径。
       </p>
       <div class="plugin-dir-row">
-        <input
-          :value="dirInput"
+        <UiInput
+          :model-value="dirInput"
           type="text"
-          class="md3e-input"
           :placeholder="`默认：${plugin.defaultDirHint}`"
-          @input="emit('update:dirInput', ($event.target as HTMLInputElement).value)"
+          @update:model-value="emit('update:dirInput', $event)"
           @keydown.enter="emit('submitDir')"
         />
-        <button v-if="canPickDirectory" type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" style="color: var(--m3-on-surface)" @click="emit('chooseDir')">
-          <AppIcon name="folder" :size="15" />
+        <UiButton
+          v-if="canPickDirectory"
+          variant="text"
+          tone="neutral"
+          size="sm"
+          @click="emit('chooseDir')"
+        >
+          <UiIcon name="folder" :size="15" />
           选择文件夹
-        </button>
+        </UiButton>
       </div>
-      <div v-if="dirError" class="md3e-alert md3e-alert--error">{{ dirError }}</div>
+      <UiAlert v-if="dirError" tone="error">{{ dirError }}</UiAlert>
     </div>
 
     <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--text" @click="emit('update:dirDialogOpen', false)">取消</button>
-      <button type="button" class="md3e-btn md3e-btn--filled" :disabled="dirSaving" @click="emit('submitDir')">确认切换</button>
+      <UiButton variant="text" tone="primary" size="md" @click="emit('update:dirDialogOpen', false)">取消</UiButton>
+      <UiButton variant="filled" size="md" :disabled="dirSaving" @click="emit('submitDir')">确认切换</UiButton>
     </template>
-  </AppDialog>
+  </UiDialog>
 
-  <AppDialog :open="linkDialogOpen" :title="`通过链接直达 ${plugin.name} 会话`" @close="emit('update:linkDialogOpen', false)">
+  <UiDialog :open="linkDialogOpen" :title="`通过链接直达 ${plugin.name} 会话`" @close="emit('update:linkDialogOpen', false)">
     <div style="display: grid; gap: 12px">
       <p style="font-size: 14px; color: var(--m3-on-surface-variant)">
         粘贴深度链接或会话 UUID，支持直达活跃、已归档与内部子代理记录。
       </p>
-      <input
-        :value="linkInput"
+      <UiInput
+        :model-value="linkInput"
         type="text"
-        class="md3e-input"
         :placeholder="plugin.capabilities.deepLinkPlaceholder || '输入深度链接或 ID...'"
-        @input="emit('update:linkInput', ($event.target as HTMLInputElement).value)"
+        @update:model-value="emit('update:linkInput', $event)"
         @keydown.enter="emit('submitLink')"
       />
-      <div v-if="linkError" class="md3e-alert md3e-alert--error">{{ linkError }}</div>
+      <UiAlert v-if="linkError" tone="error">{{ linkError }}</UiAlert>
     </div>
 
     <template #actions>
-      <button type="button" class="md3e-btn md3e-btn--text" @click="emit('update:linkDialogOpen', false)">取消</button>
-      <button type="button" class="md3e-btn md3e-btn--filled" :disabled="linkResolving" @click="emit('submitLink')">打开会话</button>
+      <UiButton variant="text" tone="primary" size="md" @click="emit('update:linkDialogOpen', false)">取消</UiButton>
+      <UiButton variant="filled" size="md" :disabled="linkResolving" @click="emit('submitLink')">打开会话</UiButton>
     </template>
-  </AppDialog>
+  </UiDialog>
 </template>

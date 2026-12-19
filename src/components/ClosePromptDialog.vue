@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useTheme } from "../theme/plugin";
+import { UiButton, UiCheckbox, UiDialog, UiRadioGroup } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -12,8 +13,6 @@ const emit = defineEmits<{
 }>();
 
 const theme = useTheme();
-const dialogRef = ref<HTMLDialogElement | null>(null);
-
 const rememberChoice = ref(false);
 const selectedAction = ref<"tray" | "quit">("tray");
 
@@ -21,24 +20,20 @@ const dialogLayout = computed(
   () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
 );
 
+const closeActionOptions = [
+  { value: "tray" as const, label: "最小化到系统托盘" },
+  { value: "quit" as const, label: "退出程序" },
+];
+
 watch(
   () => props.open,
-  async (nextOpen) => {
-    const el = dialogRef.value;
-    if (!el) return;
+  (nextOpen) => {
     if (nextOpen) {
       rememberChoice.value = false;
       selectedAction.value = "tray";
-      if (!el.open) {
-        el.showModal();
-      }
-      await nextTick();
-      el.focus({ preventScroll: true });
-    } else if (el.open) {
-      el.close();
     }
   },
-  { flush: "post", immediate: true },
+  { immediate: true },
 );
 
 function submit(action: "tray" | "quit" | "cancel") {
@@ -57,130 +52,91 @@ function onDialogKeyDown(event: KeyboardEvent) {
   event.preventDefault();
   submit(dialogLayout.value === "command-bar" ? "tray" : selectedAction.value);
 }
-
-function onCancel(event: Event) {
-  event.preventDefault();
-  submit("cancel");
-}
-
-function onBackdropClick(event: MouseEvent) {
-  if (event.target === dialogRef.value) {
-    submit("cancel");
-  }
-}
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    tabindex="-1"
-    style="outline: none"
-    class="md3e-dialog md3e-confirm-dialog"
+  <UiDialog
+    variant="confirm"
+    :open="open"
     aria-labelledby="close-prompt-title"
-    @cancel="onCancel"
-    @click="onBackdropClick"
+    @close="submit('cancel')"
     @keydown="onDialogKeyDown"
   >
-    <div class="md3e-dialog-surface">
-      <div class="md3e-confirm-content">
-        <h2 id="close-prompt-title" class="md3e-confirm-title">关闭窗口</h2>
+    <div class="md3e-confirm-content">
+      <h2 id="close-prompt-title" class="md3e-confirm-title">关闭窗口</h2>
 
-        <p v-if="dialogLayout === 'command-bar'" class="md3e-confirm-desc">
-          要最小化到系统托盘继续运行，还是直接退出程序？
-        </p>
+      <p v-if="dialogLayout === 'command-bar'" class="md3e-confirm-desc">
+        要最小化到系统托盘继续运行，还是直接退出程序？
+      </p>
 
-        <div
-          v-else
-          class="md3e-radio-list"
-          role="radiogroup"
-          aria-label="关闭窗口时的操作"
-        >
-          <label class="md3e-radio-row">
-            <input
-              type="radio"
-              name="close-window-action"
-              class="md3e-radio-input"
-              value="tray"
-              :checked="selectedAction === 'tray'"
-              @change="selectedAction = 'tray'"
-            />
-            <span>最小化到系统托盘</span>
-          </label>
-          <label class="md3e-radio-row">
-            <input
-              type="radio"
-              name="close-window-action"
-              class="md3e-radio-input"
-              value="quit"
-              :checked="selectedAction === 'quit'"
-              @change="selectedAction = 'quit'"
-            />
-            <span>退出程序</span>
-          </label>
-        </div>
+      <UiRadioGroup
+        v-else
+        v-model="selectedAction"
+        name="close-window-action"
+        label="关闭窗口时的操作"
+        :options="closeActionOptions"
+      />
 
-        <div
-          v-if="runningTaskCount > 0"
-          role="status"
-          class="md3e-confirm-task-warn md3e-tabular"
-        >
-          当前有 {{ runningTaskCount }} 个后台对话任务正在运行，退出程序将中断任务。
-        </div>
-
-        <label class="md3e-checkbox" style="margin-top: 2px">
-          <input
-            type="checkbox"
-            class="md3e-checkbox-input"
-            :checked="rememberChoice"
-            @change="rememberChoice = ($event.target as HTMLInputElement).checked"
-          />
-          <span>记住本次选择</span>
-        </label>
+      <div
+        v-if="runningTaskCount > 0"
+        role="status"
+        class="md3e-confirm-task-warn md3e-tabular"
+      >
+        当前有 {{ runningTaskCount }} 个后台对话任务正在运行，退出程序将中断任务。
       </div>
 
-      <footer
-        v-if="dialogLayout === 'command-bar'"
-        class="md3e-confirm-footer--command-bar"
-      >
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--filled md3e-confirm-cmd-btn"
-          @click="submit('tray')"
-        >
-          最小化到托盘
-        </button>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--outlined md3e-confirm-cmd-btn"
-          @click="submit('quit')"
-        >
-          退出程序
-        </button>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--outlined md3e-confirm-cmd-btn"
-          @click="submit('cancel')"
-        >
-          取消
-        </button>
-      </footer>
-
-      <footer v-else class="md3e-confirm-footer--choice">
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--text"
-          @click="submit('cancel')"
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--text"
-          @click="submit(selectedAction)"
-        >
-          确定
-        </button>
-      </footer>
+      <UiCheckbox v-model="rememberChoice" style="margin-top: 2px">
+        记住本次选择
+      </UiCheckbox>
     </div>
-  </dialog>
+
+    <footer
+      v-if="dialogLayout === 'command-bar'"
+      class="md3e-confirm-footer--command-bar"
+    >
+      <UiButton
+        variant="filled"
+        size="md"
+        class="md3e-confirm-cmd-btn"
+        @click="submit('tray')"
+      >
+        最小化到托盘
+      </UiButton>
+      <UiButton
+        variant="outlined"
+        size="md"
+        class="md3e-confirm-cmd-btn"
+        @click="submit('quit')"
+      >
+        退出程序
+      </UiButton>
+      <UiButton
+        variant="outlined"
+        size="md"
+        class="md3e-confirm-cmd-btn"
+        @click="submit('cancel')"
+      >
+        取消
+      </UiButton>
+    </footer>
+
+    <footer v-else class="md3e-confirm-footer--choice">
+      <UiButton
+        variant="text"
+        tone="primary"
+        size="md"
+        @click="submit('cancel')"
+      >
+        取消
+      </UiButton>
+      <UiButton
+        variant="text"
+        tone="primary"
+        size="md"
+        @click="submit(selectedAction)"
+      >
+        确定
+      </UiButton>
+    </footer>
+  </UiDialog>
 </template>

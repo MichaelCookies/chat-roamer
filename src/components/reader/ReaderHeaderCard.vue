@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, inject, nextTick, reactive, ref, watch } from "vue";
 import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationDetail, ExporterOptionSpec, ExporterPluginSummary, SourcePluginSummary } from "../../../shared/types";
 import { useAppToasts } from "../../composables/useAppToasts";
@@ -8,9 +8,22 @@ import { launchExternalUri, resolveExternalOpenAction } from "../../lib/external
 import { formatDateTime } from "../../lib/format";
 import { writeClipboard } from "../../lib/markdown";
 import { useSourcesStore } from "../../stores/sources";
-import AppIcon from "../AppIcon.vue";
-import AppSpinner from "../AppSpinner.vue";
-import PluginIcon from "../PluginIcon.vue";
+import {
+  UiAlert,
+  UiAvatar,
+  UiBadge,
+  UiButton,
+  UiCard,
+  UiChip,
+  UiDisclosure,
+  UiFlyout,
+  UiIcon,
+  UiIconButton,
+  UiMenuItem,
+  UiProgress,
+  UiSpinner,
+  type ProgressSegment,
+} from "../ui";
 
 const props = defineProps<{
   detail: ConversationDetail;
@@ -65,8 +78,6 @@ const moreMenuOpen = ref(false);
 const exportBusy = ref(false);
 const exportError = ref("");
 const exporterOptions = reactive<Record<string, Record<string, boolean>>>({});
-const exportAnchorRef = ref<HTMLElement | null>(null);
-const moreAnchorRef = ref<HTMLElement | null>(null);
 let titleResizeObserver: ResizeObserver | null = null;
 
 const lastUpdatedText = computed(() => {
@@ -78,10 +89,12 @@ const lastUpdatedText = computed(() => {
 const tokenDistribution = computed(() => {
   const s = props.detail.stats;
   const total = Math.max(1, s.totalTokens);
+  const segs: ProgressSegment[] = [];
+  if (s.userTokens > 0) segs.push({ key: "user", percent: (s.userTokens / total) * 100, className: "token-split-seg--user" });
+  if (s.modelTokens > 0) segs.push({ key: "model", percent: (s.modelTokens / total) * 100, className: "token-split-seg--model" });
+  if (s.thoughtTokens > 0) segs.push({ key: "thought", percent: (s.thoughtTokens / total) * 100, className: "token-split-seg--thought" });
   return {
-    userPct: (s.userTokens / total) * 100,
-    modelPct: (s.modelTokens / total) * 100,
-    thoughtPct: (s.thoughtTokens / total) * 100,
+    segments: segs,
     thoughtShare: Math.round((s.thoughtTokens / total) * 100),
   };
 });
@@ -174,18 +187,6 @@ async function executeExporter(exporter: ExporterPluginSummary): Promise<void> {
   }
 }
 
-function onPointerDown(event: PointerEvent) {
-  const target = event.target as Node | null;
-  if (exportMenuOpen.value && exportAnchorRef.value && target && !exportAnchorRef.value.contains(target)) exportMenuOpen.value = false;
-  if (moreMenuOpen.value && moreAnchorRef.value && target && !moreAnchorRef.value.contains(target)) moreMenuOpen.value = false;
-}
-
-function onKeyDown(event: KeyboardEvent) {
-  if (event.key !== "Escape") return;
-  exportMenuOpen.value = false;
-  moreMenuOpen.value = false;
-}
-
 watch(() => props.detail.id, () => {
   moreMenuOpen.value = false;
   exportMenuOpen.value = false;
@@ -196,19 +197,10 @@ watch(() => props.detail.id, () => {
 });
 
 watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachTitleObserver); }, { immediate: true });
-onMounted(() => {
-  document.addEventListener("pointerdown", onPointerDown);
-  window.addEventListener("keydown", onKeyDown);
-});
-onBeforeUnmount(() => {
-  titleResizeObserver?.disconnect();
-  document.removeEventListener("pointerdown", onPointerDown);
-  window.removeEventListener("keydown", onKeyDown);
-});
 </script>
 
 <template>
-  <section class="md3e-card md3e-card--shape-xl reader-header-card">
+  <UiCard as="section" shape="xl" class="reader-header-card">
     <div class="reader-header-top">
       <div class="reader-title-group">
         <h1
@@ -220,175 +212,183 @@ onBeforeUnmount(() => {
         >
           {{ detail.title }}
         </h1>
-        <button
+        <UiIconButton
           v-if="titleOverflows || titleExpanded"
-          type="button"
-          class="md3e-icon-trigger reader-title-toggle"
+          class="reader-title-toggle"
           :class="{ 'is-open': titleExpanded }"
           :aria-expanded="titleExpanded"
           :aria-label="titleExpanded ? '收起完整标题' : '展开完整标题'"
           :title="titleExpanded ? '收起完整标题' : '展开完整标题'"
           @click="toggleTitleExpanded"
         >
-          <AppIcon name="chevron-down" :size="20" class="md3e-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
-        </button>
+          <UiIcon name="chevron-down" :size="20" class="md3e-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
+        </UiIconButton>
       </div>
 
       <div class="reader-header-actions">
-        <button
+        <UiButton
           v-if="externalOpenAction"
-          type="button"
-          class="md3e-btn md3e-btn--tonal md3e-btn--sm reader-external-open-btn"
+          variant="tonal"
+          size="sm"
+          class="reader-external-open-btn"
           @click="openExternalClient"
         >
-          <AppIcon name="external-link" :size="15" />
+          <UiIcon name="external-link" :size="15" />
           <span>{{ externalOpenAction.label }}</span>
-        </button>
+        </UiButton>
 
-        <button
+        <UiButton
           v-if="canCreateAny"
-          type="button"
-          :class="externalOpenAction ? 'reader-text-trigger is-primary' : 'md3e-btn md3e-btn--tonal md3e-btn--sm'"
+          :variant="externalOpenAction ? 'ghost' : 'tonal'"
+          :tone="externalOpenAction ? 'primary' : 'neutral'"
+          size="sm"
           @click="emit('openCreateFromRef')"
         >
-          <AppIcon name="plus" :size="15" />
+          <UiIcon name="plus" :size="15" />
           <span>引用并新建对话</span>
-        </button>
+        </UiButton>
 
-        <div ref="exportAnchorRef" class="md3e-menu-anchor">
-          <button
-            type="button"
-            class="reader-text-trigger is-primary"
-            :disabled="exportBusy"
-            :aria-expanded="exportMenuOpen"
-            aria-haspopup="menu"
-            @click="toggleExportMenu"
-          >
-            <AppIcon name="download" :size="15" />
-            <span>{{ exportBusy ? "导出中…" : "导出" }}</span>
-          </button>
-          <Transition name="md3e-menu">
-            <div v-if="exportMenuOpen" class="md3e-menu-surface is-vue-transition" style="right: 0; top: calc(100% + 6px); min-width: 248px" role="menu">
-              <template v-for="exporter in sources.exporters.value" :key="exporter.id">
-                <button type="button" class="md3e-menu-item" role="menuitem" :disabled="exportBusy" @click="executeExporter(exporter)">
-                  <PluginIcon :plugin-id="exporter.id" :size="16" />
-                  <span>{{ exporter.exporterSpec.label }}</span>
-                </button>
-                <button
-                  v-for="opt in exporter.exporterSpec.options ?? []"
-                  :key="`${exporter.id}:${opt.key}`"
-                  type="button"
-                  class="md3e-menu-item"
-                  role="menuitemcheckbox"
-                  :aria-checked="getExporterOption(exporter, opt)"
-                  :disabled="exportBusy"
-                  @click.stop="toggleExporterOption(exporter, opt)"
-                >
-                  <AppIcon name="tune" :size="15" />
-                  <span>{{ opt.label }}</span>
-                  <AppIcon v-if="getExporterOption(exporter, opt)" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-                </button>
-                <div class="md3e-menu-divider" />
-              </template>
-              <template v-if="sources.exporters.value.length === 0">
-                <div class="md3e-menu-group">当前无已启用的导出格式插件</div>
-                <div class="md3e-menu-divider" />
-              </template>
-              <button type="button" class="md3e-menu-item" role="menuitem" @click="exportMenuOpen = false; emit('print')">
-                <AppIcon name="download" :size="15" />
-                <span>打印 / 另存为 PDF</span>
-              </button>
-              <button type="button" class="md3e-menu-item" role="menuitem" @click="exportMenuOpen = false; openPluginsDialog()">
-                <AppIcon name="puzzle" :size="15" />
-                <span>管理导出格式插件…</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
+        <UiFlyout
+          :open="exportMenuOpen"
+          direction="down"
+          align="end"
+          :surface-style="{ right: '0', top: 'calc(100% + 6px)', minWidth: '248px' }"
+          @close="exportMenuOpen = false"
+        >
+          <template #anchor>
+            <UiButton
+              variant="ghost"
+              tone="primary"
+              :disabled="exportBusy"
+              :aria-expanded="exportMenuOpen"
+              aria-haspopup="menu"
+              @click="toggleExportMenu"
+            >
+              <UiIcon name="download" :size="15" />
+              <span>{{ exportBusy ? "导出中…" : "导出" }}</span>
+            </UiButton>
+          </template>
+          <template v-for="exporter in sources.exporters.value" :key="exporter.id">
+            <UiMenuItem :disabled="exportBusy" @click="executeExporter(exporter)">
+              <UiAvatar kind="plugin" :plugin-id="exporter.id" :size="16" />
+              <span>{{ exporter.exporterSpec.label }}</span>
+            </UiMenuItem>
+            <UiMenuItem
+              v-for="opt in exporter.exporterSpec.options ?? []"
+              :key="`${exporter.id}:${opt.key}`"
+              role="menuitemcheckbox"
+              :active="getExporterOption(exporter, opt)"
+              :disabled="exportBusy"
+              @click.stop="toggleExporterOption(exporter, opt)"
+            >
+              <UiIcon name="tune" :size="15" />
+              <span>{{ opt.label }}</span>
+              <UiIcon v-if="getExporterOption(exporter, opt)" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
+            </UiMenuItem>
+            <div class="md3e-menu-divider" />
+          </template>
+          <template v-if="sources.exporters.value.length === 0">
+            <div class="md3e-menu-group">当前无已启用的导出格式插件</div>
+            <div class="md3e-menu-divider" />
+          </template>
+          <UiMenuItem @click="exportMenuOpen = false; emit('print')">
+            <UiIcon name="download" :size="15" />
+            <span>打印 / 另存为 PDF</span>
+          </UiMenuItem>
+          <UiMenuItem @click="exportMenuOpen = false; openPluginsDialog()">
+            <UiIcon name="puzzle" :size="15" />
+            <span>管理导出格式插件…</span>
+          </UiMenuItem>
+        </UiFlyout>
 
-        <div ref="moreAnchorRef" class="md3e-menu-anchor">
-          <button type="button" class="reader-text-trigger" :aria-expanded="moreMenuOpen" aria-haspopup="menu" @click="moreMenuOpen = !moreMenuOpen">
-            <span>更多选项</span>
-            <AppIcon name="chevron-down" :size="15" />
-          </button>
-          <Transition name="md3e-menu">
-            <div v-if="moreMenuOpen" class="md3e-menu-surface is-vue-transition" style="right: 0; top: calc(100% + 6px); min-width: 176px" role="menu">
-              <button type="button" class="md3e-menu-item" role="menuitem" @click="moreMenuOpen = false; void sources.toggleStar(sourceId, detail.id)">
-                <AppIcon :name="detail.meta.starred ? 'star' : 'star-outline'" :size="15" />
-                <span>{{ detail.meta.starred ? "取消收藏" : "收藏" }}</span>
-              </button>
-              <button type="button" class="md3e-menu-item" role="menuitem" @click="moreMenuOpen = false; emit('openSettings')">
-                <AppIcon name="tune" :size="15" />
-                <span>参数与批注</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
+        <UiFlyout
+          :open="moreMenuOpen"
+          direction="down"
+          align="end"
+          :surface-style="{ right: '0', top: 'calc(100% + 6px)', minWidth: '176px' }"
+          @close="moreMenuOpen = false"
+        >
+          <template #anchor>
+            <UiButton variant="ghost" :aria-expanded="moreMenuOpen" aria-haspopup="menu" @click="moreMenuOpen = !moreMenuOpen">
+              <span>更多选项</span>
+              <UiIcon name="chevron-down" :size="15" />
+            </UiButton>
+          </template>
+          <UiMenuItem @click="moreMenuOpen = false; void sources.toggleStar(sourceId, detail.id)">
+            <UiIcon :name="detail.meta.starred ? 'star' : 'star-outline'" :size="15" />
+            <span>{{ detail.meta.starred ? "取消收藏" : "收藏" }}</span>
+          </UiMenuItem>
+          <UiMenuItem @click="moreMenuOpen = false; emit('openSettings')">
+            <UiIcon name="tune" :size="15" />
+            <span>参数与批注</span>
+          </UiMenuItem>
+        </UiFlyout>
       </div>
     </div>
 
     <div class="reader-meta-line">
       <template v-if="isLocalAssistant">
         <span class="reader-status-inline" :class="{ 'is-running': isConversationRunning || isCurrentStandby }">
-          <AppSpinner v-if="isConversationRunning" inline />
-          <AppIcon v-else-if="isCurrentStandby" name="sparkles" :size="16" />
-          <AppIcon v-else name="check-circle" :size="16" />
+          <UiSpinner v-if="isConversationRunning" inline />
+          <UiIcon v-else-if="isCurrentStandby" name="sparkles" :size="16" />
+          <UiIcon v-else name="check-circle" :size="16" />
           <span>{{ statusLabel }}</span>
         </span>
         <template v-if="!isConversationRunning && (isCurrentStandby || hasQueuedStandby)">
-          <button type="button" class="reader-text-trigger" @click="emit('openAutoCollab')">{{ isCurrentStandby ? "查看状态" : "查看口令" }}</button>
-          <button type="button" class="reader-text-trigger" style="color: var(--m3-error)" :disabled="composerBusy" @click="emit('stopStandby')">
+          <UiButton variant="ghost" @click="emit('openAutoCollab')">{{ isCurrentStandby ? "查看状态" : "查看口令" }}</UiButton>
+          <UiButton variant="ghost" tone="danger" :disabled="composerBusy" @click="emit('stopStandby')">
             {{ isCurrentStandby ? "结束待命" : "取消" }}
-          </button>
+          </UiButton>
         </template>
         <span v-if="lastUpdatedText" class="reader-meta-divider" />
       </template>
       <span v-if="lastUpdatedText" class="md3e-tabular">{{ lastUpdatedText }}</span>
     </div>
 
-    <div v-if="exportError" class="md3e-alert md3e-alert--error" role="status">
-      <span class="md3e-alert-text">{{ exportError }}</span>
-      <button type="button" class="md3e-alert-close" aria-label="关闭导出错误提示" @click="exportError = ''">
-        <AppIcon name="close" :size="15" />
-      </button>
-    </div>
+    <UiAlert v-if="exportError" tone="error" role="status" closable close-label="关闭导出错误提示" @close="exportError = ''">
+      {{ exportError }}
+    </UiAlert>
 
     <div v-if="isScratchCwd" class="reader-folder-row">
       <span class="reader-folder-label">
-        <AppIcon name="chat" :size="15" />
+        <UiIcon name="chat" :size="15" />
         <span>临时对话（无绑定工程目录）</span>
       </span>
     </div>
     <div v-else-if="detail.cwd" class="reader-folder-row">
       <span class="reader-folder-label">
-        <AppIcon name="folder" :size="15" />
+        <UiIcon name="folder" :size="15" />
         <span>项目文件夹</span>
       </span>
-      <button type="button" class="reader-folder-path" :title="cwdCopied ? '已复制项目文件夹路径' : '点击复制项目文件夹路径'" @click="copyCwd">
+      <UiChip
+        variant="folder"
+        :title="cwdCopied ? '已复制项目文件夹路径' : '点击复制项目文件夹路径'"
+        @click="copyCwd"
+      >
         <span>{{ detail.cwd }}</span>
-        <AppIcon :name="cwdCopied ? 'check' : 'copy'" :size="13" />
-      </button>
+        <UiIcon :name="cwdCopied ? 'check' : 'copy'" :size="13" />
+      </UiChip>
     </div>
 
     <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">
-      <span v-if="detail.storageProfileLabel" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+      <UiBadge v-if="detail.storageProfileLabel" tone="secondary" shape="soft">
         {{ detail.storageProfileLabel }}
-      </span>
-      <span v-if="detail.gitBranch" class="md3e-badge md3e-badge--tone-secondary md3e-badge--mono md3e-badge--shape-soft">
-        <AppIcon name="branch" :size="13" />
+      </UiBadge>
+      <UiBadge v-if="detail.gitBranch" tone="secondary" shape="soft" tabular>
+        <UiIcon name="branch" :size="13" />
         {{ detail.gitBranch }}
-      </span>
-      <span v-if="detail.clientChannel === 'cli'" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
-        <AppIcon name="terminal" :size="13" />
+      </UiBadge>
+      <UiBadge v-if="detail.clientChannel === 'cli'" tone="secondary" shape="soft">
+        <UiIcon name="terminal" :size="13" />
         {{ detail.clientChannelLabel || "CLI" }}
-      </span>
-      <span v-if="detail.archived" class="md3e-badge md3e-badge--tone-tertiary md3e-badge--shape-soft">
-        <AppIcon name="archive" :size="13" />
+      </UiBadge>
+      <UiBadge v-if="detail.archived" tone="tertiary" shape="soft">
+        <UiIcon name="archive" :size="13" />
         已归档
-      </span>
-      <span v-if="detail.threadKind && detail.threadKind !== 'user'" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+      </UiBadge>
+      <UiBadge v-if="detail.threadKind && detail.threadKind !== 'user'" tone="secondary" shape="soft">
         {{ detail.threadKindLabel || (detail.threadKind === "guardian" ? "Guardian 审查" : "子代理会话") }}
-      </span>
+      </UiBadge>
     </div>
 
     <div class="reader-stats-strip">
@@ -399,15 +399,11 @@ onBeforeUnmount(() => {
       <div class="reader-stat-cell">
         <span class="reader-stat-label">Token 总量</span>
         <span class="reader-stat-value md3e-tabular">{{ detail.stats.totalTokens.toLocaleString() }}</span>
-        <div
-          v-if="detail.stats.userTokens > 0 || detail.stats.modelTokens > 0 || detail.stats.thoughtTokens > 0"
-          class="token-split-bar"
-          :title="`输入 ${detail.stats.userTokens.toLocaleString()}  回复 ${detail.stats.modelTokens.toLocaleString()}  思考 ${detail.stats.thoughtTokens.toLocaleString()}`"
-        >
-          <span v-if="detail.stats.userTokens > 0" class="token-split-seg token-split-seg--user" :style="{ width: `${tokenDistribution.userPct}%` }" />
-          <span v-if="detail.stats.modelTokens > 0" class="token-split-seg token-split-seg--model" :style="{ width: `${tokenDistribution.modelPct}%` }" />
-          <span v-if="detail.stats.thoughtTokens > 0" class="token-split-seg token-split-seg--thought" :style="{ width: `${tokenDistribution.thoughtPct}%` }" />
-        </div>
+        <UiProgress
+          v-if="tokenDistribution.segments.length > 0"
+          :segments="tokenDistribution.segments"
+          :label="`输入 ${detail.stats.userTokens.toLocaleString()} 回复 ${detail.stats.modelTokens.toLocaleString()} 思考 ${detail.stats.thoughtTokens.toLocaleString()}`"
+        />
       </div>
       <div v-if="showToolStats" class="reader-stat-cell">
         <span class="reader-stat-label">工具操作</span>
@@ -427,29 +423,28 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="detail.meta.tags.length > 0" class="reader-badges">
-      <span v-for="tag in detail.meta.tags" :key="tag" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">#{{ tag }}</span>
+      <UiBadge v-for="tag in detail.meta.tags" :key="tag" tone="secondary" shape="soft">#{{ tag }}</UiBadge>
     </div>
 
     <div v-if="detail.meta.note" class="reader-note-banner">
       <strong>个人批注：</strong>{{ detail.meta.note }}
     </div>
 
-    <div v-if="detail.systemInstruction" class="md3e-disclosure system-instruction-disclosure" :class="{ 'is-open': sysInstOpen }">
-      <button type="button" class="md3e-disclosure-summary" :aria-expanded="sysInstOpen" @click="sysInstOpen = !sysInstOpen">
+    <UiDisclosure
+      v-if="detail.systemInstruction"
+      v-model:open="sysInstOpen"
+      class="system-instruction-disclosure"
+    >
+      <template #summary>
         <div class="md3e-disclosure-summary-title">
-          <AppIcon name="info" :size="16" />
+          <UiIcon name="info" :size="16" />
           <span class="md3e-disclosure-text-pair">
             <span>系统提示词</span>
             <span class="md3e-disclosure-sub md3e-tabular">{{ detail.systemInstruction.length }} 字符</span>
           </span>
         </div>
-        <AppIcon name="chevron-down" :size="18" class="md3e-disclosure-chevron" />
-      </button>
-      <div class="md3e-collapse" :class="{ 'is-open': sysInstOpen }">
-        <div class="md3e-collapse-inner">
-          <div class="md3e-disclosure-body" style="white-space: pre-wrap; font-size: 14px; line-height: 1.7">{{ detail.systemInstruction }}</div>
-        </div>
-      </div>
-    </div>
-  </section>
+      </template>
+      <div style="white-space: pre-wrap; font-size: 14px; line-height: 1.7">{{ detail.systemInstruction }}</div>
+    </UiDisclosure>
+  </UiCard>
 </template>

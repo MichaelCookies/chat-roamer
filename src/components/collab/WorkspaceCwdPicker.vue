@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import AppIcon from "../AppIcon.vue";
+import { UiButton, UiFlyout, UiIcon, UiIconButton, UiInput } from "../ui";
 
 const props = defineProps<{
   modelValue: string;
@@ -17,7 +17,6 @@ const mainExpanded = ref(false);
 const mainOverflowing = ref(false);
 const historyMenuOpen = ref(false);
 const historyAnchorRef = ref<HTMLElement | null>(null);
-const historyMenuRef = ref<HTMLElement | null>(null);
 const menuExpanded = reactive<Record<string, boolean>>({});
 const menuOverflowing = reactive<Record<string, boolean>>({});
 const manualInputOpen = ref(false);
@@ -26,8 +25,14 @@ const rowButtonRefs = new Map<string, HTMLElement>();
 let resizeObserver: ResizeObserver | null = null;
 
 function setRowRef(pathValue: string, el: unknown) {
-  if (el instanceof HTMLElement) {
-    rowButtonRefs.set(pathValue, el);
+  const dom =
+    el instanceof HTMLElement
+      ? el
+      : el && typeof el === "object" && "$el" in el && (el as { $el: unknown }).$el instanceof HTMLElement
+        ? (el as { $el: HTMLElement }).$el
+        : null;
+  if (dom) {
+    rowButtonRefs.set(pathValue, dom);
   } else {
     rowButtonRefs.delete(pathValue);
   }
@@ -153,7 +158,7 @@ onBeforeUnmount(() => {
     <div style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)">工作目录</div>
     <div class="cwd-field-bar">
       <div class="cwd-path-group">
-        <AppIcon name="folder" :size="15" style="margin-top: 2.5px; color: var(--m3-on-surface-variant); flex-shrink: 0" />
+        <UiIcon name="folder" :size="15" style="margin-top: 2.5px; color: var(--m3-on-surface-variant); flex-shrink: 0" />
         <span
           ref="mainTextRef"
           class="cwd-path-text"
@@ -162,25 +167,22 @@ onBeforeUnmount(() => {
         >
           {{ modelValue || "尚未选择本地工作目录" }}
         </span>
-        <button
+        <UiIconButton
           v-if="mainOverflowing || mainExpanded"
-          type="button"
-          class="md3e-icon-trigger"
           :class="{ 'is-open': mainExpanded }"
           style="width: 24px; height: 24px; margin-top: -2px"
           :title="mainExpanded ? '收起路径' : '展开完整路径'"
           :aria-label="mainExpanded ? '收起路径' : '展开完整路径'"
           @click="toggleMainExpanded"
         >
-          <AppIcon name="chevron-down" :size="15" class="model-chevron-rot" />
-        </button>
+          <UiIcon name="chevron-down" :size="15" class="model-chevron-rot" />
+        </UiIconButton>
       </div>
 
       <div class="cwd-actions-group">
         <div v-if="recentCwds.length > 0" ref="historyAnchorRef" class="md3e-menu-anchor">
-          <button
-            type="button"
-            class="reader-text-trigger"
+          <UiButton
+            variant="ghost"
             style="padding: 4px 8px; font-size: 12.5px"
             :disabled="disabled"
             :aria-expanded="historyMenuOpen"
@@ -188,67 +190,70 @@ onBeforeUnmount(() => {
             @click.stop="toggleHistoryMenu"
           >
             <span>历史目录</span>
-            <AppIcon name="chevron-down" :size="14" />
-          </button>
+            <UiIcon name="chevron-down" :size="14" />
+          </UiButton>
 
-          <Transition name="md3e-menu">
-            <div v-if="historyMenuOpen" ref="historyMenuRef" class="md3e-menu-surface is-vue-transition cwd-history-menu" role="menu">
-              <div
-                v-for="itemPath in recentCwds"
-                :key="itemPath"
-                class="cwd-menu-row"
-                :class="{ 'is-selected': itemPath === modelValue }"
+          <UiFlyout
+            :open="historyMenuOpen"
+            anchorless
+            direction="down"
+            surface-class="cwd-history-menu"
+            role="menu"
+            :close-on-outside-click="false"
+            :close-on-escape="false"
+          >
+            <div
+              v-for="itemPath in recentCwds"
+              :key="itemPath"
+              class="cwd-menu-row"
+              :class="{ 'is-selected': itemPath === modelValue }"
+            >
+              <UiButton
+                :ref="(el) => setRowRef(itemPath, el)"
+                variant="bare"
+                class="cwd-menu-select"
+                :class="{ 'is-expanded': Boolean(menuExpanded[itemPath]) }"
+                :title="menuOverflowing[itemPath] && !menuExpanded[itemPath] ? itemPath : undefined"
+                role="menuitemradio"
+                :aria-checked="itemPath === modelValue"
+                @click="selectCwd(itemPath)"
               >
-                <button
-                  :ref="(el) => setRowRef(itemPath, el)"
-                  type="button"
-                  class="cwd-menu-select"
-                  :class="{ 'is-expanded': Boolean(menuExpanded[itemPath]) }"
-                  :title="menuOverflowing[itemPath] && !menuExpanded[itemPath] ? itemPath : undefined"
-                  role="menuitemradio"
-                  :aria-checked="itemPath === modelValue"
-                  @click="selectCwd(itemPath)"
-                >
-                  {{ itemPath }}
-                </button>
-                <button
-                  v-if="menuOverflowing[itemPath] || menuExpanded[itemPath]"
-                  type="button"
-                  class="md3e-icon-trigger"
-                  :class="{ 'is-open': Boolean(menuExpanded[itemPath]) }"
-                  style="width: 24px; height: 24px; margin-top: 4px; flex-shrink: 0"
-                  :title="menuExpanded[itemPath] ? '收起' : '展开完整路径'"
-                  @click.stop="toggleMenuRowExpanded(itemPath)"
-                >
-                  <AppIcon name="chevron-down" :size="14" class="model-chevron-rot" />
-                </button>
-              </div>
+                {{ itemPath }}
+              </UiButton>
+              <UiIconButton
+                v-if="menuOverflowing[itemPath] || menuExpanded[itemPath]"
+                :class="{ 'is-open': Boolean(menuExpanded[itemPath]) }"
+                style="width: 24px; height: 24px; margin-top: 4px; flex-shrink: 0"
+                :title="menuExpanded[itemPath] ? '收起' : '展开完整路径'"
+                @click.stop="toggleMenuRowExpanded(itemPath)"
+              >
+                <UiIcon name="chevron-down" :size="14" class="model-chevron-rot" />
+              </UiIconButton>
             </div>
-          </Transition>
+          </UiFlyout>
         </div>
 
-        <button
-          type="button"
-          class="reader-text-trigger cwd-pick-trigger"
+        <UiButton
+          variant="ghost"
+          class="cwd-pick-trigger"
           :disabled="disabled"
           @click="pickOtherDirectory"
         >
-          <AppIcon name="folder-plus" :size="15" />
+          <UiIcon name="folder-plus" :size="15" />
           <span>选择其他目录</span>
-        </button>
+        </UiButton>
       </div>
     </div>
 
     <div v-if="manualInputOpen" style="display: flex; gap: 8px; align-items: center">
-      <input
+      <UiInput
         v-model="manualDraft"
         type="text"
-        class="md3e-input"
         style="padding: 7px 12px; font-size: 13px; font-family: var(--m3-font-mono)"
         placeholder="输入本地工作目录完整路径后回车…"
         @keydown.enter.prevent="applyManualDraft"
       />
-      <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="applyManualDraft">使用该目录</button>
+      <UiButton variant="tonal" size="sm" @click="applyManualDraft">使用该目录</UiButton>
     </div>
   </div>
 </template>

@@ -3,8 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { ConversationDetail, ConversationSummary, MailReference, SourceId } from "../../shared/types";
 import { messageBodyText } from "../../shared/text-utils";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import PluginIcon from "./PluginIcon.vue";
+import { UiAvatar, UiButton, UiCard, UiDialog, UiSearchInput, UiSegmented } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -178,7 +177,7 @@ function submitSelection() {
 </script>
 
 <template>
-  <AppDialog
+  <UiDialog
     :open="open"
     title="选择历史对话作为参考源"
     :lock-body-scroll="true"
@@ -190,55 +189,53 @@ function submitSelection() {
       </p>
 
       <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
-        <input
+        <UiSearchInput
           v-model="searchQuery"
-          type="search"
-          class="md3e-input md3e-input--pill"
+          variant="toolbar"
           style="flex: 1 1 200px; min-height: 36px; font-size: 13px"
           placeholder="搜索对话标题或关键字…"
         />
-        <div
+        <UiSegmented
           v-if="sources.enabledPlugins.value.length > 1"
-          class="md3e-connected-group"
-          role="group"
-          aria-label="按来源筛选"
+          size="sm"
+          label="按来源筛选"
         >
-          <button
-            type="button"
-            class="md3e-connected-item md3e-connected-item--sm"
-            :class="{ 'is-active': filterSource === 'all' }"
+          <UiButton
+            variant="segment"
+            size="sm"
+            :active="filterSource === 'all'"
             :aria-pressed="filterSource === 'all'"
             @click="filterSource = 'all'"
           >
             全部
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             v-for="plugin in sources.enabledPlugins.value"
             :key="plugin.id"
-            type="button"
-            class="md3e-connected-item md3e-connected-item--sm"
-            :class="{ 'is-active': filterSource === plugin.id }"
+            variant="segment"
+            size="sm"
+            :active="filterSource === plugin.id"
             :aria-pressed="filterSource === plugin.id"
             @click="filterSource = plugin.id"
           >
             {{ plugin.name }}
-          </button>
-        </div>
+          </UiButton>
+        </UiSegmented>
       </div>
 
       <div class="ref-picker-layout">
         <div class="ref-picker-col">
-          <button
+          <UiCard
             v-for="item in filteredConversations"
             :key="convKey(item.source, item.id)"
-            type="button"
-            class="md3e-selectable"
-            :class="{ 'is-selected': activeKey === convKey(item.source, item.id) }"
+            as="button"
+            selectable
+            :selected="activeKey === convKey(item.source, item.id)"
             style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px"
             @click="selectConversation(item)"
           >
             <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
-              <PluginIcon :plugin-id="item.source" :size="15" />
+              <UiAvatar kind="plugin" :plugin-id="item.source" :size="15" />
               <strong style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                 {{ item.title }}
               </strong>
@@ -246,7 +243,7 @@ function submitSelection() {
             <span style="font-size: 12px; color: var(--m3-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ item.preview || "暂无摘要" }}
             </span>
-          </button>
+          </UiCard>
           <div
             v-if="filteredConversations.length === 0"
             style="padding: 24px 12px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
@@ -263,14 +260,14 @@ function submitSelection() {
             正在读取对话轮次…
           </div>
           <template v-else-if="activeTurns.length > 0">
-            <button
+            <UiCard
               v-for="turn in activeTurns"
               :key="turn.turnNumber"
-              type="button"
+              as="button"
+              selectable
+              :selected="isTurnSelected(turn.turnNumber)"
               role="checkbox"
               :aria-checked="isTurnSelected(turn.turnNumber)"
-              class="md3e-selectable"
-              :class="{ 'is-selected': isTurnSelected(turn.turnNumber) }"
               style="min-width: 0; width: 100%; flex-shrink: 0; padding: 12px 14px; border-radius: var(--m3-shape-md); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px"
               @click="toggleTurn(turn.turnNumber)"
             >
@@ -278,7 +275,7 @@ function submitSelection() {
               <span style="font-size: 12.5px; line-height: 1.55; color: var(--m3-on-surface-variant); white-space: pre-wrap; max-height: 112px; overflow: hidden">
                 {{ turn.body }}
               </span>
-            </button>
+            </UiCard>
           </template>
           <div
             v-else
@@ -294,12 +291,12 @@ function submitSelection() {
       <span class="md3e-tabular" style="margin-inline-end: auto; font-size: 13px; color: var(--m3-on-surface-variant)">
         已选 {{ totalSelectedTurns }} 个轮次
       </span>
-      <button type="button" class="md3e-btn md3e-btn--outlined md3e-btn--sm" @click="emit('close')">
+      <UiButton variant="outlined" size="sm" @click="emit('close')">
         取消
-      </button>
-      <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="submitSelection">
+      </UiButton>
+      <UiButton variant="filled" size="sm" @click="submitSelection">
         添加到参考源
-      </button>
+      </UiButton>
     </template>
-  </AppDialog>
+  </UiDialog>
 </template>

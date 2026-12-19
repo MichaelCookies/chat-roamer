@@ -5,6 +5,7 @@ import type {
   ConversationSummary,
   SourcePluginSummary,
 } from "../../../shared/types";
+import { UiButton, UiCard, UiProgress, UiSegmented, type ProgressSegment } from "../ui";
 
 const props = defineProps<{
   plugin: SourcePluginSummary;
@@ -16,23 +17,23 @@ type BreakdownMetric = "tokens" | "turns" | "tools" | "thoughtPct" | "grounding"
 const breakdownShowAll = ref(false);
 const breakdownMetric = ref<BreakdownMetric>("tokens");
 
-const availableMetrics = computed<Array<{ id: BreakdownMetric; label: string }>>(
+const availableMetrics = computed<Array<{ value: BreakdownMetric; label: string }>>(
   () => {
-    const list: Array<{ id: BreakdownMetric; label: string }> = [
-      { id: "tokens", label: "Token 构成" },
-      { id: "turns", label: "问答轮次" },
+    const list: Array<{ value: BreakdownMetric; label: string }> = [
+      { value: "tokens", label: "Token 构成" },
+      { value: "turns", label: "问答轮次" },
     ];
     if (props.plugin.capabilities.supportsToolCalls) {
-      list.push({ id: "tools", label: "工具操作" });
+      list.push({ value: "tools", label: "工具操作" });
     }
     if (
       !props.plugin.capabilities.supportsToolCalls ||
       props.items.some((it) => it.stats.thoughtTokens > 0)
     ) {
-      list.push({ id: "thoughtPct", label: "思考占比" });
+      list.push({ value: "thoughtPct", label: "思考占比" });
     }
     if (props.plugin.capabilities.supportsGrounding) {
-      list.push({ id: "grounding", label: "联网溯源" });
+      list.push({ value: "grounding", label: "联网溯源" });
     }
     return list;
   },
@@ -57,17 +58,22 @@ function getThoughtPct(item: ConversationSummary): number {
   return Math.round((item.stats.thoughtTokens / item.stats.totalTokens) * 100);
 }
 
-function tokenSplitWidths(item: ConversationSummary) {
+function tokenSegments(item: ConversationSummary): ProgressSegment[] {
   const total = Math.max(1, item.stats.totalTokens);
-  return {
-    userPct: (item.stats.userTokens / total) * 100,
-    modelPct: (item.stats.modelTokens / total) * 100,
-    thoughtPct: (item.stats.thoughtTokens / total) * 100,
-  };
+  const segs: ProgressSegment[] = [];
+  if (item.stats.userTokens > 0) {
+    segs.push({ key: "user", percent: (item.stats.userTokens / total) * 100, className: "token-split-seg--user" });
+  }
+  if (item.stats.modelTokens > 0) {
+    segs.push({ key: "model", percent: (item.stats.modelTokens / total) * 100, className: "token-split-seg--model" });
+  }
+  if (item.stats.thoughtTokens > 0) {
+    segs.push({ key: "thought", percent: (item.stats.thoughtTokens / total) * 100, className: "token-split-seg--thought" });
+  }
+  return segs;
 }
 
 function formatCompactTokens(tokens: number): string {
-  if (tokens >= 10_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
   return tokens.toLocaleString();
 }
@@ -111,9 +117,10 @@ const displayedItems = computed(() =>
 </script>
 
 <template>
-  <div
+  <UiCard
     v-if="items.length > 0"
-    class="md3e-card md3e-card--shape-xl breakdown-card"
+    shape="xl"
+    class="breakdown-card"
   >
     <div class="breakdown-head">
       <div class="breakdown-head-left">
@@ -135,19 +142,13 @@ const displayedItems = computed(() =>
       </div>
 
       <div class="breakdown-head-actions">
-        <div class="md3e-connected-group" role="group" aria-label="统计维度">
-          <button
-            v-for="m in availableMetrics"
-            :key="m.id"
-            type="button"
-            class="md3e-connected-item md3e-connected-item--sm"
-            :class="{ 'is-active': breakdownMetric === m.id }"
-            :aria-pressed="breakdownMetric === m.id"
-            @click="breakdownMetric = m.id"
-          >
-            {{ m.label }}
-          </button>
-        </div>
+        <UiSegmented
+          v-model="breakdownMetric"
+          :options="availableMetrics"
+          size="sm"
+          label="统计维度"
+          :hide-when-single="false"
+        />
       </div>
     </div>
 
@@ -169,91 +170,36 @@ const displayedItems = computed(() =>
                 width: `${Math.max(4, Math.round((row.stats.totalTokens / maxTokens) * 100))}%`,
               }"
             >
-              <div class="token-split-bar">
-                <span
-                  v-if="row.stats.userTokens > 0"
-                  class="token-split-seg token-split-seg--user"
-                  :style="{ width: `${tokenSplitWidths(row).userPct}%` }"
-                />
-                <span
-                  v-if="row.stats.modelTokens > 0"
-                  class="token-split-seg token-split-seg--model"
-                  :style="{ width: `${tokenSplitWidths(row).modelPct}%` }"
-                />
-                <span
-                  v-if="row.stats.thoughtTokens > 0"
-                  class="token-split-seg token-split-seg--thought"
-                  :style="{ width: `${tokenSplitWidths(row).thoughtPct}%` }"
-                />
-              </div>
+              <UiProgress :segments="tokenSegments(row)" :label="`${row.title} Token 构成`" />
             </div>
-            <div v-else class="md3e-progress">
-              <div
-                class="md3e-progress-fill"
-                :style="{
-                  flexBasis: `${Math.max(4, Math.round((row.stats.totalTokens / maxTokens) * 100))}%`,
-                }"
-              />
-              <div class="md3e-progress-track">
-                <span class="md3e-progress-stop" />
-              </div>
-            </div>
+            <UiProgress
+              v-else
+              :value="Math.max(4, Math.round((row.stats.totalTokens / maxTokens) * 100))"
+            />
           </template>
 
-          <div
+          <UiProgress
             v-else-if="breakdownMetric === 'turns'"
-            class="md3e-progress md3e-progress--tone-secondary"
-          >
-            <div
-              class="md3e-progress-fill"
-              :style="{
-                flexBasis: `${Math.max(4, Math.round((row.stats.turnCount / maxTurns) * 100))}%`,
-              }"
-            />
-            <div class="md3e-progress-track">
-              <span class="md3e-progress-stop" />
-            </div>
-          </div>
+            tone="secondary"
+            :value="Math.max(4, Math.round((row.stats.turnCount / maxTurns) * 100))"
+          />
 
-          <div
+          <UiProgress
             v-else-if="breakdownMetric === 'tools'"
-            class="md3e-progress md3e-progress--tone-tertiary"
-          >
-            <div
-              class="md3e-progress-fill"
-              :style="{
-                flexBasis: `${(row.stats.toolCallCount ?? 0) > 0 ? Math.max(6, Math.round(((row.stats.toolCallCount ?? 0) / maxTools) * 100)) : 2}%`,
-              }"
-            />
-            <div class="md3e-progress-track">
-              <span class="md3e-progress-stop" />
-            </div>
-          </div>
+            tone="tertiary"
+            :value="(row.stats.toolCallCount ?? 0) > 0 ? Math.max(6, Math.round(((row.stats.toolCallCount ?? 0) / maxTools) * 100)) : 2"
+          />
 
-          <div
+          <UiProgress
             v-else-if="breakdownMetric === 'thoughtPct'"
-            class="md3e-progress md3e-progress--tone-tertiary"
-          >
-            <div
-              class="md3e-progress-fill"
-              :style="{ flexBasis: `${Math.max(2, getThoughtPct(row))}%` }"
-            />
-            <div class="md3e-progress-track">
-              <span class="md3e-progress-stop" />
-            </div>
-          </div>
+            tone="tertiary"
+            :value="Math.max(2, getThoughtPct(row))"
+          />
 
-          <div v-else class="md3e-progress">
-            <div
-              class="md3e-progress-fill"
-              :style="{
-                flexBasis: `${row.stats.groundingCount > 0 ? Math.max(8, Math.round((row.stats.groundingCount / maxGrounding) * 100)) : 2}%`,
-              }"
-            />
-            <div class="md3e-progress-track">
-              <span class="md3e-progress-stop" />
-            </div>
-          </div>
+          <UiProgress
+            v-else
+            :value="row.stats.groundingCount > 0 ? Math.max(8, Math.round((row.stats.groundingCount / maxGrounding) * 100)) : 2"
+          />
         </div>
 
         <span class="breakdown-row-val md3e-tabular">
@@ -276,9 +222,10 @@ const displayedItems = computed(() =>
       </RouterLink>
 
       <div v-if="breakdownItems.length > 8" class="breakdown-more-wrap">
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--text md3e-btn--sm"
+        <UiButton
+          variant="text"
+          tone="primary"
+          size="sm"
           @click="breakdownShowAll = !breakdownShowAll"
         >
           {{
@@ -286,8 +233,8 @@ const displayedItems = computed(() =>
               ? "仅看前 8 篇"
               : `展开全部 ${breakdownItems.length} 篇`
           }}
-        </button>
+        </UiButton>
       </div>
     </div>
-  </div>
+  </UiCard>
 </template>

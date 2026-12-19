@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
-import AppIcon from "./AppIcon.vue";
-import OverlayScrollThumb from "./OverlayScrollThumb.vue";
+import UiDialog from "./ui/UiDialog.vue";
 
-const props = defineProps<{
+defineProps<{
   open: boolean;
   title: string;
   lockBodyScroll?: boolean;
@@ -14,74 +12,26 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
 }>();
-
-const dialogRef = ref<HTMLDialogElement | null>(null);
-
-watch(
-  () => props.open,
-  async (nextOpen) => {
-    const el = dialogRef.value;
-    if (!el) return;
-    if (nextOpen && !el.open) {
-      el.showModal();
-      await nextTick();
-      if (document.activeElement?.classList.contains("md3e-dialog-close")) {
-        el.focus({ preventScroll: true });
-      }
-    } else if (!nextOpen && el.open) {
-      el.close();
-    }
-  },
-  { flush: "post", immediate: true },
-);
-
-function onCancel(event: Event) {
-  event.preventDefault();
-  emit("close");
-}
-
-function onBackdropClick(event: MouseEvent) {
-  if (event.target === dialogRef.value) {
-    emit("close");
-  }
-}
 </script>
 
 <template>
-  <dialog
-    ref="dialogRef"
-    tabindex="-1"
-    style="outline: none"
-    class="md3e-dialog"
-    :class="[{ 'is-overflow-visible': overflowVisible }, dialogClass]"
-    :aria-label="title"
-    @cancel="onCancel"
-    @click="onBackdropClick"
+  <UiDialog
+    :open="open"
+    :title="title"
+    :lock-body-scroll="lockBodyScroll"
+    :overflow-visible="overflowVisible"
+    :dialog-class="dialogClass"
+    @close="emit('close')"
   >
-    <div class="md3e-dialog-surface">
-      <header class="md3e-dialog-header">
-        <slot name="title">
-          <h2 class="md3e-dialog-title">{{ title }}</h2>
-        </slot>
-        <div style="display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0">
-          <slot name="headerActions" />
-          <button
-            type="button"
-            class="md3e-btn md3e-btn--icon md3e-btn--sm md3e-dialog-close"
-            aria-label="关闭弹窗"
-            @click="emit('close')"
-          >
-            <AppIcon name="close" :size="20" />
-          </button>
-        </div>
-      </header>
-      <div class="md3e-dialog-body" :class="{ 'is-scroll-locked': lockBodyScroll }">
-        <slot />
-      </div>
-      <footer v-if="$slots.actions" class="md3e-dialog-actions">
-        <slot name="actions" />
-      </footer>
-    </div>
-    <OverlayScrollThumb :scope-el="dialogRef" />
-  </dialog>
+    <template v-if="$slots.title" #title>
+      <slot name="title" />
+    </template>
+    <template v-if="$slots.headerActions" #headerActions>
+      <slot name="headerActions" />
+    </template>
+    <slot />
+    <template v-if="$slots.actions" #actions>
+      <slot name="actions" />
+    </template>
+  </UiDialog>
 </template>

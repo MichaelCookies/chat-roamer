@@ -3,10 +3,9 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { ContextMail, MailReference, SendModePreference } from "../../../shared/types";
 import type { ResolvedExternalOpenAction } from "../../lib/external-open";
 import { useSourcesStore } from "../../stores/sources";
-import AppIcon from "../AppIcon.vue";
 import ModelConfigPicker from "../collab/ModelConfigPicker.vue";
 import PendingMailCard from "../PendingMailCard.vue";
-import PluginIcon from "../PluginIcon.vue";
+import { UiAlert, UiAvatar, UiButton, UiChip, UiIcon, UiIconButton, UiSegmented, UiTextarea } from "../ui";
 
 interface SendOptionItem {
   mode: SendModePreference;
@@ -70,7 +69,7 @@ const emit = defineEmits<{
 
 const sources = useSourcesStore();
 const modeTab = ref<"direct" | "collab">("direct");
-const composerTextareaRef = ref<HTMLTextAreaElement | null>(null);
+const composerTextareaRef = ref<InstanceType<typeof UiTextarea> | null>(null);
 const modelPickerRef = ref<InstanceType<typeof ModelConfigPicker> | null>(null);
 
 const pluginTitle = computed(() => sources.getPlugin(props.sourceId)?.title || "当前助手");
@@ -90,7 +89,7 @@ const collabActiveCount = computed(
 );
 
 function syncComposerTextareaHeight() {
-  const el = composerTextareaRef.value;
+  const el = composerTextareaRef.value?.textareaEl;
   if (!el) return;
   el.style.height = "auto";
   const clamped = Math.min(176, Math.max(80, el.scrollHeight));
@@ -153,37 +152,37 @@ watch(
       <div class="md3e-seg-composer md3e-seg-single reader-composer-inner">
         <div class="reader-composer-top">
           <div class="reader-composer-top-left">
-            <div class="md3e-connected-group" role="tablist" aria-label="对话模式切换">
-              <button
-                type="button"
+            <UiSegmented size="sm" label="对话模式切换">
+              <UiButton
+                variant="segment"
+                size="sm"
                 role="tab"
                 :aria-selected="modeTab === 'direct'"
-                class="md3e-connected-item md3e-connected-item--sm"
-                :class="{ 'is-active': modeTab === 'direct' }"
+                :active="modeTab === 'direct'"
                 @click="modeTab = 'direct'"
               >
-                <PluginIcon :plugin-id="sourceId" :size="14" />
+                <UiAvatar kind="plugin" :plugin-id="sourceId" :size="14" />
                 <span>{{ canCliRunNow ? "直接对话" : "窗口留言" }}</span>
-              </button>
-              <button
-                type="button"
+              </UiButton>
+              <UiButton
+                variant="segment"
+                size="sm"
                 role="tab"
                 :aria-selected="modeTab === 'collab'"
-                class="md3e-connected-item md3e-connected-item--sm md3e-tabular"
-                :class="{ 'is-active': modeTab === 'collab' }"
+                class="md3e-tabular"
+                :active="modeTab === 'collab'"
                 @click="modeTab = 'collab'"
               >
-                <AppIcon name="sparkles" :size="14" />
+                <UiIcon name="sparkles" :size="14" />
                 <span>跨助手协作{{ collabActiveCount > 0 ? ` (${collabActiveCount})` : "" }}</span>
-              </button>
-            </div>
+              </UiButton>
+            </UiSegmented>
           </div>
 
           <div class="reader-composer-top-right">
-            <button
+            <UiButton
               v-if="modeTab === 'direct' && (composerInput.trim() || composerRefs.length > 0)"
-              type="button"
-              class="reader-text-trigger"
+              variant="ghost"
               @click="
                 emit(
                   'preview',
@@ -194,95 +193,86 @@ watch(
                 )
               "
             >
-              <AppIcon name="eye" :size="15" />
+              <UiIcon name="eye" :size="15" />
               <span>预览全文</span>
-            </button>
-            <button type="button" class="md3e-icon-trigger" aria-label="收起续聊面板" @click="emit('close')">
-              <AppIcon name="close" :size="17" />
-            </button>
+            </UiButton>
+            <UiIconButton aria-label="收起续聊面板" @click="emit('close')">
+              <UiIcon name="close" :size="17" />
+            </UiIconButton>
           </div>
         </div>
 
         <Transition name="md3e-tab-panel" mode="out-in">
           <div v-if="modeTab === 'direct'" key="direct" class="reader-composer-panel">
-            <div v-if="composerError" class="md3e-alert md3e-alert--error">{{ composerError }}</div>
-            <div v-else-if="composerNotice" class="md3e-alert md3e-alert--info">{{ composerNotice }}</div>
-            <div v-else-if="!canCliRunNow && !clientConnected" class="md3e-alert md3e-alert--info">
+            <UiAlert v-if="composerError" tone="error">{{ composerError }}</UiAlert>
+            <UiAlert v-else-if="composerNotice" tone="info">{{ composerNotice }}</UiAlert>
+            <UiAlert v-else-if="!canCliRunNow && !clientConnected" tone="info">
               <span>当前助手尚未开启自动带入连接，连接后切回原窗口发话即可自动接收留言</span>
-              <button
-                type="button"
-                class="reader-text-trigger is-primary"
-                style="flex-shrink: 0"
-                :disabled="composerBusy"
-                @click="emit('connectClient')"
-              >
-                一键连接
-              </button>
-            </div>
+              <template #action>
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
+                  style="flex-shrink: 0"
+                  :disabled="composerBusy"
+                  @click="emit('connectClient')"
+                >
+                  一键连接
+                </UiButton>
+              </template>
+            </UiAlert>
             <div v-else-if="!canCliRunNow" class="reader-composer-leave-hint">
-              <AppIcon name="info" :size="15" />
+              <UiIcon name="info" :size="15" />
               <span>{{ leaveNoteHint }}</span>
             </div>
 
-            <div v-if="composerRefs.length > 0" class="pending-ref-row">
-              <span
+            <div v-if="composerRefs.length > 0" class="ui-chip-row">
+              <UiChip
                 v-for="refItem in composerRefs"
                 :key="`${refItem.source}:${refItem.conversationId}`"
-                class="ref-pill-link"
+                variant="ref"
+                removable
+                remove-label="移除参考"
+                :disabled="composerBusy"
+                @click="
+                  emit(
+                    'preview',
+                    '参考对话内容预览',
+                    '以下内容将附带进后续消息中，供目标助手按需读取完整轮次',
+                    '',
+                    [refItem],
+                  )
+                "
+                @remove="emit('removeRef', refItem)"
               >
-                <button
-                  type="button"
-                  class="ref-pill-trigger"
-                  @click="
-                    emit(
-                      'preview',
-                      '参考对话内容预览',
-                      '以下内容将附带进后续消息中，供目标助手按需读取完整轮次',
-                      '',
-                      [refItem],
-                    )
-                  "
-                >
-                  <PluginIcon :plugin-id="refItem.source" :size="13" />
-                  <span>{{ refItem.title }} 第 {{ refItem.turns.join(",") }} 轮</span>
-                </button>
-                <button
-                  type="button"
-                  class="md3e-icon-trigger"
-                  style="width: 22px; height: 22px"
-                  aria-label="移除参考"
-                  @click="emit('removeRef', refItem)"
-                >
-                  <AppIcon name="close" :size="13" />
-                </button>
-              </span>
+                <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
+                <span>{{ refItem.title }} 第 {{ refItem.turns.join(",") }} 轮</span>
+              </UiChip>
             </div>
 
-            <textarea
+            <UiTextarea
               ref="composerTextareaRef"
-              :value="composerInput"
+              :model-value="composerInput"
               rows="3"
-              class="md3e-textarea"
               style="min-height: 80px; resize: none; overflow-y: hidden"
               :placeholder="
                 canCliRunNow
                   ? '直接输入问题或后续指令，按 Ctrl + Enter 发送…'
                   : `输入要留给 ${pluginTitle} 原窗口的补充上下文或下一步指令…`
               "
-              @input="emit('update:composerInput', ($event.target as HTMLTextAreaElement).value)"
+              @update:model-value="emit('update:composerInput', $event)"
               @keydown.ctrl.enter.prevent="submitCurrent"
             />
 
             <div class="reader-composer-bottom">
               <div class="reader-composer-bottom-left">
-                <button
-                  type="button"
-                  class="md3e-btn md3e-btn--filled md3e-btn--sm"
+                <UiButton
+                  variant="filled"
+                  size="sm"
                   :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
                   @click="submitCurrent"
                 >
                   <span>{{ submitLabel }}</span>
-                </button>
+                </UiButton>
 
                 <template v-if="canSelectModel">
                   <span class="reader-meta-divider" />
@@ -303,27 +293,29 @@ watch(
               </div>
 
               <div v-if="!canCliRunNow && externalOpenAction" class="reader-composer-bottom-right">
-                <button type="button" class="reader-text-trigger is-primary" @click="emit('openExternal')">
-                  <AppIcon name="external-link" :size="15" />
+                <UiButton variant="ghost" tone="primary" @click="emit('openExternal')">
+                  <UiIcon name="external-link" :size="15" />
                   <span>{{ externalOpenAction.label }}</span>
-                </button>
+                </UiButton>
               </div>
             </div>
           </div>
 
           <div v-else key="collab" class="reader-collab-panel">
-            <div v-if="!clientConnected" class="md3e-alert md3e-alert--info">
+            <UiAlert v-if="!clientConnected" tone="info">
               <span>开启跨助手待命与自动接收需先连接当前助手</span>
-              <button
-                type="button"
-                class="reader-text-trigger is-primary"
-                style="flex-shrink: 0"
-                :disabled="composerBusy"
-                @click="emit('connectClient')"
-              >
-                一键连接
-              </button>
-            </div>
+              <template #action>
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
+                  style="flex-shrink: 0"
+                  :disabled="composerBusy"
+                  @click="emit('connectClient')"
+                >
+                  一键连接
+                </UiButton>
+              </template>
+            </UiAlert>
 
             <div class="reader-collab-card-list">
               <div class="reader-collab-row">
@@ -332,24 +324,24 @@ watch(
                   <span>挑选任意数据源轮次带入当前追问，或引用本文发起跨助手新会话</span>
                 </div>
                 <div class="reader-collab-row-actions">
-                  <button
-                    type="button"
-                    class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+                  <UiButton
+                    variant="tonal"
+                    size="sm"
                     :disabled="composerBusy"
                     @click="emit('openRefPicker')"
                   >
-                    <AppIcon name="plus" :size="15" />
+                    <UiIcon name="plus" :size="15" />
                     <span>挑选参考对话</span>
-                  </button>
-                  <button
+                  </UiButton>
+                  <UiButton
                     v-if="canCreateAny"
-                    type="button"
-                    class="reader-text-trigger is-primary"
+                    variant="ghost"
+                    tone="primary"
                     :disabled="composerBusy"
                     @click="emit('close'); emit('openCreateFromRef')"
                   >
                     <span>引用本文新建对话</span>
-                  </button>
+                  </UiButton>
                 </div>
               </div>
 
@@ -365,15 +357,15 @@ watch(
                   </span>
                 </div>
                 <div class="reader-collab-row-actions">
-                  <button
-                    type="button"
-                    class="reader-text-trigger is-primary"
+                  <UiButton
+                    variant="ghost"
+                    tone="primary"
                     :disabled="composerBusy"
                     @click="emit('openAutoCollab')"
                   >
-                    <AppIcon name="sparkles" :size="15" />
+                    <UiIcon name="sparkles" :size="15" />
                     <span>{{ isCurrentStandby ? "管理待命与结对" : "配置待命 / 结对" }}</span>
-                  </button>
+                  </UiButton>
                 </div>
               </div>
             </div>
@@ -384,14 +376,15 @@ watch(
                   当前会话任务 ({{ tailPendingItems.length }})
                   <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
                 </strong>
-                <button
-                  type="button"
-                  class="reader-text-trigger is-primary md3e-tabular"
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
+                  class="md3e-tabular"
                   @click="emit('close'); emit('openGlobalQueue')"
                 >
-                  <AppIcon name="tasks" :size="15" />
+                  <UiIcon name="tasks" :size="15" />
                   <span>全局协作队列 ({{ sources.activeCollabCount.value }})</span>
-                </button>
+                </UiButton>
               </div>
 
               <div v-if="visibleTailPendingItems.length > 0" class="reader-collab-queue-items">

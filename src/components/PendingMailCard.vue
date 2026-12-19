@@ -6,9 +6,7 @@ import type { IconName } from "../icons";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
 import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
-import AppIcon from "./AppIcon.vue";
-import AppSpinner from "./AppSpinner.vue";
-import PluginIcon from "./PluginIcon.vue";
+import { UiAvatar, UiButton, UiChip, UiIcon, UiSpinner } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -243,14 +241,14 @@ function handleDangerClick() {
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; flex-wrap: wrap">
       <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 0; overflow: hidden">
         <template v-if="scope === 'global'">
-          <PluginIcon :plugin-id="item.targetSource" :size="16" style="flex-shrink: 0" />
+          <UiAvatar kind="plugin" :plugin-id="item.targetSource" :size="16" style="flex-shrink: 0" />
           <strong style="min-width: 0; font-size: 14px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
             {{ resolvedTitle }}
           </strong>
         </template>
         <template v-else>
           <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; flex-shrink: 0">
-            <AppIcon v-if="item.origin === 'mcp'" name="link" :size="14" />
+            <UiIcon v-if="item.origin === 'mcp'" name="link" :size="14" />
             <span>{{ originLabel }}</span>
           </span>
           <span class="reader-meta-divider" />
@@ -258,7 +256,7 @@ function handleDangerClick() {
             style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; flex-shrink: 0"
             :style="{ color: statusColor, fontWeight: statusWeight }"
           >
-            <AppSpinner v-if="running" inline />
+            <UiSpinner v-if="running" inline />
             <span>{{ statusText }}</span>
           </span>
         </template>
@@ -273,34 +271,32 @@ function handleDangerClick() {
         </span>
         <template v-if="scope === 'current'">
           <template v-for="act in cardActions" :key="act.key">
-            <button
-              type="button"
-              class="reader-text-trigger"
-              :class="{ 'is-primary': act.tone === 'primary', 'is-danger': act.tone === 'danger' }"
+            <UiButton
+              variant="ghost"
+              :tone="act.tone ?? 'neutral'"
               :disabled="act.disabled"
               @click.stop="act.onClick?.()"
             >
-              <AppIcon v-if="act.icon" :name="act.icon" :size="14" />
+              <UiIcon v-if="act.icon" :name="act.icon" :size="14" />
               <span>{{ act.label }}</span>
-            </button>
+            </UiButton>
           </template>
           <template v-if="(isQueued || needsReview) && !running && !isHistory">
-            <button
-              type="button"
-              class="reader-text-trigger is-danger"
+            <UiButton
+              variant="ghost"
+              tone="danger"
               :disabled="busy"
               @click.stop="handleDangerClick"
             >
               {{ confirmingDanger ? (needsReview ? "确认放弃？" : "确认撤销？") : (needsReview ? "放弃" : "撤销") }}
-            </button>
-            <button
+            </UiButton>
+            <UiButton
               v-if="confirmingDanger"
-              type="button"
-              class="reader-text-trigger"
+              variant="ghost"
               @click.stop="confirmingDanger = false"
             >
               取消
-            </button>
+            </UiButton>
           </template>
         </template>
       </div>
@@ -314,38 +310,36 @@ function handleDangerClick() {
         style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"
         :style="{ color: statusColor, fontWeight: statusWeight }"
       >
-        <AppSpinner v-if="running" inline />
+        <UiSpinner v-if="running" inline />
         <span>{{ statusText }}</span>
       </span>
       <template v-for="act in cardActions" :key="act.key">
-        <button
-          type="button"
-          class="reader-text-trigger"
-          :class="{ 'is-primary': act.tone === 'primary', 'is-danger': act.tone === 'danger' }"
+        <UiButton
+          variant="ghost"
+          :tone="act.tone ?? 'neutral'"
           :disabled="act.disabled"
           @click.stop="act.onClick?.()"
         >
-          <AppIcon v-if="act.icon" :name="act.icon" :size="14" />
+          <UiIcon v-if="act.icon" :name="act.icon" :size="14" />
           <span>{{ act.label }}</span>
-        </button>
+        </UiButton>
       </template>
       <template v-if="(isQueued || needsReview) && !running && !isHistory">
-        <button
-          type="button"
-          class="reader-text-trigger is-danger"
+        <UiButton
+          variant="ghost"
+          tone="danger"
           :disabled="busy"
           @click.stop="handleDangerClick"
         >
           {{ confirmingDanger ? (needsReview ? "确认放弃？" : "确认撤销？") : (needsReview ? "放弃" : "撤销") }}
-        </button>
-        <button
+        </UiButton>
+        <UiButton
           v-if="confirmingDanger"
-          type="button"
-          class="reader-text-trigger"
+          variant="ghost"
           @click.stop="confirmingDanger = false"
         >
           取消
-        </button>
+        </UiButton>
       </template>
     </div>
 
@@ -376,18 +370,16 @@ function handleDangerClick() {
       v-if="item.references?.length || (hintText && !hintIsError)"
       style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
     >
-      <div v-if="item.references?.length" style="display: flex; flex-wrap: wrap; gap: 6px">
-        <button
+      <div v-if="item.references?.length" class="ui-chip-row">
+        <UiChip
           v-for="refItem in item.references"
           :key="`${refItem.source}:${refItem.conversationId}:${refItem.turns.join(',')}`"
-          type="button"
-          class="ref-chip-pill"
-          style="border: 0; cursor: pointer; padding: 5px 12px; gap: 6px"
+          variant="ref"
           @click="emit('preview-ref', refItem)"
         >
-          <PluginIcon :plugin-id="refItem.source" :size="14" />
+          <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
           <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
-        </button>
+        </UiChip>
       </div>
       <span
         v-if="hintText && !hintIsError"

@@ -1,8 +1,88 @@
-import { defineConfig } from "vite";
+import fs from "node:fs";
+import path from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { parseProductCliArgs, resolveProductConfig } from "./scripts/product-config.mjs";
+import {
+  extractDefinedCssClasses,
+  validateUiComponentCssClasses,
+  validateUiDirectoryRegistry,
+  validateVueTemplateGovernance,
+} from "./shared/theme-component-rules";
 
 const { product } = resolveProductConfig({ ...parseProductCliArgs() });
+
+function listFilesRecursive(dir: string, ext: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listFilesRecursive(full, ext));
+    } else if (entry.name.endsWith(ext)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function createThemeComponentGovernancePlugin(): Plugin {
+  const rootDir = process.cwd();
+  const srcDir = path.join(rootDir, "src");
+  const stylesDir = path.join(srcDir, "styles");
+  const uiDir = path.join(srcDir, "components", "ui");
+
+  const loadDefinedClasses = () => {
+    const cssFiles = listFilesRecursive(stylesDir, ".css");
+    return extractDefinedCssClasses(cssFiles.map((file) => fs.readFileSync(file, "utf-8")));
+  };
+
+  const assertUiDir = () => {
+    const uiFiles = fs.existsSync(uiDir)
+      ? fs.readdirSync(uiDir).filter((name) => name.endsWith(".vue"))
+      : [];
+    validateUiDirectoryRegistry(uiFiles);
+  };
+
+  const norm = (p: string) => {
+    const posix = p.replace(/\\/g, "/");
+    return process.platform === "win32" ? posix.toLowerCase() : posix;
+  };
+  const normalizedSrcPrefix = `${norm(srcDir)}/`;
+
+  return {
+    name: "roamer-theme-component-governance",
+    enforce: "pre",
+    buildStart() {
+      assertUiDir();
+      const definedClasses = loadDefinedClasses();
+      for (const file of listFilesRecursive(srcDir, ".vue")) {
+        const rel = path.relative(rootDir, file).replace(/\\/g, "/");
+        const src = fs.readFileSync(file, "utf-8");
+        if (rel.startsWith("src/components/ui/")) {
+          validateUiComponentCssClasses(rel, src, definedClasses);
+          continue;
+        }
+        validateVueTemplateGovernance(rel, src, definedClasses);
+      }
+    },
+    transform(code, id) {
+      if (id.includes("?")) return null;
+      const cleanPath = path.resolve(id);
+      if (!cleanPath.endsWith(".vue") || !norm(cleanPath).startsWith(normalizedSrcPrefix)) return null;
+      const rel = norm(cleanPath).slice(norm(rootDir).length + 1);
+      const displayRel = path.relative(rootDir, cleanPath).replace(/\\/g, "/");
+      const definedClasses = loadDefinedClasses();
+      if (rel.startsWith("src/components/ui/")) {
+        assertUiDir();
+        validateUiComponentCssClasses(displayRel, code, definedClasses);
+        return null;
+      }
+      validateVueTemplateGovernance(displayRel, code, definedClasses);
+      return null;
+    },
+  };
+}
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] || c));
@@ -17,6 +97,7 @@ export default defineConfig({
     __ROAMER_PRODUCT__: JSON.stringify(product),
   },
   plugins: [
+    createThemeComponentGovernancePlugin(),
     vue(),
     {
       name: "roamer-product-html",

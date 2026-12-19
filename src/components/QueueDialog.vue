@@ -9,11 +9,9 @@ import { buildPullPromptText } from "../lib/format";
 import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import { UiAlert, UiAvatar, UiButton, UiDialog, UiIcon, UiSegmented } from "./ui";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
 import PendingMailCard from "./PendingMailCard.vue";
-import PluginIcon from "./PluginIcon.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -357,51 +355,33 @@ async function cancelItem(item: ContextMail) {
 </script>
 
 <template>
-  <AppDialog :open="open" title="全局协作与任务队列" @close="emit('close')">
+  <UiDialog :open="open" title="全局协作与任务队列" @close="emit('close')">
     <div style="display: grid; gap: 16px">
       <div
         style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
       >
-        <div class="md3e-connected-group" role="tablist" aria-label="队列视图切换">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'pending'"
-            class="md3e-connected-item md3e-connected-item--sm md3e-tabular"
-            :class="{ 'is-active': tab === 'pending' }"
-            @click="tab = 'pending'"
-          >
-            进行中 ({{ activeCount }})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="tab === 'history'"
-            class="md3e-connected-item md3e-connected-item--sm md3e-tabular"
-            :class="{ 'is-active': tab === 'history' }"
-            @click="tab = 'history'"
-          >
-            历史记录 ({{ historyItems.length }})
-          </button>
-        </div>
+        <UiSegmented
+          v-model="tab"
+          :options="[
+            { value: 'pending', label: `进行中 (${activeCount})` },
+            { value: 'history', label: `历史记录 (${historyItems.length})` },
+          ]"
+          size="sm"
+          label="队列视图切换"
+          tabular
+        />
       </div>
 
-      <div
+      <UiAlert
         v-if="errorMsg || noticeMsg"
         role="status"
-        class="md3e-alert"
-        :class="errorMsg ? 'md3e-alert--error' : 'md3e-alert--info'"
+        :tone="errorMsg ? 'error' : 'info'"
+        closable
+        close-label="关闭提示"
+        @close="clearFeedback"
       >
-        <span class="md3e-alert-text">{{ errorMsg || noticeMsg }}</span>
-        <button
-          type="button"
-          class="md3e-alert-close"
-          aria-label="关闭提示"
-          @click="clearFeedback"
-        >
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
+        {{ errorMsg || noticeMsg }}
+      </UiAlert>
 
       <Transition name="md3e-tab-panel" mode="out-in">
         <div
@@ -431,7 +411,7 @@ async function cancelItem(item: ContextMail) {
               style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
             >
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; flex-wrap: wrap">
-                <PluginIcon :plugin-id="session.source" :size="15" />
+                <UiAvatar kind="plugin" :plugin-id="session.source" :size="15" />
                 <strong style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                   {{ standbyTargetTitle(session) }}
                 </strong>
@@ -439,44 +419,41 @@ async function cancelItem(item: ContextMail) {
                 <span style="color: var(--m3-primary); font-weight: 600">待命接收中</span>
               </div>
               <div style="display: inline-flex; align-items: center; gap: 8px">
-                <button
+                <UiButton
                   v-if="session.conversationId"
-                  type="button"
-                  class="reader-text-trigger"
+                  variant="ghost"
                   @click="openStandbyConversation(session)"
                 >
-                  <AppIcon name="chat" :size="14" />
+                  <UiIcon name="chat" :size="14" />
                   <span>查看对话</span>
-                </button>
+                </UiButton>
                 <template v-if="confirmingStandbyKey === standbyKey(session)">
-                  <button
-                    type="button"
-                    class="reader-text-trigger"
-                    style="color: var(--m3-error); font-weight: 600"
+                  <UiButton
+                    variant="ghost"
+                    tone="danger"
+                    style="font-weight: 600"
                     :disabled="busy"
                     @click="stopActiveStandby(session)"
                   >
                     确认结束
-                  </button>
-                  <button
-                    type="button"
-                    class="reader-text-trigger"
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
                     :disabled="busy"
                     @click="confirmingStandbyKey = ''"
                   >
                     取消
-                  </button>
+                  </UiButton>
                 </template>
-                <button
+                <UiButton
                   v-else
-                  type="button"
-                  class="reader-text-trigger"
-                  style="color: var(--m3-error)"
+                  variant="ghost"
+                  tone="danger"
                   :disabled="busy"
                   @click="stopActiveStandby(session)"
                 >
                   结束待命
-                </button>
+                </UiButton>
               </div>
             </div>
           </section>
@@ -550,5 +527,5 @@ async function cancelItem(item: ContextMail) {
       :references="previewState.references"
       @close="previewState.open = false"
     />
-  </AppDialog>
+  </UiDialog>
 </template>

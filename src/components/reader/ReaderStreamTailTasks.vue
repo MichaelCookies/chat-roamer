@@ -4,9 +4,7 @@ import { isMailNeedsReview } from "../../../shared/mail-status";
 import type { ContextMail, MailReference } from "../../../shared/types";
 import type { ResolvedExternalOpenAction } from "../../lib/external-open";
 import { formatDateTime } from "../../lib/format";
-import AppIcon from "../AppIcon.vue";
-import AppSpinner from "../AppSpinner.vue";
-import PluginIcon from "../PluginIcon.vue";
+import { UiAvatar, UiBadge, UiButton, UiCard, UiChip, UiIcon, UiSpinner } from "../ui";
 
 const props = defineProps<{
   items: ContextMail[];
@@ -76,7 +74,7 @@ function handleDanger(item: ContextMail) {
 <template>
   <div v-if="streamItems.length > 0" class="reader-inline-tail-stack">
     <template v-for="(item, idx) in streamItems" :key="item.id">
-      <article class="md3e-card md3e-card--shape-lg chat-turn-card chat-turn-card--user reader-tail-user-turn">
+      <UiCard as="article" shape="lg" class="chat-turn-card chat-turn-card--user reader-tail-user-turn">
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--user">你</span>
@@ -90,57 +88,52 @@ function handleDanger(item: ContextMail) {
           </div>
         </header>
 
-        <div v-if="item.references && item.references.length > 0" class="reader-tail-refs">
-          <button
+        <div v-if="item.references && item.references.length > 0" class="ui-chip-row">
+          <UiChip
             v-for="refItem in item.references"
             :key="`${refItem.source}:${refItem.conversationId}:${refItem.turns.join(',')}`"
-            type="button"
-            class="ref-chip-pill reader-tail-ref-btn"
+            variant="ref"
             @click="emit('previewRef', refItem)"
           >
-            <PluginIcon :plugin-id="refItem.source" :size="14" />
+            <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
             <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
-          </button>
+          </UiChip>
         </div>
 
         <div class="user-text-body reader-tail-user-body">{{ item.content }}</div>
-      </article>
+      </UiCard>
 
-      <article
+      <UiCard
         v-if="isTailItemRunning(item)"
-        class="md3e-card md3e-card--shape-lg reader-inline-thinking-card"
+        as="article"
+        shape="lg"
+        class="reader-inline-thinking-card"
         role="status"
       >
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--model">AI</span>
             <span class="reader-inline-thinking-title">
-              <AppSpinner inline />
+              <UiSpinner inline />
               <span>正在思考并生成回复…</span>
             </span>
           </div>
           <div class="chat-turn-meta">
-            <span
-              v-if="item.targetModel"
-              class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
-            >
+            <UiBadge v-if="item.targetModel" tone="neutral" shape="soft" tabular>
               {{ item.targetModel }}
-            </span>
-            <span
-              v-if="item.targetEffort"
-              class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
-            >
+            </UiBadge>
+            <UiBadge v-if="item.targetEffort" tone="neutral" shape="soft" tabular>
               {{ item.targetEffort }}
-            </span>
-            <button type="button" class="reader-text-trigger" @click="emit('preview', item)">
+            </UiBadge>
+            <UiButton variant="ghost" @click="emit('preview', item)">
               查看指令
-            </button>
+            </UiButton>
           </div>
         </header>
         <p class="reader-inline-thinking-sub">
           后台正在处理，生成完成后将自动写入当前对话正文
         </p>
-      </article>
+      </UiCard>
 
       <article
         v-else-if="isErrorItem(item)"
@@ -148,65 +141,64 @@ function handleDanger(item: ContextMail) {
         role="alert"
       >
         <div class="reader-inline-error-head">
-          <AppIcon name="alert" :size="18" class="reader-inline-error-icon" />
+          <UiIcon name="alert" :size="18" class="reader-inline-error-icon" />
           <strong>{{ isMailNeedsReview(item) ? "后台续跑中断，请核对后处理" : "发送未完成" }}</strong>
         </div>
 
         <div class="reader-inline-error-detail">{{ errorReasonFor(item) }}</div>
 
         <div class="reader-inline-actions">
-          <button
+          <UiButton
             v-if="canCliRunNow"
-            type="button"
-            class="md3e-btn md3e-btn--filled md3e-btn--sm"
+            variant="filled"
+            size="sm"
             :disabled="busy"
             @click="emit('run', item, isMailNeedsReview(item))"
           >
-            <AppIcon name="refresh" :size="15" />
+            <UiIcon name="refresh" :size="15" />
             <span>重试</span>
-          </button>
+          </UiButton>
 
-          <button
+          <UiButton
             v-if="externalOpenAction"
-            type="button"
-            :class="canCliRunNow ? 'reader-text-trigger is-primary' : 'md3e-btn md3e-btn--tonal md3e-btn--sm'"
+            :variant="canCliRunNow ? 'ghost' : 'tonal'"
+            :tone="canCliRunNow ? 'primary' : 'neutral'"
+            size="sm"
             @click="emit('openExternal')"
           >
-            <AppIcon name="external-link" :size="15" />
+            <UiIcon name="external-link" :size="15" />
             <span>{{ externalOpenAction.label }}</span>
-          </button>
+          </UiButton>
 
-          <button type="button" class="reader-text-trigger" @click="emit('copy', item)">
-            <AppIcon name="copy" :size="14" />
+          <UiButton variant="ghost" @click="emit('copy', item)">
+            <UiIcon name="copy" :size="14" />
             <span>复制正文</span>
-          </button>
+          </UiButton>
 
-          <button
+          <UiButton
             v-if="isMailNeedsReview(item)"
-            type="button"
-            class="reader-text-trigger"
+            variant="ghost"
             :disabled="busy"
             @click="emit('resolveReview', item, 'done')"
           >
             标记已处理
-          </button>
+          </UiButton>
 
-          <button
-            type="button"
-            class="reader-text-trigger is-danger"
+          <UiButton
+            variant="ghost"
+            tone="danger"
             :disabled="busy"
             @click="handleDanger(item)"
           >
             {{ confirmingId === item.id ? "确认放弃？" : "放弃" }}
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             v-if="confirmingId === item.id"
-            type="button"
-            class="reader-text-trigger"
+            variant="ghost"
             @click="confirmingId = ''"
           >
             取消
-          </button>
+          </UiButton>
         </div>
       </article>
 
@@ -216,7 +208,7 @@ function handleDanger(item: ContextMail) {
         role="status"
       >
         <div class="reader-inline-note-head">
-          <AppIcon :name="canCliRunNow ? 'clock' : 'chat'" :size="16" class="reader-inline-note-icon" />
+          <UiIcon :name="canCliRunNow ? 'clock' : 'chat'" :size="16" class="reader-inline-note-icon" />
           <span>
             {{
               canCliRunNow
@@ -228,56 +220,55 @@ function handleDanger(item: ContextMail) {
 
         <div class="reader-inline-actions">
           <template v-if="!canCliRunNow">
-            <button
+            <UiButton
               v-if="externalOpenAction"
-              type="button"
-              class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+              variant="tonal"
+              size="sm"
               @click="emit('openExternal')"
             >
-              <AppIcon name="external-link" :size="15" />
+              <UiIcon name="external-link" :size="15" />
               <span>{{ externalOpenAction.label }}</span>
-            </button>
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              tone="primary"
               @click="emit('copyPull', item)"
             >
-              <AppIcon name="copy" :size="14" />
+              <UiIcon name="copy" :size="14" />
               <span>复制拉取指令</span>
-            </button>
+            </UiButton>
           </template>
 
           <template v-else>
-            <button
-              type="button"
-              class="md3e-btn md3e-btn--tonal md3e-btn--sm"
+            <UiButton
+              variant="tonal"
+              size="sm"
               :disabled="busy"
               @click="emit('run', item, false)"
             >
               <span>立即运行</span>
-            </button>
-            <button type="button" class="reader-text-trigger" @click="emit('copy', item)">
-              <AppIcon name="copy" :size="14" />
+            </UiButton>
+            <UiButton variant="ghost" @click="emit('copy', item)">
+              <UiIcon name="copy" :size="14" />
               <span>复制正文</span>
-            </button>
+            </UiButton>
           </template>
 
-          <button
-            type="button"
-            class="reader-text-trigger is-danger"
+          <UiButton
+            variant="ghost"
+            tone="danger"
             :disabled="busy"
             @click="handleDanger(item)"
           >
             {{ confirmingId === item.id ? "确认撤销？" : "撤销" }}
-          </button>
-          <button
+          </UiButton>
+          <UiButton
             v-if="confirmingId === item.id"
-            type="button"
-            class="reader-text-trigger"
+            variant="ghost"
             @click="confirmingId = ''"
           >
             取消
-          </button>
+          </UiButton>
         </div>
       </article>
     </template>

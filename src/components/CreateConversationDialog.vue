@@ -28,13 +28,25 @@ import {
 } from "../lib/external-open";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
-import AppSelectMenu, { type SelectMenuOption } from "./AppSelectMenu.vue";
+import {
+  UiAlert,
+  UiAvatar,
+  UiButton,
+  UiCard,
+  UiChip,
+  UiDialog,
+  UiFlyout,
+  UiIcon,
+  UiMenuItem,
+  UiSegmented,
+  UiSelect,
+  UiSplitButton,
+  UiTextarea,
+  type SelectMenuOption,
+} from "./ui";
 import ModelConfigPicker from "./collab/ModelConfigPicker.vue";
 import WorkspaceCwdPicker from "./collab/WorkspaceCwdPicker.vue";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
-import PluginIcon from "./PluginIcon.vue";
 import ReferencePickerDialog from "./ReferencePickerDialog.vue";
 
 const WS_MODE_STORAGE_KEY = "archive-viewer-create-ws-mode";
@@ -93,7 +105,7 @@ const references = ref<MailReference[]>([]);
 const launchMode = ref<"open" | "background">("open");
 const splitMenuOpen = ref(false);
 const splitAnchorRef = ref<HTMLElement | null>(null);
-const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const textareaRef = ref<InstanceType<typeof UiTextarea> | null>(null);
 const modelPickerRef = ref<InstanceType<typeof ModelConfigPicker> | null>(null);
 
 const selectedModelId = ref("");
@@ -635,117 +647,95 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
 </script>
 
 <template>
-  <AppDialog :open="open" :title="dialogTitle" :overflow-visible="true" @close="emit('close')">
+  <UiDialog :open="open" :title="dialogTitle" :overflow-visible="true" @close="emit('close')">
     <template #title>
       <div
         v-if="mode === 'quote' && creatablePlugins.length > 0"
         style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0"
       >
         <h2 class="md3e-dialog-title" style="font-size: 18px">{{ dialogTitle }}</h2>
-        <div class="md3e-connected-group" role="group" aria-label="选择目标助手">
-          <button
+        <UiSegmented size="sm" label="选择目标助手">
+          <UiButton
             v-for="p in creatablePlugins"
             :key="p.id"
-            type="button"
-            class="md3e-connected-item md3e-connected-item--sm"
-            :class="{ 'is-active': targetSource === p.id }"
+            variant="segment"
+            size="sm"
+            :active="targetSource === p.id"
             :disabled="busy"
             @click="selectTargetSource(p.id)"
           >
-            <PluginIcon :plugin-id="p.id" :size="15" />
+            <UiAvatar kind="plugin" :plugin-id="p.id" :size="15" />
             <span>{{ p.title }}</span>
-          </button>
-        </div>
+          </UiButton>
+        </UiSegmented>
       </div>
       <div v-else style="display: inline-flex; align-items: center; gap: 10px; min-width: 0">
-        <PluginIcon v-if="targetPlugin" :plugin-id="targetPlugin.id" :size="20" />
+        <UiAvatar v-if="targetPlugin" kind="plugin" :plugin-id="targetPlugin.id" :size="20" />
         <h2 class="md3e-dialog-title" style="font-size: 18px">{{ dialogTitle }}</h2>
       </div>
     </template>
 
     <template #headerActions>
-      <button
-        type="button"
-        class="reader-text-trigger"
-        :disabled="busy"
-        @click="refPickerOpen = true"
-      >
-        <AppIcon name="plus" :size="15" />
+      <UiButton variant="ghost" :disabled="busy" @click="refPickerOpen = true">
+        <UiIcon name="plus" :size="15" />
         <span>{{ references.length > 0 ? "追加引用" : "引用历史对话" }}</span>
-      </button>
+      </UiButton>
     </template>
 
     <div style="display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0">
-      <div
-        v-if="isolatedChannels.length > 1"
-        class="create-channel-grid"
-        role="radiogroup"
-        aria-label="选择对话通道"
-      >
-        <button
+      <div v-if="isolatedChannels.length > 1" class="create-channel-grid" role="radiogroup" aria-label="选择对话通道">
+        <UiCard
           v-for="ch in isolatedChannels"
           :key="ch.id"
-          type="button"
+          as="button"
+          selectable
+          :selected="activeChannel?.id === ch.id"
           role="radio"
           :aria-checked="activeChannel?.id === ch.id"
-          class="md3e-selectable create-channel-card"
-          :class="{ 'is-selected': activeChannel?.id === ch.id }"
+          class="create-channel-card"
           :disabled="busy"
           @click="selectChannel(ch.id)"
         >
           <div class="create-channel-card-head">
-            <AppIcon
-              :name="ch.externalCreateSchemeTemplate ? 'external-link' : 'terminal'"
-              :size="15"
-            />
+            <UiIcon :name="ch.externalCreateSchemeTemplate ? 'external-link' : 'terminal'" :size="15" />
             <strong>{{ ch.label }}</strong>
           </div>
-          <span v-if="ch.description" class="create-channel-card-desc">
-            {{ ch.description }}
-          </span>
-        </button>
+          <span v-if="ch.description" class="create-channel-card-desc">{{ ch.description }}</span>
+        </UiCard>
       </div>
 
       <div class="create-workspace-block">
-        <div
-          v-if="supportsScratch || canSelectStorageProfile"
-          class="create-workspace-mode-row"
-        >
-          <div
-            v-if="supportsScratch"
-            class="md3e-connected-group"
-            role="radiogroup"
-            aria-label="工作区范围"
-          >
-            <button
-              type="button"
+        <div v-if="supportsScratch || canSelectStorageProfile" class="create-workspace-mode-row">
+          <UiSegmented v-if="supportsScratch" size="sm" label="工作区范围">
+            <UiButton
+              variant="segment"
+              size="sm"
               role="radio"
               :aria-checked="effectiveWorkspaceMode === 'bound'"
-              class="md3e-connected-item md3e-connected-item--sm"
-              :class="{ 'is-active': effectiveWorkspaceMode === 'bound' }"
+              :active="effectiveWorkspaceMode === 'bound'"
               :disabled="busy"
               @click="selectWorkspaceMode('bound')"
             >
-              <AppIcon name="folder" :size="14" />
+              <UiIcon name="folder" :size="14" />
               <span>绑定工程目录</span>
-            </button>
-            <button
-              type="button"
+            </UiButton>
+            <UiButton
+              variant="segment"
+              size="sm"
               role="radio"
               :aria-checked="effectiveWorkspaceMode === 'scratch'"
-              class="md3e-connected-item md3e-connected-item--sm"
-              :class="{ 'is-active': effectiveWorkspaceMode === 'scratch' }"
+              :active="effectiveWorkspaceMode === 'scratch'"
               :disabled="busy"
               @click="selectWorkspaceMode('scratch')"
             >
-              <AppIcon name="chat" :size="14" />
+              <UiIcon name="chat" :size="14" />
               <span>无工程（临时聊天）</span>
-            </button>
-          </div>
+            </UiButton>
+          </UiSegmented>
 
           <div v-if="canSelectStorageProfile" class="create-profile-picker">
             <span class="create-profile-picker-label">目标档案</span>
-            <AppSelectMenu
+            <UiSelect
               :model-value="selectedStorageProfileId"
               :options="storageProfileOptions"
               label="选择新建会话归属档案"
@@ -757,49 +747,33 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           </div>
         </div>
 
-        <WorkspaceCwdPicker
-          v-if="effectiveWorkspaceMode === 'bound'"
-          v-model="targetCwd"
-          :recent-cwds="recentCwds"
-          :disabled="busy"
-        />
+        <WorkspaceCwdPicker v-if="effectiveWorkspaceMode === 'bound'" v-model="targetCwd" :recent-cwds="recentCwds" :disabled="busy" />
         <div v-else class="create-scratch-hint">
-          <AppIcon name="sparkles" :size="15" />
+          <UiIcon name="sparkles" :size="15" />
           <span>使用独立隔离空白目录发起随手提问，不读写任何本地代码仓库</span>
         </div>
       </div>
 
-      <div v-if="references.length > 0" class="pending-ref-row">
-        <span
+      <div v-if="references.length > 0" class="ui-chip-row">
+        <UiChip
           v-for="refItem in references"
           :key="`${refItem.source}:${refItem.conversationId}`"
-          class="ref-pill-link"
+          variant="ref"
+          removable
+          remove-label="移除参考"
+          :disabled="busy"
+          @click="openPreview('参考对话内容预览', '以下内容将附带进新对话的首轮任务中', '', [refItem])"
+          @remove="removeRef(refItem)"
         >
-          <button
-            type="button"
-            class="ref-pill-trigger"
-            @click="openPreview('参考对话内容预览', '以下内容将附带进新对话的首轮任务中', '', [refItem])"
-          >
-            <PluginIcon :plugin-id="refItem.source" :size="13" />
-            <span>{{ refItem.title }} 第 {{ refItem.turns.join(",") }} 轮</span>
-          </button>
-          <button
-            type="button"
-            class="md3e-icon-trigger"
-            style="width: 22px; height: 22px"
-            aria-label="移除参考"
-            @click="removeRef(refItem)"
-          >
-            <AppIcon name="close" :size="13" />
-          </button>
-        </span>
+          <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
+          <span>{{ refItem.title }} 第 {{ refItem.turns.join(",") }} 轮</span>
+        </UiChip>
       </div>
 
-      <textarea
+      <UiTextarea
         ref="textareaRef"
         v-model="promptText"
         rows="4"
-        class="md3e-textarea"
         style="min-height: 96px; resize: vertical"
         :placeholder="
           isExternalPrefillChannel
@@ -809,84 +783,62 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
         @keydown.ctrl.enter.prevent="submitCreate"
       />
 
-      <div v-if="errorMsg" class="md3e-alert md3e-alert--error" role="status">
-        <span class="md3e-alert-text">{{ errorMsg }}</span>
-      </div>
+      <UiAlert v-if="errorMsg" tone="error" role="status">{{ errorMsg }}</UiAlert>
 
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-          <button
-            v-if="isExternalPrefillChannel"
-            type="button"
-            class="md3e-btn md3e-btn--filled md3e-btn--sm"
-            :disabled="busy"
-            @click="submitCreate"
-          >
-            <AppIcon name="external-link" :size="15" />
+          <UiButton v-if="isExternalPrefillChannel" variant="filled" size="sm" :disabled="busy" @click="submitCreate">
+            <UiIcon name="external-link" :size="15" />
             <span>{{ busy ? "正在拉起…" : (activeChannel?.externalCreateActionLabel || "拉起窗口预填") }}</span>
-          </button>
+          </UiButton>
 
-          <div v-else ref="splitAnchorRef" class="md3e-split-wrap">
-            <button
-              type="button"
-              class="md3e-split-leading"
+          <div v-else ref="splitAnchorRef" style="position: relative; display: inline-flex">
+            <UiSplitButton
+              variant="filled"
+              size="sm"
               :disabled="busy"
-              @click="submitCreate"
+              :expanded="splitMenuOpen"
+              trailing-label="切换新建后跳转方式"
+              @leading-click="submitCreate"
+              @trailing-click.stop="splitMenuOpen = !splitMenuOpen"
             >
               {{ busy ? "正在启动…" : launchMode === "open" ? "开始对话" : "后台发起" }}
-            </button>
-            <button
-              type="button"
-              class="md3e-split-trailing"
-              :class="{ 'is-open': splitMenuOpen }"
-              aria-label="切换新建后跳转方式"
-              :aria-expanded="splitMenuOpen"
-              aria-haspopup="menu"
-              :disabled="busy"
-              @click.stop="splitMenuOpen = !splitMenuOpen"
-            >
-              <AppIcon name="chevron-down" :size="16" class="md3e-split-chevron" />
-            </button>
+            </UiSplitButton>
 
-            <Transition name="md3e-menu-up">
-              <div
-                v-if="splitMenuOpen"
-                class="md3e-menu-surface is-up is-vue-transition"
-                style="left: 0; min-width: 248px; transform-origin: bottom left"
-                role="menu"
+            <UiFlyout
+              :open="splitMenuOpen"
+              anchorless
+              direction="up"
+              :surface-style="{ left: '0', minWidth: '248px', transformOrigin: 'bottom left' }"
+              role="menu"
+              :close-on-outside-click="false"
+              :close-on-escape="false"
+            >
+              <UiMenuItem
+                :selected="launchMode === 'open'"
+                role="menuitemradio"
+                style="align-items: flex-start; padding: 10px 12px"
+                @click="pickLaunchMode('open')"
               >
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  :class="{ 'is-selected': launchMode === 'open' }"
-                  role="menuitemradio"
-                  :aria-checked="launchMode === 'open'"
-                  style="align-items: flex-start; padding: 10px 12px"
-                  @click="pickLaunchMode('open')"
-                >
-                  <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
-                    <div style="font-size: 13px; font-weight: 600">开始对话</div>
-                    <div style="font-size: 12px; color: var(--m3-on-surface-variant)">创建后自动跳转到新对话阅读页</div>
-                  </div>
-                  <AppIcon v-if="launchMode === 'open'" name="check" :size="16" style="color: var(--m3-primary)" />
-                </button>
-                <button
-                  type="button"
-                  class="md3e-menu-item"
-                  :class="{ 'is-selected': launchMode === 'background' }"
-                  role="menuitemradio"
-                  :aria-checked="launchMode === 'background'"
-                  style="align-items: flex-start; padding: 10px 12px"
-                  @click="pickLaunchMode('background')"
-                >
-                  <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
-                    <div style="font-size: 13px; font-weight: 600">后台发起</div>
-                    <div style="font-size: 12px; color: var(--m3-on-surface-variant)">留在当前页面，新对话在后台生成</div>
-                  </div>
-                  <AppIcon v-if="launchMode === 'background'" name="check" :size="16" style="color: var(--m3-primary)" />
-                </button>
-              </div>
-            </Transition>
+                <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
+                  <div style="font-size: 13px; font-weight: 600">开始对话</div>
+                  <div style="font-size: 12px; color: var(--m3-on-surface-variant)">创建后自动跳转到新对话阅读页</div>
+                </div>
+                <UiIcon v-if="launchMode === 'open'" name="check" :size="16" class="md3e-menu-item-check" />
+              </UiMenuItem>
+              <UiMenuItem
+                :selected="launchMode === 'background'"
+                role="menuitemradio"
+                style="align-items: flex-start; padding: 10px 12px"
+                @click="pickLaunchMode('background')"
+              >
+                <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
+                  <div style="font-size: 13px; font-weight: 600">后台发起</div>
+                  <div style="font-size: 12px; color: var(--m3-on-surface-variant)">留在当前页面，新对话在后台生成</div>
+                </div>
+                <UiIcon v-if="launchMode === 'background'" name="check" :size="16" class="md3e-menu-item-check" />
+              </UiMenuItem>
+            </UiFlyout>
           </div>
 
           <template v-if="canSelectModel && targetSource">
@@ -907,18 +859,13 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           </template>
         </div>
 
-        <button
-          type="button"
-          class="reader-text-trigger"
-          :disabled="busy"
-          @click="openPreview('新建对话内容预览', previewSubtitle, promptText, references)"
-        >
-          <AppIcon name="eye" :size="16" />
+        <UiButton variant="ghost" :disabled="busy" @click="openPreview('新建对话内容预览', previewSubtitle, promptText, references)">
+          <UiIcon name="eye" :size="16" />
           <span>查看完整预览</span>
-        </button>
+        </UiButton>
       </div>
     </div>
-  </AppDialog>
+  </UiDialog>
 
   <ReferencePickerDialog
     :open="refPickerOpen"

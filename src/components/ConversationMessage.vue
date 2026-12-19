@@ -13,9 +13,9 @@ import {
 } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
-import AppDialog from "./AppDialog.vue";
 import AppIcon from "./AppIcon.vue";
 import PluginIcon from "./PluginIcon.vue";
+import { UiAlert, UiBadge, UiButton, UiCard, UiDialog, UiDisclosure, UiIconButton } from "./ui";
 
 const props = defineProps<{
   message: ChatMessage;
@@ -271,9 +271,11 @@ function toggleToolBlock(blockKey: string) {
 </script>
 
 <template>
-  <article
+  <UiCard
     :id="`turn-${message.id}`"
-    class="md3e-card md3e-card--shape-xl chat-turn-card"
+    as="article"
+    shape="xl"
+    class="chat-turn-card"
     :class="[
       message.role === 'user' ? 'chat-turn-card--user' : 'chat-turn-card--model',
       { 'is-highlighted': highlighted },
@@ -300,41 +302,49 @@ function toggleToolBlock(blockKey: string) {
       </div>
 
       <div class="chat-turn-meta">
-        <span
+        <UiBadge
           v-if="message.role === 'model' && message.model"
-          class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
+          tone="neutral"
+          shape="soft"
+          tabular
         >
           {{ message.model }}
-        </span>
-        <span
+        </UiBadge>
+        <UiBadge
           v-if="message.role === 'model' && message.reasoningEffort"
-          class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
+          tone="neutral"
+          shape="soft"
+          tabular
         >
           {{ message.reasoningEffort }}
-        </span>
-        <span
+        </UiBadge>
+        <UiBadge
           v-if="message.tokenCount !== undefined"
-          class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
+          tone="neutral"
+          shape="soft"
+          tabular
         >
           {{ message.tokenCount.toLocaleString() }} tok
-        </span>
-        <span
+        </UiBadge>
+        <UiBadge
           v-if="message.grounding"
-          class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft"
+          tone="secondary"
+          shape="soft"
         >
           <AppIcon name="web" :size="14" />
           已联网
-        </span>
-        <button
+        </UiBadge>
+        <UiIconButton
           v-if="hasCopyableContent"
-          type="button"
-          class="md3e-btn md3e-btn--icon md3e-btn--sm chat-copy-btn"
+          variant="surface"
+          size="sm"
+          class="chat-copy-btn"
           :title="copied ? '已复制原文' : '复制消息原文'"
           aria-label="复制消息原文"
           @click="copyMessageText"
         >
           <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
-        </button>
+        </UiIconButton>
       </div>
     </header>
 
@@ -347,9 +357,9 @@ function toggleToolBlock(blockKey: string) {
           <AppIcon name="image" :size="15" />
           <span>本地临时图片已清理：{{ entry.att.label }}</span>
         </div>
-        <button
+        <UiButton
           v-else
-          type="button"
+          variant="bare"
           class="inline-image-btn"
           :title="`点击放大查看 ${entry.att.label}`"
           @click="previewAttachment = entry.att"
@@ -361,7 +371,7 @@ function toggleToolBlock(blockKey: string) {
             class="inline-image-thumb"
             @error="markImageBroken(entry.key)"
           />
-        </button>
+        </UiButton>
       </template>
     </div>
 
@@ -486,80 +496,62 @@ function toggleToolBlock(blockKey: string) {
     </template>
 
     <template v-else>
-      <div
+      <UiDisclosure
         v-if="message.thought"
-        class="md3e-disclosure thought-disclosure"
-        :class="{ 'is-open': thoughtExpanded }"
+        :open="thoughtExpanded"
+        :instant="isLargeThought"
+        class="thought-disclosure"
+        @toggle="toggleThought"
       >
-        <button
-          type="button"
-          class="md3e-disclosure-summary"
-          :aria-expanded="thoughtExpanded"
-          @click="toggleThought"
-        >
+        <template #summary>
           <div class="md3e-disclosure-summary-title">
             <AppIcon name="brain" :size="16" />
             <span>思考过程</span>
-            <span class="md3e-badge md3e-badge--tone-tertiary md3e-badge--mono md3e-badge--shape-soft">
+            <UiBadge tone="tertiary" shape="soft" tabular>
               {{ message.thought.tokenCount.toLocaleString() }} tok
-            </span>
+            </UiBadge>
             <template v-if="message.thought.steps.length > 0">
-              <span class="md3e-badge md3e-badge--tone-neutral md3e-tabular md3e-badge--shape-soft">
+              <UiBadge tone="neutral" shape="soft" tabular>
                 {{ message.thought.steps.length }} 步
-              </span>
+              </UiBadge>
               <span class="md3e-disclosure-sub">
                 {{ message.thought.steps[0] }}
               </span>
             </template>
           </div>
-          <AppIcon
-            name="chevron-down"
-            :size="18"
-            class="md3e-disclosure-chevron"
-          />
-        </button>
-        <div
-          class="md3e-collapse"
-          :class="{ 'is-open': thoughtExpanded, 'is-instant': isLargeThought }"
-        >
-          <div class="md3e-collapse-inner">
-            <div v-if="thoughtMounted" class="md3e-disclosure-body">
-              <div
-                v-if="message.thought.steps.length > 1"
-                class="thought-steps-strip"
-              >
-                <span
-                  v-for="(step, idx) in message.thought.steps"
-                  :key="idx"
-                  class="thought-step-pill"
-                >
-                  {{ idx + 1 }}. {{ step }}
-                </span>
-              </div>
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <div class="article-prose thought-content" v-html="renderedThought" />
-            </div>
+        </template>
+        <template v-if="thoughtMounted">
+          <div
+            v-if="message.thought.steps.length > 1"
+            class="thought-steps-strip"
+          >
+            <span
+              v-for="(step, idx) in message.thought.steps"
+              :key="idx"
+              class="thought-step-pill"
+            >
+              {{ idx + 1 }}. {{ step }}
+            </span>
           </div>
-        </div>
-      </div>
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <div class="article-prose thought-content" v-html="renderedThought" />
+        </template>
+      </UiDisclosure>
 
-      <div
+      <UiDisclosure
         v-if="message.toolCalls && message.toolCalls.length > 0"
-        class="md3e-disclosure tool-calls-disclosure"
-        :class="{ 'is-open': toolsExpanded }"
+        :open="toolsExpanded"
+        :instant="isLargeTools"
+        class="tool-calls-disclosure"
+        @toggle="toggleTools"
       >
-        <button
-          type="button"
-          class="md3e-disclosure-summary"
-          :aria-expanded="toolsExpanded"
-          @click="toggleTools"
-        >
+        <template #summary>
           <div class="md3e-disclosure-summary-title">
             <AppIcon name="terminal" :size="16" />
             <span>工具操作</span>
-            <span class="md3e-badge md3e-badge--tone-primary md3e-tabular md3e-badge--shape-soft">
+            <UiBadge tone="primary" shape="soft" tabular>
               {{ message.toolCalls.length }} 步
-            </span>
+            </UiBadge>
             <span
               v-if="toolKindItems.length > 0"
               class="tool-summary-meta"
@@ -568,18 +560,8 @@ function toggleToolBlock(blockKey: string) {
               <span v-for="entry in toolKindItems" :key="entry">{{ entry }}</span>
             </span>
           </div>
-          <AppIcon
-            name="chevron-down"
-            :size="18"
-            class="md3e-disclosure-chevron"
-          />
-        </button>
-        <div
-          class="md3e-collapse"
-          :class="{ 'is-open': toolsExpanded, 'is-instant': isLargeTools }"
-        >
-          <div class="md3e-collapse-inner">
-            <div v-if="toolsMounted" class="md3e-disclosure-body">
+        </template>
+        <template v-if="toolsMounted">
           <div class="tool-step-list">
             <div
               v-for="(step, idx) in message.toolCalls"
@@ -587,29 +569,33 @@ function toggleToolBlock(blockKey: string) {
               class="tool-step-card"
             >
               <div class="tool-step-head">
-                <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft">
+                <UiBadge tone="neutral" shape="soft" tabular>
                   #{{ idx + 1 }} {{ step.kind }}
-                </span>
+                </UiBadge>
                 <span class="tool-step-title">{{ step.title }}</span>
-                <span
+                <UiBadge
                   v-if="step.exitCode !== undefined"
-                  class="md3e-badge md3e-badge--mono md3e-badge--shape-soft"
-                  :class="step.exitCode === 0 ? 'md3e-badge--tone-secondary' : 'md3e-badge--tone-error'"
+                  :tone="step.exitCode === 0 ? 'secondary' : 'error'"
+                  shape="soft"
+                  tabular
                 >
                   exit {{ step.exitCode }}
-                </span>
-                <span
+                </UiBadge>
+                <UiBadge
                   v-else-if="step.status"
-                  class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+                  tone="neutral"
+                  shape="soft"
                 >
                   {{ step.status }}
-                </span>
-                <span
+                </UiBadge>
+                <UiBadge
                   v-if="step.durationMs !== undefined"
-                  class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft"
+                  tone="neutral"
+                  shape="soft"
+                  tabular
                 >
                   {{ step.durationMs >= 1000 ? `${(step.durationMs / 1000).toFixed(1)}s` : `${step.durationMs}ms` }}
-                </span>
+                </UiBadge>
               </div>
 
               <div v-if="step.files && step.files.length > 0" class="tool-step-files">
@@ -618,9 +604,9 @@ function toggleToolBlock(blockKey: string) {
                   :key="`${step.id}-f-${fi}`"
                   class="tool-step-file-item"
                 >
-                  <span class="md3e-badge md3e-badge--tone-secondary md3e-badge--mono md3e-badge--shape-soft">
+                  <UiBadge tone="secondary" shape="soft" tabular>
                     {{ f.kind }}
-                  </span>
+                  </UiBadge>
                   <code class="tool-step-file-path">{{ f.path }}</code>
                   <div v-if="f.diff" class="tool-pre-block">
                     <div
@@ -641,10 +627,10 @@ function toggleToolBlock(blockKey: string) {
                         aria-hidden="true"
                       />
                     </div>
-                    <button
+                    <UiButton
                       v-if="shouldClampToolText(f.diff)"
-                      type="button"
-                      class="reader-text-trigger tool-pre-toggle"
+                      variant="ghost"
+                      class="tool-pre-toggle"
                       @click="toggleToolBlock(`${step.id}-diff-${fi}`)"
                     >
                       {{
@@ -652,7 +638,7 @@ function toggleToolBlock(blockKey: string) {
                           ? "收起完整变更"
                           : `展开完整变更（共 ${countTextLines(f.diff)} 行）`
                       }}
-                    </button>
+                    </UiButton>
                   </div>
                 </div>
               </div>
@@ -676,10 +662,10 @@ function toggleToolBlock(blockKey: string) {
                     aria-hidden="true"
                   />
                 </div>
-                <button
+                <UiButton
                   v-if="shouldClampToolText(step.input)"
-                  type="button"
-                  class="reader-text-trigger tool-pre-toggle"
+                  variant="ghost"
+                  class="tool-pre-toggle"
                   @click="toggleToolBlock(`${step.id}-in`)"
                 >
                   {{
@@ -687,7 +673,7 @@ function toggleToolBlock(blockKey: string) {
                       ? "收起完整参数"
                       : `展开完整参数（共 ${countTextLines(step.input)} 行）`
                   }}
-                </button>
+                </UiButton>
               </div>
 
               <div v-if="step.output" class="tool-pre-block">
@@ -709,10 +695,10 @@ function toggleToolBlock(blockKey: string) {
                     aria-hidden="true"
                   />
                 </div>
-                <button
+                <UiButton
                   v-if="shouldClampToolText(step.output)"
-                  type="button"
-                  class="reader-text-trigger tool-pre-toggle"
+                  variant="ghost"
+                  class="tool-pre-toggle"
                   @click="toggleToolBlock(`${step.id}-out`)"
                 >
                   {{
@@ -720,24 +706,22 @@ function toggleToolBlock(blockKey: string) {
                       ? "收起完整输出"
                       : `展开完整输出（共 ${countTextLines(step.output)} 行）`
                   }}
-                </button>
+                </UiButton>
               </div>
             </div>
           </div>
-            </div>
-          </div>
-        </div>
-      </div>
+        </template>
+      </UiDisclosure>
 
-      <div
+      <UiAlert
         v-if="message.errorMessage"
-        class="md3e-alert md3e-alert--error"
+        tone="error"
       >
         <span style="display: inline-flex; align-items: center; gap: 8px">
           <AppIcon name="alert" :size="18" />
           <span>{{ message.errorMessage }}</span>
         </span>
-      </div>
+      </UiAlert>
 
       <!-- eslint-disable-next-line vue/no-v-html -->
       <div v-if="message.text" ref="proseRef" class="article-prose" v-html="renderedBody" />
@@ -788,14 +772,15 @@ function toggleToolBlock(blockKey: string) {
           <span style="font-size: 12.5px; color: var(--m3-on-surface-variant); display: inline-flex; align-items: center; gap: 4px">
             <AppIcon name="search" :size="14" /> 检索词：
           </span>
-          <span
+          <UiBadge
             v-for="q in message.grounding.webSearchQueries"
             :key="q"
-            class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+            tone="neutral"
+            shape="soft"
             style="font-size: 12px"
           >
             {{ q }}
-          </span>
+          </UiBadge>
         </div>
 
         <div
@@ -818,7 +803,7 @@ function toggleToolBlock(blockKey: string) {
       </div>
     </template>
 
-    <AppDialog
+    <UiDialog
       :open="Boolean(previewAttachment)"
       :title="previewAttachment?.label || '图片预览'"
       @close="previewAttachment = null"
@@ -829,6 +814,6 @@ function toggleToolBlock(blockKey: string) {
         :alt="previewAttachment.label"
         class="lightbox-img"
       />
-    </AppDialog>
-  </article>
+    </UiDialog>
+  </UiCard>
 </template>

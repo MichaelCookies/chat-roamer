@@ -2,8 +2,7 @@
 import { computed, ref } from "vue";
 import type { ConversationSummary, Harness } from "../../../shared/types";
 import { useSourcesStore } from "../../stores/sources";
-import AppIcon from "../AppIcon.vue";
-import PluginIcon from "../PluginIcon.vue";
+import { UiAvatar, UiButton, UiCard, UiIcon, UiSearchInput, UiSegmented } from "../ui";
 import type { CollabSide } from "./types";
 
 const props = defineProps<{
@@ -68,7 +67,7 @@ const visiblePartners = computed(() =>
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
           <span style="color: var(--m3-primary); font-weight: 600; flex-shrink: 0">待命接活方</span>
           <template v-if="plannedStandbySide">
-            <PluginIcon :plugin-id="plannedStandbySide.source" :size="14" style="flex-shrink: 0" />
+            <UiAvatar kind="plugin" :plugin-id="plannedStandbySide.source" :size="14" style="flex-shrink: 0" />
             <strong style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ plannedStandbySide.title }}
             </strong>
@@ -78,7 +77,7 @@ const visiblePartners = computed(() =>
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
           <span style="color: var(--m3-on-surface-variant); font-weight: 600; flex-shrink: 0">主控派活方</span>
           <template v-if="plannedMasterSide">
-            <PluginIcon :plugin-id="plannedMasterSide.source" :size="14" style="flex-shrink: 0" />
+            <UiAvatar kind="plugin" :plugin-id="plannedMasterSide.source" :size="14" style="flex-shrink: 0" />
             <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ plannedMasterSide.title }}
             </span>
@@ -86,40 +85,39 @@ const visiblePartners = computed(() =>
           <span v-else style="color: var(--m3-on-surface-variant)">请先在下方选择伙伴对话</span>
         </div>
       </div>
-      <button type="button" class="reader-text-trigger" style="flex-shrink: 0" @click="emit('swapRoles')">
-        <AppIcon name="swap" :size="15" />
+      <UiButton variant="ghost" style="flex-shrink: 0" @click="emit('swapRoles')">
+        <UiIcon name="swap" :size="15" />
         <span>互换角色</span>
-      </button>
+      </UiButton>
     </div>
 
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
-      <div class="md3e-connected-group" role="group" aria-label="按伙伴来源筛选">
-        <button
-          type="button"
-          class="md3e-connected-item md3e-connected-item--sm"
-          :class="{ 'is-active': filterSource === 'all' }"
+      <UiSegmented size="sm" label="按伙伴来源筛选">
+        <UiButton
+          variant="segment"
+          size="sm"
+          :active="filterSource === 'all'"
           :aria-pressed="filterSource === 'all'"
           @click="filterSource = 'all'"
         >
           全部
-        </button>
-        <button
+        </UiButton>
+        <UiButton
           v-for="h in collaborativeIds"
           :key="h"
-          type="button"
-          class="md3e-connected-item md3e-connected-item--sm"
-          :class="{ 'is-active': filterSource === h }"
+          variant="segment"
+          size="sm"
+          :active="filterSource === h"
           :aria-pressed="filterSource === h"
           @click="filterSource = h"
         >
-          <PluginIcon :plugin-id="h" :size="13" />
+          <UiAvatar kind="plugin" :plugin-id="h" :size="13" />
           <span>{{ sources.getPluginLabel(h) }}</span>
-        </button>
-      </div>
-      <input
+        </UiButton>
+      </UiSegmented>
+      <UiSearchInput
         v-model="searchQuery"
-        type="search"
-        class="md3e-input"
+        variant="dialog"
         style="max-width: 220px; min-height: 34px; padding: 6px 12px; font-size: 12.5px"
         placeholder="搜索伙伴对话或工作区…"
       />
@@ -132,18 +130,18 @@ const visiblePartners = computed(() =>
       >
         未找到可用的本地助手对话
       </div>
-      <button
+      <UiCard
         v-for="item in visiblePartners"
         :key="convKey(item.source, item.id)"
-        type="button"
-        class="md3e-selectable"
-        :class="{ 'is-selected': selectedPartnerKey === convKey(item.source, item.id) }"
+        as="button"
+        selectable
+        :selected="selectedPartnerKey === convKey(item.source, item.id)"
         style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; border-radius: var(--m3-shape-md); text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px"
         @click="emit('update:selectedPartnerKey', convKey(item.source, item.id))"
       >
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0">
           <span style="display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 0; overflow: hidden">
-            <PluginIcon :plugin-id="item.source" :size="14" style="flex-shrink: 0" />
+            <UiAvatar kind="plugin" :plugin-id="item.source" :size="14" style="flex-shrink: 0" />
             <strong style="font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ item.title }}
             </strong>
@@ -161,16 +159,15 @@ const visiblePartners = computed(() =>
         >
           {{ item.cwd }}
         </span>
-      </button>
-      <button
+      </UiCard>
+      <UiButton
         v-if="!searchQuery.trim() && filteredPartners.length > 5"
-        type="button"
-        class="reader-text-trigger"
+        variant="ghost"
         style="justify-self: start; margin-top: 2px"
         @click="partnersExpanded = !partnersExpanded"
       >
         {{ partnersExpanded ? "收起较早对话" : `展开其余 ${filteredPartners.length - 5} 条对话` }}
-      </button>
+      </UiButton>
     </div>
   </section>
 </template>

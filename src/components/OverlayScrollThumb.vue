@@ -98,6 +98,9 @@ function onCapturedScroll(event: Event) {
         ? raw
         : null;
   if (!el) return;
+  if (el.dataset.programmaticScroll === "1" || el.closest("[data-overlay-scroll='ignore']")) {
+    return;
+  }
 
   const closestDialog = el.closest("dialog");
   if (!props.scopeEl && closestDialog) {

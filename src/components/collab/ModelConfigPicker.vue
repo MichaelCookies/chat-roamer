@@ -11,7 +11,7 @@ import {
   useModelCatalog,
 } from "../../composables/useModelCatalog";
 import { computeMenuPlacement, type FloatingMenuPlacement } from "../../lib/floating-placement";
-import AppIcon from "../AppIcon.vue";
+import { UiButton, UiIcon, UiInput, UiMenuItem, UiSwitch } from "../ui";
 
 const props = withDefaults(
   defineProps<{
@@ -155,6 +155,13 @@ function rawModelIdForOption(model: { id: string; plannerOptions?: Array<{ value
   return model.id;
 }
 
+function distinctRawLabel(displayLabel: string, rawVal: string): string {
+  const cleanRaw = rawVal.trim();
+  if (!cleanRaw) return "";
+  if (displayLabel.trim().toLowerCase() === cleanRaw.toLowerCase()) return "";
+  return cleanRaw;
+}
+
 function measureSeparation(kind: "model" | "effort" | "tier"): boolean {
   const prev = needsSeparation.value[kind];
   if (!showRawParams.value) {
@@ -289,8 +296,7 @@ function selectTier(tierValue: string) {
   openMenu.value = null;
 }
 
-function onToggleRaw(event: Event) {
-  const checked = (event.target as HTMLInputElement).checked;
+function onToggleRaw(checked: boolean) {
   setShowRawParams(checked);
   if (openMenu.value) void updatePlacement(openMenu.value);
 }
@@ -362,9 +368,8 @@ defineExpose({
 <template>
   <div style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px">
     <div ref="modelAnchorRef" class="md3e-menu-anchor">
-      <button
-        type="button"
-        class="reader-text-trigger"
+      <UiButton
+        variant="ghost"
         :class="{ 'is-open': openMenu === 'model' }"
         :disabled="disabled"
         :aria-expanded="openMenu === 'model'"
@@ -372,13 +377,13 @@ defineExpose({
         @click.stop="toggleMenu('model')"
       >
         <span>{{ modelTriggerLabel }}</span>
-        <AppIcon name="chevron-down" :size="14" class="model-chevron-rot" />
-      </button>
+        <UiIcon name="chevron-down" :size="14" class="model-chevron-rot" />
+      </UiButton>
 
       <div
         v-if="openMenu === 'model'"
         ref="modelMenuRef"
-        class="md3e-menu-surface md3e-model-grouped-menu"
+        class="md3e-model-grouped-menu"
         :class="[
           placement.model.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.model },
@@ -389,26 +394,23 @@ defineExpose({
           class="model-group-card model-group-card--upper"
           :style="placement.model.maxListHeight ? { maxHeight: `${placement.model.maxListHeight}px` } : undefined"
         >
-          <button
+          <UiMenuItem
             v-for="m in displayModels"
             :key="m.id"
-            type="button"
-            class="md3e-menu-item"
-            :class="{ 'is-selected': effectiveModelId.toLowerCase() === m.id.toLowerCase() }"
-            :style="showRawParams ? { gap: '24px' } : undefined"
             role="menuitemradio"
-            :aria-checked="effectiveModelId.toLowerCase() === m.id.toLowerCase()"
+            :selected="effectiveModelId.toLowerCase() === m.id.toLowerCase()"
+            :style="showRawParams ? { gap: '24px' } : undefined"
             @click="selectModel(m.id)"
           >
             <span class="model-item-title">{{ m.name }}</span>
-            <span v-if="showRawParams" class="model-raw-id">{{ rawModelIdForOption(m) }}</span>
-            <AppIcon
+            <span v-if="showRawParams && distinctRawLabel(m.name, rawModelIdForOption(m))" class="model-raw-id">{{ distinctRawLabel(m.name, rawModelIdForOption(m)) }}</span>
+            <UiIcon
               v-else-if="effectiveModelId.toLowerCase() === m.id.toLowerCase()"
               name="check"
               :size="15"
-              style="margin-inline-start: auto; color: var(--m3-primary)"
+              class="md3e-menu-item-check"
             />
-          </button>
+          </UiMenuItem>
 
           <div v-if="displayModels.length === 0 && catalogEntry.loading" style="padding: 8px 12px; font-size: 12.5px; color: var(--m3-on-surface-variant)">
             正在获取可用模型…
@@ -419,19 +421,18 @@ defineExpose({
           <div class="model-seam-divider" aria-hidden="true" />
           <div class="model-switch-row">
             <div>显示原始模型名</div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input model-switch-sm"
-              :checked="showRawParams"
+            <UiSwitch
+              :model-value="showRawParams"
+              size="sm"
               aria-label="显示原始模型名"
-              @change="onToggleRaw"
+              @update:model-value="onToggleRaw"
             />
           </div>
           <div class="model-custom-input-wrap">
-            <input
+            <UiInput
               v-model="customModelDraft"
               type="text"
-              class="md3e-input model-custom-input"
+              input-class="model-custom-input"
               placeholder="输入其他模型名称后回车…"
               :disabled="customSubmitting"
               @keydown.enter.prevent="submitCustomModel"
@@ -445,9 +446,8 @@ defineExpose({
     </div>
 
     <div v-if="plannerOptions.length > 0 || effortOptions.length > 0" ref="effortAnchorRef" class="md3e-menu-anchor">
-      <button
-        type="button"
-        class="reader-text-trigger"
+      <UiButton
+        variant="ghost"
         :class="{ 'is-open': openMenu === 'effort' }"
         :disabled="disabled"
         :aria-expanded="openMenu === 'effort'"
@@ -455,13 +455,13 @@ defineExpose({
         @click.stop="toggleMenu('effort')"
       >
         <span>{{ effortTriggerLabel }}</span>
-        <AppIcon name="chevron-down" :size="14" class="model-chevron-rot" />
-      </button>
+        <UiIcon name="chevron-down" :size="14" class="model-chevron-rot" />
+      </UiButton>
 
       <div
         v-if="openMenu === 'effort'"
         ref="effortMenuRef"
-        class="md3e-menu-surface md3e-model-grouped-menu is-compact"
+        class="md3e-model-grouped-menu is-compact"
         :class="[
           placement.effort.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.effort },
@@ -473,39 +473,33 @@ defineExpose({
           :style="placement.effort.maxListHeight ? { maxHeight: `${placement.effort.maxListHeight}px` } : undefined"
         >
           <template v-if="plannerOptions.length > 0">
-            <button
+            <UiMenuItem
               v-for="pl in plannerOptions"
               :key="pl.value"
-              type="button"
-              class="md3e-menu-item"
-              :class="{ 'is-selected': activePlanner?.value === pl.value }"
-              :style="showRawParams ? { gap: '24px' } : undefined"
               role="menuitemradio"
-              :aria-checked="activePlanner?.value === pl.value"
+              :selected="activePlanner?.value === pl.value"
+              :style="showRawParams ? { gap: '24px' } : undefined"
               @click="selectPlanner(pl.value)"
             >
               <span class="model-item-title">{{ pl.label }}</span>
-              <span v-if="showRawParams" class="model-raw-id">{{ pl.model }}</span>
-              <AppIcon v-else-if="activePlanner?.value === pl.value" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-            </button>
+              <span v-if="showRawParams && distinctRawLabel(pl.label, pl.model)" class="model-raw-id">{{ distinctRawLabel(pl.label, pl.model) }}</span>
+              <UiIcon v-else-if="activePlanner?.value === pl.value" name="check" :size="15" class="md3e-menu-item-check" />
+            </UiMenuItem>
           </template>
 
           <template v-else>
-            <button
+            <UiMenuItem
               v-for="ef in effortOptions"
               :key="ef.value"
-              type="button"
-              class="md3e-menu-item"
-              :class="{ 'is-selected': effectiveEffort === ef.value }"
-              :style="showRawParams ? { gap: '24px' } : undefined"
               role="menuitemradio"
-              :aria-checked="effectiveEffort === ef.value"
+              :selected="effectiveEffort === ef.value"
+              :style="showRawParams ? { gap: '24px' } : undefined"
               @click="selectEffort(ef.value)"
             >
               <span class="model-item-title">{{ ef.label }}</span>
-              <span v-if="showRawParams" class="model-raw-id">{{ ef.value }}</span>
-              <AppIcon v-else-if="effectiveEffort === ef.value" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-            </button>
+              <span v-if="showRawParams && distinctRawLabel(ef.label, ef.value)" class="model-raw-id">{{ distinctRawLabel(ef.label, ef.value) }}</span>
+              <UiIcon v-else-if="effectiveEffort === ef.value" name="check" :size="15" class="md3e-menu-item-check" />
+            </UiMenuItem>
           </template>
         </div>
 
@@ -513,12 +507,11 @@ defineExpose({
           <div class="model-seam-divider" aria-hidden="true" />
           <div class="model-switch-row">
             <div>显示原始参数</div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input model-switch-sm"
-              :checked="showRawParams"
+            <UiSwitch
+              :model-value="showRawParams"
+              size="sm"
               aria-label="显示原始参数"
-              @change="onToggleRaw"
+              @update:model-value="onToggleRaw"
             />
           </div>
         </div>
@@ -526,9 +519,8 @@ defineExpose({
     </div>
 
     <div v-if="serviceTiers.length > 0" ref="tierAnchorRef" class="md3e-menu-anchor">
-      <button
-        type="button"
-        class="reader-text-trigger"
+      <UiButton
+        variant="ghost"
         :class="{ 'is-open': openMenu === 'tier' }"
         :disabled="disabled"
         :aria-expanded="openMenu === 'tier'"
@@ -536,13 +528,13 @@ defineExpose({
         @click.stop="toggleMenu('tier')"
       >
         <span>{{ tierTriggerLabel }}</span>
-        <AppIcon name="chevron-down" :size="14" class="model-chevron-rot" />
-      </button>
+        <UiIcon name="chevron-down" :size="14" class="model-chevron-rot" />
+      </UiButton>
 
       <div
         v-if="openMenu === 'tier'"
         ref="tierMenuRef"
-        class="md3e-menu-surface md3e-model-grouped-menu is-compact"
+        class="md3e-model-grouped-menu is-compact"
         :class="[
           placement.tier.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.tier },
@@ -553,46 +545,39 @@ defineExpose({
           class="model-group-card model-group-card--upper"
           :style="placement.tier.maxListHeight ? { maxHeight: `${placement.tier.maxListHeight}px` } : undefined"
         >
-          <button
-            type="button"
-            class="md3e-menu-item"
-            :class="{ 'is-selected': !serviceTier }"
-            :style="showRawParams ? { gap: '24px' } : undefined"
+          <UiMenuItem
             role="menuitemradio"
-            :aria-checked="!serviceTier"
+            :selected="!serviceTier"
+            :style="showRawParams ? { gap: '24px' } : undefined"
             @click="selectTier('')"
           >
             <span class="model-item-title">默认速度</span>
             <span v-if="showRawParams" class="model-raw-id">standard</span>
-            <AppIcon v-else-if="!serviceTier" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-          </button>
-          <button
+            <UiIcon v-else-if="!serviceTier" name="check" :size="15" class="md3e-menu-item-check" />
+          </UiMenuItem>
+          <UiMenuItem
             v-for="tier in serviceTiers"
             :key="tier.value"
-            type="button"
-            class="md3e-menu-item"
-            :class="{ 'is-selected': serviceTier === tier.value }"
-            :style="showRawParams ? { gap: '24px' } : undefined"
             role="menuitemradio"
-            :aria-checked="serviceTier === tier.value"
+            :selected="serviceTier === tier.value"
+            :style="showRawParams ? { gap: '24px' } : undefined"
             @click="selectTier(tier.value)"
           >
             <span class="model-item-title">{{ tier.label }}</span>
-            <span v-if="showRawParams" class="model-raw-id">{{ tier.value }}</span>
-            <AppIcon v-else-if="serviceTier === tier.value" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-          </button>
+            <span v-if="showRawParams && distinctRawLabel(tier.label, tier.value)" class="model-raw-id">{{ distinctRawLabel(tier.label, tier.value) }}</span>
+            <UiIcon v-else-if="serviceTier === tier.value" name="check" :size="15" class="md3e-menu-item-check" />
+          </UiMenuItem>
         </div>
 
         <div class="model-group-card model-group-card--lower" @click.stop>
           <div class="model-seam-divider" aria-hidden="true" />
           <div class="model-switch-row">
             <div>显示原始参数</div>
-            <input
-              type="checkbox"
-              class="md3e-switch-input model-switch-sm"
-              :checked="showRawParams"
+            <UiSwitch
+              :model-value="showRawParams"
+              size="sm"
               aria-label="显示原始参数"
-              @change="onToggleRaw"
+              @update:model-value="onToggleRaw"
             />
           </div>
         </div>

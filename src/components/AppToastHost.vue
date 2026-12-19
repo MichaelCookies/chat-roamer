@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAppToasts, type AppToastItem } from "../composables/useAppToasts";
-import AppIcon from "./AppIcon.vue";
+import { UiButton, UiIcon, UiIconButton, UiToast } from "./ui";
 
 const { toasts, dismissToast } = useAppToasts();
 
@@ -14,38 +14,33 @@ function handleAction(toast: AppToastItem) {
 <template>
   <div class="app-toast-host" aria-live="polite" aria-label="系统通知">
     <TransitionGroup name="md3e-toast" tag="div" class="app-toast-stack">
-      <div
+      <UiToast
         v-for="toast in toasts"
         :key="toast.id"
-        class="app-toast-card"
-        :class="`is-${toast.tone}`"
-        role="status"
+        :tone="toast.tone"
       >
-        <div class="app-toast-body">
-          <div class="app-toast-head">
-            <span class="app-toast-title">{{ toast.title }}</span>
-            <button
-              type="button"
-              class="md3e-icon-trigger app-toast-close"
-              aria-label="关闭通知"
-              @click="dismissToast(toast.id)"
-            >
-              <AppIcon name="close" :size="15" />
-            </button>
-          </div>
-          <p v-if="toast.detail" class="app-toast-detail">{{ toast.detail }}</p>
-          <div v-if="toast.actionLabel && toast.onAction" class="app-toast-actions">
-            <button
-              type="button"
-              class="reader-text-trigger is-primary"
-              style="font-size: 13px"
-              @click="handleAction(toast)"
-            >
-              {{ toast.actionLabel }}
-            </button>
-          </div>
+        <div class="app-toast-head" data-ui-slot="head">
+          <span class="app-toast-title" data-ui-slot="title">{{ toast.title }}</span>
+          <UiIconButton
+            class="app-toast-close"
+            aria-label="关闭通知"
+            @click="dismissToast(toast.id)"
+          >
+            <UiIcon name="close" :size="15" />
+          </UiIconButton>
         </div>
-      </div>
+        <p v-if="toast.detail" class="app-toast-detail" data-ui-slot="detail">{{ toast.detail }}</p>
+        <div v-if="toast.actionLabel && toast.onAction" class="app-toast-actions" data-ui-slot="actions">
+          <UiButton
+            variant="ghost"
+            tone="primary"
+            style="font-size: 13px"
+            @click="handleAction(toast)"
+          >
+            {{ toast.actionLabel }}
+          </UiButton>
+        </div>
+      </UiToast>
     </TransitionGroup>
   </div>
 </template>

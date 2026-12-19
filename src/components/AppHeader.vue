@@ -6,8 +6,7 @@ import { writeClipboard } from "../lib/markdown";
 import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
-import AppIcon from "./AppIcon.vue";
-import PluginIcon from "./PluginIcon.vue";
+import { UiAvatar, UiButton, UiChip, UiIcon, UiIconButton, UiMenuItem } from "./ui";
 
 defineProps<{
   hasUpgradeNotice?: boolean;
@@ -149,8 +148,8 @@ onBeforeUnmount(() => {
     <div class="app-container app-header-inner">
       <div class="header-left">
         <template v-if="!isReaderRoute">
-          <button
-            type="button"
+          <UiIconButton
+            variant="bare"
             class="brand brand-about-btn brand-icon-only"
             data-tour-anchor="brand"
             :title="`关于${PRODUCT.productName}`"
@@ -172,7 +171,7 @@ onBeforeUnmount(() => {
                 aria-label="本版有新功能更新"
               />
             </span>
-          </button>
+          </UiIconButton>
         </template>
         <RouterLink
           v-else
@@ -181,22 +180,22 @@ onBeforeUnmount(() => {
           :title="`返回 ${activePlugin?.name || '列表'}`"
           aria-label="返回列表"
         >
-          <AppIcon name="arrow-left" :size="18" />
+          <UiIcon name="arrow-left" :size="18" />
         </RouterLink>
 
         <div ref="switcherRef" class="source-switcher-wrap">
-          <button
-            type="button"
-            class="header-soft-pill source-switcher-trigger"
+          <UiChip
+            variant="stat"
+            class="source-switcher-trigger"
             data-tour-anchor="sources"
             :aria-expanded="menuOpen"
             aria-haspopup="menu"
             @click="menuOpen = !menuOpen"
           >
-            <PluginIcon :plugin-id="activePlugin?.id" :size="16" />
+            <UiAvatar kind="plugin" :plugin-id="activePlugin?.id" :size="16" />
             <span>{{ activePlugin?.name || "数据源" }}</span>
-            <AppIcon name="chevron-down" :size="15" />
-          </button>
+            <UiIcon name="chevron-down" :size="15" />
+          </UiChip>
 
           <Transition name="md3e-menu">
             <div
@@ -206,25 +205,25 @@ onBeforeUnmount(() => {
               aria-label="切换数据源"
             >
               <div class="source-dropdown-caption">已启用数据源</div>
-              <button
+              <UiMenuItem
                 v-for="plugin in sources.enabledPlugins.value"
                 :key="plugin.id"
-                type="button"
+                variant="bare"
                 role="menuitem"
                 class="source-dropdown-item"
-                :class="{ 'is-active': activeSourceId === plugin.id }"
+                :active="activeSourceId === plugin.id"
                 @click="selectSource(plugin.id)"
               >
-                <PluginIcon :plugin-id="plugin.id" :size="16" />
+                <UiAvatar kind="plugin" :plugin-id="plugin.id" :size="16" />
                 <span class="source-dropdown-name">{{ plugin.name }}</span>
                 <span class="source-dropdown-check" aria-hidden="true">
-                  <AppIcon
+                  <UiIcon
                     v-if="activeSourceId === plugin.id"
                     name="check"
                     :size="15"
                   />
                 </span>
-              </button>
+              </UiMenuItem>
 
               <div
                 v-if="sources.enabledPlugins.value.length === 0"
@@ -235,23 +234,23 @@ onBeforeUnmount(() => {
 
               <div class="source-dropdown-divider" />
 
-              <button
-                type="button"
+              <UiMenuItem
+                variant="bare"
                 role="menuitem"
                 class="source-dropdown-item source-dropdown-manage"
                 @click="openPluginManager(onOpenPlugins)"
               >
-                <AppIcon name="puzzle" :size="16" />
+                <UiIcon name="puzzle" :size="16" />
                 <span class="source-dropdown-name">插件中心…</span>
-              </button>
+              </UiMenuItem>
             </div>
           </Transition>
         </div>
 
         <template v-if="!isReaderRoute && activePlugin">
-          <button
+          <UiButton
             v-if="overviewState.activeCount > 0 || overviewState.totalTurns > 0"
-            type="button"
+            variant="bare"
             class="header-overview-stats md3e-tabular"
             :class="{
               'is-interactive': overviewState.hasAnalytics,
@@ -280,16 +279,16 @@ onBeforeUnmount(() => {
                 <strong class="overview-stat-num">{{ formatCompactTokens(overviewState.totalTokens) }}</strong> Token
               </span>
             </template>
-            <AppIcon
+            <UiIcon
               v-if="overviewState.hasAnalytics"
               name="chevron-down"
               :size="14"
               class="md3e-disclosure-chevron header-stats-chevron"
             />
-          </button>
+          </UiButton>
 
-          <button
-            type="button"
+          <UiChip
+            variant="capsule"
             class="hero-path-slot header-path-capsule"
             :title="
               effectiveArchiveDir
@@ -300,24 +299,24 @@ onBeforeUnmount(() => {
             "
             @click="handlePathCapsuleClick"
           >
-            <AppIcon name="folder" :size="14" />
+            <UiIcon name="folder" :size="14" />
             <span class="hero-path-text">
               {{
                 effectiveArchiveDir ||
                 (overviewState.refreshing ? "正在读取目录..." : "指定会话目录")
               }}
             </span>
-            <AppIcon
+            <UiIcon
               v-if="effectiveArchiveDir"
               :name="pathCopied ? 'check' : 'copy'"
               :size="13"
             />
-          </button>
+          </UiChip>
         </template>
 
-        <button
+        <UiButton
           v-else-if="isReaderRoute && readerState.title"
-          type="button"
+          variant="bare"
           class="header-reader-title-btn"
           :class="{ 'is-visible': readerState.titleVisible }"
           :tabindex="readerState.titleVisible ? 0 : -1"
@@ -326,34 +325,34 @@ onBeforeUnmount(() => {
           @click="readerState.onScrollTop?.()"
         >
           <span class="header-reader-title-text">{{ readerState.title }}</span>
-        </button>
+        </UiButton>
       </div>
 
       <div class="header-drag-spacer" aria-hidden="true" />
 
       <div class="header-right">
-        <button
-          type="button"
+        <UiButton
+          variant="bare"
           class="header-search-pill"
           data-tour-anchor="search"
           title="全局全文搜索 (Ctrl+K)"
           aria-label="全局全文搜索 (Ctrl+K)"
           @click="onOpenSearch"
         >
-          <AppIcon name="search" :size="16" />
+          <UiIcon name="search" :size="16" />
           <span class="header-search-label">搜索对话</span>
           <kbd class="header-kbd header-shortcut-badge">Ctrl K</kbd>
-        </button>
+        </UiButton>
 
         <div class="header-dock" role="toolbar" aria-label="系统与外观控制">
-          <button
-            type="button"
+          <UiIconButton
+            variant="bare"
             class="header-dock-icon-btn header-queue-btn"
             data-tour-anchor="queue"
             :aria-label="`全局协作与任务队列：${queueHintText}`"
             @click="onOpenQueue"
           >
-            <AppIcon name="tasks" :size="16" />
+            <UiIcon name="tasks" :size="16" />
             <span
               v-if="sources.activeCollabCount.value > 0"
               class="header-queue-badge"
@@ -361,22 +360,22 @@ onBeforeUnmount(() => {
               {{ sources.activeCollabCount.value }}
             </span>
             <span class="header-tooltip" role="tooltip">{{ queueHintText }}</span>
-          </button>
+          </UiIconButton>
 
-          <button
-            type="button"
+          <UiButton
+            variant="bare"
             class="header-mcp-btn"
             data-tour-anchor="mcp"
             :class="mcpStateClass"
             :title="mcpTooltip"
             @click="onOpenMcp"
           >
-            <AppIcon :name="mcpIconName" :size="15" />
+            <UiIcon :name="mcpIconName" :size="15" />
             <span>MCP</span>
-          </button>
+          </UiButton>
 
-          <button
-            type="button"
+          <UiIconButton
+            variant="bare"
             class="header-dock-icon-btn"
             :title="
               theme.resolvedVariant.value === 'dark'
@@ -386,22 +385,22 @@ onBeforeUnmount(() => {
             aria-label="切换明暗模式"
             @click="toggleQuickVariant"
           >
-            <AppIcon
+            <UiIcon
               :name="theme.resolvedVariant.value === 'dark' ? 'sun' : 'moon'"
               :size="17"
             />
-          </button>
+          </UiIconButton>
 
-          <button
-            type="button"
+          <UiIconButton
+            variant="bare"
             class="header-dock-icon-btn"
             data-tour-anchor="settings"
             title="设置"
             aria-label="设置"
             @click="onOpenAppearance"
           >
-            <AppIcon name="settings" :size="17" />
-          </button>
+            <UiIcon name="settings" :size="17" />
+          </UiIconButton>
         </div>
       </div>
     </div>

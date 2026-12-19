@@ -4,8 +4,7 @@ import { formatProductCopyright, PRODUCT } from "../../shared/product";
 import type { ResolvedReleaseNotesCard } from "../../shared/release-notes";
 import { useSourcesStore } from "../stores/sources";
 import type { DesktopDataStorageInfo } from "../types/desktop";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import { UiButton, UiCard, UiDialog, UiIcon } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -52,7 +51,7 @@ async function openDataDir() {
 </script>
 
 <template>
-  <AppDialog
+  <UiDialog
     :open="open"
     :title="`关于${PRODUCT.productName}`"
     dialog-class="about-dialog"
@@ -81,8 +80,9 @@ async function openDataDir() {
         </div>
       </div>
 
-      <div
-        class="md3e-card md3e-card--shape-lg md3e-card--elevation-low"
+      <UiCard
+        elevation="low"
+        shape="lg"
         style="padding: 14px 18px; display: grid; gap: 10px; font-size: 13px"
       >
         <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
@@ -106,11 +106,11 @@ async function openDataDir() {
               :title="PRODUCT.repositoryUrl"
               style="gap: 6px; padding: 4px 8px; margin: -4px -8px -4px 0; text-decoration: none; color: var(--m3-primary); min-width: 0"
             >
-              <AppIcon name="github" :size="16" />
+              <UiIcon name="github" :size="16" />
               <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                 {{ repoDisplayLabel }}
               </span>
-              <AppIcon name="external-link" :size="13" />
+              <UiIcon name="external-link" :size="13" />
             </a>
           </div>
         </template>
@@ -125,28 +125,27 @@ async function openDataDir() {
               >
                 {{ storageInfo.currentDir }}
               </span>
-              <button
+              <UiButton
                 v-if="canOpenStorage"
-                type="button"
-                class="reader-text-trigger"
+                variant="ghost"
                 style="flex-shrink: 0"
                 @click="openDataDir"
               >
                 打开
-              </button>
+              </UiButton>
             </div>
           </div>
         </template>
-      </div>
+      </UiCard>
 
       <div v-if="releaseCard.items.length > 0">
-        <button
-          type="button"
+        <UiButton
+          variant="bare"
           class="release-notes-action-btn"
           @click="emit('openReleaseNotes')"
         >
           <span>查看本版新增功能</span>
-        </button>
+        </UiButton>
       </div>
 
       <div
@@ -159,14 +158,14 @@ async function openDataDir() {
           {{ formatProductCopyright() }}
         </span>
 
-        <button
-          type="button"
-          class="reader-text-trigger is-primary"
+        <UiButton
+          variant="ghost"
+          tone="primary"
           @click="emit('replayOnboarding')"
         >
           重新开始新手引导
-        </button>
+        </UiButton>
       </div>
     </div>
-  </AppDialog>
+  </UiDialog>
 </template>

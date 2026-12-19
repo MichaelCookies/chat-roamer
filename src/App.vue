@@ -28,6 +28,7 @@ import {
 } from "./lib/api";
 import { launchExternalUri } from "./lib/external-open";
 import { useSourcesStore } from "./stores/sources";
+import { UiBadge, UiCard } from "./components/ui";
 
 export interface CreateConversationDraft {
   sourceId: string;
@@ -400,7 +401,7 @@ onBeforeUnmount(() => {
     role="status"
     aria-live="polite"
   >
-    <div class="md3e-card md3e-card--shape-xl viewport-guard-card">
+    <UiCard shape="xl" class="viewport-guard-card">
       <img
         src="/logo.png"
         alt=""
@@ -414,14 +415,14 @@ onBeforeUnmount(() => {
         会话漫游机面向桌面与平板端设计，当前窗口尺寸过小。请拉宽或最大化窗口后继续浏览。
       </p>
       <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap">
-        <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft">
+        <UiBadge tone="neutral" shape="soft" tabular>
           当前 {{ viewportWidth }} × {{ viewportHeight }} px
-        </span>
-        <span class="md3e-badge md3e-badge--tone-neutral md3e-badge--mono md3e-badge--shape-soft">
+        </UiBadge>
+        <UiBadge tone="neutral" shape="soft" tabular>
           要求 ≥ 768 × 480 px
-        </span>
+        </UiBadge>
       </div>
-    </div>
+    </UiCard>
   </div>
 
   <div v-show="!isViewportUnsupported" class="app-shell">

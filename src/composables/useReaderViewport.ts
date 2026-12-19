@@ -8,7 +8,6 @@ export const INITIAL_WINDOW = 12;
 export const LOAD_STEP = 24;
 const JUMP_BEFORE = 6;
 const JUMP_AFTER = 14;
-const VIEWPORT_ANCHOR_TOP = 124;
 
 export interface ReaderViewportOptions {
   detail: Ref<ConversationDetail | null>;
@@ -107,6 +106,22 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     }
   }
 
+  function getViewportReadingAnchorY(): number {
+    const scrollEl = getAppScrollEl();
+    const containerTop = scrollEl ? scrollEl.getBoundingClientRect().top : 56;
+    const vh = getAppViewportHeight();
+    const offset = Math.min(360, Math.max(180, Math.round(vh * 0.38)));
+    return containerTop + offset;
+  }
+
+  function onManualScrollInput(event: Event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && (target.closest(".reader-outline-aside") || target.closest(".reader-toc-popover"))) {
+      return;
+    }
+    unlockManualScroll();
+  }
+
   function syncActiveTurnFromViewport() {
     if (isProgrammaticScroll || !detail.value) return;
     if (pinnedAfterJump) {
@@ -119,6 +134,13 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     const top = getAppScrollTop();
     const vh = getAppViewportHeight();
     const sh = getAppScrollHeight();
+    if (windowStart.value === 0 && top <= 24) {
+      const firstTurn = Number(cards[0].dataset.turn || 0);
+      if (firstTurn > 0) {
+        activeTurn.value = firstTurn;
+        return;
+      }
+    }
     if (hiddenLaterCount.value === 0 && top > 0 && sh - top - vh <= 40) {
       const tailTurn = Number(cards[cards.length - 1].dataset.turn || 0);
       if (tailTurn > 0) {
@@ -127,11 +149,12 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
       }
     }
 
+    const anchorY = getViewportReadingAnchorY();
     let currentTurn = Number(cards[0].dataset.turn || 0);
     for (const card of cards) {
       const turn = Number(card.dataset.turn || 0);
       if (!turn) continue;
-      if (card.getBoundingClientRect().top <= VIEWPORT_ANCHOR_TOP) currentTurn = turn;
+      if (card.getBoundingClientRect().top <= anchorY) currentTurn = turn;
       else break;
     }
     if (currentTurn > 0) activeTurn.value = currentTurn;
@@ -543,8 +566,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   onMounted(() => {
     document.addEventListener("scroll", onCapturedScroll, { capture: true, passive: true });
     window.addEventListener("resize", onViewportScroll, { passive: true });
-    window.addEventListener("wheel", unlockManualScroll, { passive: true });
-    window.addEventListener("touchmove", unlockManualScroll, { passive: true });
+    window.addEventListener("wheel", onManualScrollInput, { passive: true });
+    window.addEventListener("touchmove", onManualScrollInput, { passive: true });
   });
 
   onBeforeUnmount(() => {
@@ -558,8 +581,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     if (progressTimer) clearTimeout(progressTimer);
     document.removeEventListener("scroll", onCapturedScroll, true);
     window.removeEventListener("resize", onViewportScroll);
-    window.removeEventListener("wheel", unlockManualScroll);
-    window.removeEventListener("touchmove", unlockManualScroll);
+    window.removeEventListener("wheel", onManualScrollInput);
+    window.removeEventListener("touchmove", onManualScrollInput);
   });
 
   return {

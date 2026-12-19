@@ -2,8 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { ConversationDetail } from "../../shared/types";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import { UiButton, UiDialog, UiIcon, UiInput, UiProgress, UiTextarea } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -63,7 +62,7 @@ async function saveMeta() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="会话参数、Token 统计与个人批注" @close="emit('close')">
+  <UiDialog :open="open" title="会话参数、Token 统计与个人批注" @close="emit('close')">
     <div style="display: grid; gap: 24px">
       <section v-if="detail.environmentInfo.length > 0">
         <h3 style="margin: 0 0 12px; font-size: 15px">运行环境与参数</h3>
@@ -102,10 +101,7 @@ async function saveMeta() {
               <span class="md3e-tabular">用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ userPct }}%</span>
             </div>
-            <div class="md3e-progress md3e-progress--tone-secondary">
-              <div class="md3e-progress-fill" :style="{ flexBasis: `${Math.max(2, userPct)}%` }" />
-              <div class="md3e-progress-track"><span class="md3e-progress-stop" /></div>
-            </div>
+            <UiProgress tone="secondary" :value="Math.max(2, userPct)" />
           </div>
 
           <div>
@@ -113,10 +109,7 @@ async function saveMeta() {
               <span class="md3e-tabular">模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ modelPct }}%</span>
             </div>
-            <div class="md3e-progress">
-              <div class="md3e-progress-fill" :style="{ flexBasis: `${Math.max(2, modelPct)}%` }" />
-              <div class="md3e-progress-track"><span class="md3e-progress-stop" /></div>
-            </div>
+            <UiProgress tone="primary" :value="Math.max(2, modelPct)" />
           </div>
 
           <div>
@@ -124,10 +117,7 @@ async function saveMeta() {
               <span class="md3e-tabular">思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
               <span class="md3e-tabular">{{ thoughtPct }}%</span>
             </div>
-            <div class="md3e-progress md3e-progress--tone-tertiary">
-              <div class="md3e-progress-fill" :style="{ flexBasis: `${Math.max(2, thoughtPct)}%` }" />
-              <div class="md3e-progress-track"><span class="md3e-progress-stop" /></div>
-            </div>
+            <UiProgress tone="tertiary" :value="Math.max(2, thoughtPct)" />
           </div>
         </div>
       </section>
@@ -160,36 +150,34 @@ async function saveMeta() {
         <div style="display: grid; gap: 10px">
           <label style="display: grid; gap: 4px; font-size: 13px; color: var(--m3-on-surface-variant)">
             <span>自定义标签（逗号或空格分隔）</span>
-            <input
+            <UiInput
               v-model="tagsInput"
               type="text"
-              class="md3e-input"
               placeholder="多个标签用逗号或空格分隔"
             />
           </label>
           <label style="display: grid; gap: 4px; font-size: 13px; color: var(--m3-on-surface-variant)">
             <span>个人阅读批注</span>
-            <textarea
+            <UiTextarea
               v-model="noteInput"
-              class="md3e-textarea"
               placeholder="记录对这段对话的批注或备忘..."
             />
           </label>
           <div style="display: flex; align-items: center; justify-content: flex-end; gap: 10px">
             <span v-if="savedHint" style="font-size: 13px; color: var(--m3-primary); display: inline-flex; align-items: center; gap: 4px">
-              <AppIcon name="check" :size="16" /> 已保存至本地索引
+              <UiIcon name="check" :size="16" /> 已保存至本地索引
             </span>
-            <button
-              type="button"
-              class="md3e-btn md3e-btn--filled md3e-btn--sm"
+            <UiButton
+              variant="filled"
+              size="sm"
               :disabled="saving"
               @click="saveMeta"
             >
               保存批注与标签
-            </button>
+            </UiButton>
           </div>
         </div>
       </section>
     </div>
-  </AppDialog>
+  </UiDialog>
 </template>

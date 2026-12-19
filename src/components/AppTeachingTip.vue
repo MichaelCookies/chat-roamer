@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, watch } from "vue";
-import AppIcon from "./AppIcon.vue";
+import { UiButton, UiIcon, UiIconButton, UiTeachingTip } from "./ui";
 
 export interface TeachingTipStep {
   id: string;
@@ -115,77 +115,61 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <Transition name="md3e-teaching-tip">
-      <div
+      <UiTeachingTip
         v-if="step"
         :key="step.id"
-        class="teaching-tip-positioner"
-        :style="{
-          top: `${activeCoords.top}px`,
-          left: `${activeCoords.left}px`,
-        }"
+        :top="activeCoords.top"
+        :left="activeCoords.left"
+        :tail-offset="activeCoords.tailOffset"
+        :label="step.title"
       >
-        <div
-          class="teaching-tip-surface"
-          role="dialog"
-          :aria-label="step.title"
-        >
-          <span
-            class="teaching-tip-tail"
-            :style="{ left: `${activeCoords.tailOffset}px` }"
-            aria-hidden="true"
-          />
+        <div class="teaching-tip-head" data-ui-slot="head">
+          <h3 class="teaching-tip-title">{{ step.title }}</h3>
+          <UiIconButton
+            style="width: 26px; height: 26px; margin-right: -4px"
+            aria-label="关闭引导"
+            @click="emit('skip')"
+          >
+            <UiIcon name="close" :size="15" />
+          </UiIconButton>
+        </div>
 
-          <div class="teaching-tip-head">
-            <h3 class="teaching-tip-title">{{ step.title }}</h3>
-            <button
-              type="button"
-              class="md3e-icon-trigger"
-              style="width: 26px; height: 26px; margin-right: -4px"
-              aria-label="关闭引导"
+        <p class="teaching-tip-body" data-ui-slot="body">{{ step.body }}</p>
+
+        <div class="teaching-tip-footer" data-ui-slot="footer">
+          <span
+            v-if="totalSteps > 1"
+            class="teaching-tip-step md3e-tabular"
+          >
+            {{ stepIndex + 1 }} / {{ totalSteps }}
+          </span>
+
+          <div class="teaching-tip-actions">
+            <UiButton
+              v-if="totalSteps > 1 && !isLastStep"
+              variant="ghost"
               @click="emit('skip')"
             >
-              <AppIcon name="close" :size="15" />
-            </button>
-          </div>
-
-          <p class="teaching-tip-body">{{ step.body }}</p>
-
-          <div class="teaching-tip-footer">
-            <span
-              v-if="totalSteps > 1"
-              class="teaching-tip-step md3e-tabular"
+              跳过
+            </UiButton>
+            <UiButton
+              v-if="step.actionKey && step.actionLabel"
+              variant="ghost"
+              tone="primary"
+              @click="emit('action', step.actionKey)"
             >
-              {{ stepIndex + 1 }} / {{ totalSteps }}
-            </span>
-
-            <div class="teaching-tip-actions">
-              <button
-                v-if="totalSteps > 1 && !isLastStep"
-                type="button"
-                class="reader-text-trigger"
-                @click="emit('skip')"
-              >
-                跳过
-              </button>
-              <button
-                v-if="step.actionKey && step.actionLabel"
-                type="button"
-                class="reader-text-trigger is-primary"
-                @click="emit('action', step.actionKey)"
-              >
-                {{ step.actionLabel }}
-              </button>
-              <button
-                type="button"
-                class="md3e-btn md3e-btn--filled md3e-btn--sm"
-                @click="emit('next')"
-              >
-                {{ totalSteps <= 1 ? "知道了" : isLastStep ? "完成" : "下一步" }}
-              </button>
-            </div>
+              {{ step.actionLabel }}
+            </UiButton>
+            <UiButton
+              variant="filled"
+              size="sm"
+              @click="emit('next')"
+            >
+              {{ totalSteps <= 1 ? "知道了" : isLastStep ? "完成" : "下一步" }}
+            </UiButton>
           </div>
         </div>
-      </div>
+      </UiTeachingTip>
     </Transition>
   </Teleport>
 </template>

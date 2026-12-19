@@ -265,3 +265,44 @@ test("src CSS & templates reference only declared theme variables, contain zero 
     "fluent2.css must override @layer layout",
   );
 });
+
+test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
+  const fluentCss = fs
+    .readFileSync(path.resolve("src/styles/fluent2.css"), "utf-8")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const bannedSelector of [
+    ".model-group-card",
+    ".md3e-model-grouped-menu",
+    ".release-notes-item",
+    ".release-notes-badge",
+  ]) {
+    assert.ok(
+      !fluentCss.includes(bannedSelector),
+      `fluent2.css 违反依赖倒置规范，不得反向点名业务组件选择器：${bannedSelector}`,
+    );
+  }
+
+  const baseCss = fs.readFileSync(path.resolve("src/styles/base.css"), "utf-8");
+  for (const uiToken of [
+    "--ui-flyout-bg",
+    "--ui-flyout-border-color",
+    "--ui-flyout-padding",
+    "--ui-flyout-backdrop",
+    "--ui-flyout-split-inner-radius",
+    "--ui-menu-check-display",
+  ]) {
+    assert.ok(
+      baseCss.includes(uiToken),
+      `base.css 缺少基线语义令牌声明：${uiToken}`,
+    );
+  }
+
+  const pickerVue = fs.readFileSync(
+    path.resolve("src/components/collab/ModelConfigPicker.vue"),
+    "utf-8",
+  );
+  assert.ok(
+    !pickerVue.includes("md3e-menu-surface md3e-model-grouped-menu"),
+    "ModelConfigPicker.vue 外层定位壳 .md3e-model-grouped-menu 不得混挂视觉表面类 .md3e-menu-surface",
+  );
+});

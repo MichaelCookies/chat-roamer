@@ -5,8 +5,7 @@ import { fetchActiveTasks, fetchLiveUpdate, pairMailboxCollab, updateMailbox } f
 import { buildMasterPairingMailContent, buildPullPromptText, buildStandbyLaunchPromptText, buildStandbyProtocolMailContent } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import AppIcon from "./AppIcon.vue";
+import { UiAlert, UiButton, UiCard, UiDialog, UiStepper } from "./ui";
 import CollabGuidePanel from "./collab/CollabGuidePanel.vue";
 import CollabPartnerPicker from "./collab/CollabPartnerPicker.vue";
 import type { CollabSide } from "./collab/types";
@@ -439,52 +438,58 @@ async function handleStopStandby() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="自动协作待命" @close="emit('close')">
+  <UiDialog :open="open" title="自动协作待命" @close="emit('close')">
     <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0">
-      <div v-if="errorMsg || noticeMsg" role="status" class="md3e-alert" :class="errorMsg ? 'md3e-alert--error' : 'md3e-alert--info'">
-        <span class="md3e-alert-text">{{ errorMsg || noticeMsg }}</span>
-        <button type="button" class="md3e-alert-close" aria-label="关闭提示" @click="errorMsg = ''; noticeMsg = ''">
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
+      <UiAlert
+        v-if="errorMsg || noticeMsg"
+        role="status"
+        :tone="errorMsg ? 'error' : 'info'"
+        closable
+        close-label="关闭提示"
+        @close="errorMsg = ''; noticeMsg = ''"
+      >
+        {{ errorMsg || noticeMsg }}
+      </UiAlert>
 
       <template v-if="viewMode === 'setup'">
-        <div v-if="connectionIssues.hasAny" class="md3e-alert md3e-alert--info" style="align-items: center; justify-content: space-between; gap: 12px">
-          <span class="md3e-alert-text" style="font-size: 13px">
+        <UiAlert v-if="connectionIssues.hasAny" tone="info" style="align-items: center; justify-content: space-between; gap: 12px">
+          <span style="font-size: 13px">
             {{
               connectionIssues.missingAutoWake
                 ? "开启免切窗口结对需允许本地助手互联、开启空闲自动唤醒并完成一键连接。"
                 : "开启自动协作需允许本地助手互联，并完成参与助手的一键连接。"
             }}
           </span>
-          <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" style="flex-shrink: 0" :disabled="busy" @click="fixConnectionsWithProbe">
-            一键开启并连接
-          </button>
-        </div>
+          <template #action>
+            <UiButton variant="filled" size="sm" style="flex-shrink: 0" :disabled="busy" @click="fixConnectionsWithProbe">
+              一键开启并连接
+            </UiButton>
+          </template>
+        </UiAlert>
 
         <section style="display: grid; gap: 8px">
           <strong style="font-size: 13.5px">协作模式</strong>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px">
-            <button
-              type="button"
-              class="md3e-selectable"
-              :class="{ 'is-selected': mode === 'single' }"
+            <UiCard
+              as="button"
+              selectable
+              :selected="mode === 'single'"
               style="padding: 12px 14px; border-radius: var(--m3-shape-md); text-align: left; display: grid; gap: 4px"
               @click="mode = 'single'"
             >
               <strong style="font-size: 13.5px">单会话自动待命</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">当前对话进入原地等待状态，随时接住发来的后续任务并自动处理</span>
-            </button>
-            <button
-              type="button"
-              class="md3e-selectable"
-              :class="{ 'is-selected': mode === 'paired' }"
+            </UiCard>
+            <UiCard
+              as="button"
+              selectable
+              :selected="mode === 'paired'"
               style="padding: 12px 14px; border-radius: var(--m3-shape-md); text-align: left; display: grid; gap: 4px"
               @click="mode = 'paired'"
             >
               <strong style="font-size: 13.5px">双对话结对往返</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">绑定另一个本地助手对话，自动往返派发任务与回传结果</span>
-            </button>
+            </UiCard>
           </div>
         </section>
 
@@ -506,22 +511,33 @@ async function handleStopStandby() {
               <strong style="font-size: 13px">自动往返上限</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">限制连续自动来回次数，防止死循环消耗额度（1 至 10）</span>
             </div>
-            <div class="md3e-stepper" role="group" aria-label="自动往返上限">
-              <button type="button" class="md3e-stepper-btn" aria-label="减少往返上限" :disabled="busy || maxHops <= 1" @click="maxHops = Math.max(1, maxHops - 1)">−</button>
-              <span class="md3e-stepper-val md3e-tabular">{{ maxHops }}</span>
-              <button type="button" class="md3e-stepper-btn" aria-label="增加往返上限" :disabled="busy || maxHops >= 10" @click="maxHops = Math.min(10, maxHops + 1)">+</button>
-            </div>
+            <UiStepper
+              v-model="maxHops"
+              :min="1"
+              :max="10"
+              :step="1"
+              label="自动往返上限"
+              dec-label="减少往返上限"
+              inc-label="增加往返上限"
+              :disabled="busy"
+            />
           </div>
           <div class="assistant-connect-row" style="flex-wrap: wrap">
             <div style="display: grid; gap: 2px">
               <strong style="font-size: 13px">空闲自动结束</strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">连续无新任务超时后自动退出待命（2 至 30 分钟）</span>
             </div>
-            <div class="md3e-stepper" role="group" aria-label="空闲自动结束分钟数">
-              <button type="button" class="md3e-stepper-btn" aria-label="减少空闲结束时间" :disabled="busy || idleMinutes <= 2" @click="idleMinutes = Math.max(2, idleMinutes - 2)">−</button>
-              <span class="md3e-stepper-val md3e-tabular">{{ idleMinutes }} 分钟</span>
-              <button type="button" class="md3e-stepper-btn" aria-label="增加空闲结束时间" :disabled="busy || idleMinutes >= 30" @click="idleMinutes = Math.min(30, idleMinutes + 2)">+</button>
-            </div>
+            <UiStepper
+              v-model="idleMinutes"
+              :min="2"
+              :max="30"
+              :step="2"
+              suffix="分钟"
+              label="空闲自动结束分钟数"
+              dec-label="减少空闲结束时间"
+              inc-label="增加空闲结束时间"
+              :disabled="busy"
+            />
           </div>
         </section>
       </template>
@@ -547,21 +563,21 @@ async function handleStopStandby() {
 
     <template #actions>
       <template v-if="viewMode === 'setup'">
-        <button type="button" class="md3e-btn md3e-btn--text" @click="emit('close')">取消</button>
-        <button type="button" class="md3e-btn md3e-btn--filled" :disabled="busy || connectionIssues.hasAny || !plannedStandbySide" @click="startAutoCollab">
+        <UiButton variant="text" tone="primary" size="md" @click="emit('close')">取消</UiButton>
+        <UiButton variant="filled" size="md" :disabled="busy || connectionIssues.hasAny || !plannedStandbySide" @click="startAutoCollab">
           {{ mode === "paired" ? "开启结对协作" : "开启自动待命" }}
-        </button>
+        </UiButton>
       </template>
       <template v-else>
-        <button v-if="!guideZeroSwitchMode" type="button" class="reader-text-trigger" style="color: var(--m3-error); margin-right: auto" :disabled="busy" @click="handleStopStandby">
+        <UiButton v-if="!guideZeroSwitchMode" variant="ghost" tone="danger" style="margin-right: auto" :disabled="busy" @click="handleStopStandby">
           结束待命
-        </button>
-        <button type="button" class="md3e-btn md3e-btn--filled" @click="emit('close')">
+        </UiButton>
+        <UiButton variant="filled" size="md" @click="emit('close')">
           {{ guideZeroSwitchMode ? "完成并关闭" : "后台保持并关闭" }}
-        </button>
+        </UiButton>
       </template>
     </template>
-  </AppDialog>
+  </UiDialog>
 
   <RestartConfirmDialog :open="restartConfirm.open" :action-label="restartConfirm.actionLabel" :probe="restartConfirm.probe" @cancel="restartConfirm.open = false; restartConfirm.run = null" @confirm="confirmRestartAction" />
 </template>

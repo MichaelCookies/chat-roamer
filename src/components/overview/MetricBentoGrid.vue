@@ -5,6 +5,7 @@ import type {
   SourcePluginSummary,
 } from "../../../shared/types";
 import type { SourceBucket } from "../../stores/sources";
+import { UiCard, UiProgress } from "../ui";
 
 const props = defineProps<{
   plugin: SourcePluginSummary;
@@ -65,7 +66,7 @@ function formatCompactTokens(tokens: number): string {
 
 <template>
   <div class="metric-grid">
-    <div class="md3e-card md3e-card--shape-xl metric-bento-card">
+    <UiCard shape="xl" class="metric-bento-card">
       <div class="metric-head">
         <span class="metric-label">
           {{ plugin.capabilities.supportsArchivedScope ? "活跃会话" : "对话总数" }}
@@ -83,18 +84,18 @@ function formatCompactTokens(tokens: number): string {
         <span v-if="bucket.counts.internal > 0">内部 {{ bucket.counts.internal }}</span>
         <span v-if="(bucket.counts.cli ?? 0) > 0">CLI {{ bucket.counts.cli }}</span>
       </div>
-    </div>
+    </UiCard>
 
-    <div class="md3e-card md3e-card--shape-xl metric-bento-card">
+    <UiCard shape="xl" class="metric-bento-card">
       <div class="metric-head">
         <span class="metric-label">累计问答轮次</span>
       </div>
       <div class="metric-number md3e-tabular md3e-emphasis-display">
         {{ activeTotals.turns.toLocaleString() }}
       </div>
-    </div>
+    </UiCard>
 
-    <div class="md3e-card md3e-card--shape-xl metric-bento-card">
+    <UiCard shape="xl" class="metric-bento-card">
       <div class="metric-head">
         <span class="metric-label">Token 总消耗</span>
       </div>
@@ -102,15 +103,12 @@ function formatCompactTokens(tokens: number): string {
         {{ formatCompactTokens(activeTotals.tokens) }}
       </div>
       <div v-if="activeTotals.thoughtTokens > 0" class="metric-token-bar-row">
-        <div class="md3e-progress md3e-progress--tone-tertiary metric-progress">
-          <div
-            class="md3e-progress-fill"
-            :style="{ flexBasis: `${Math.max(4, thoughtSharePct)}%` }"
-          />
-          <div class="md3e-progress-track">
-            <span class="md3e-progress-stop" />
-          </div>
-        </div>
+        <UiProgress
+          :value="Math.max(4, thoughtSharePct)"
+          tone="tertiary"
+          class="metric-progress"
+          label="思考 Token 占比"
+        />
         <div class="metric-sub md3e-tabular">
           思考占比 {{ thoughtSharePct }}%
         </div>
@@ -121,11 +119,12 @@ function formatCompactTokens(tokens: number): string {
       >
         累计 {{ activeTotals.tokens.toLocaleString() }}
       </div>
-    </div>
+    </UiCard>
 
-    <div
+    <UiCard
       v-if="plugin.capabilities.supportsWorkspaceCwd"
-      class="md3e-card md3e-card--shape-xl metric-bento-card"
+      shape="xl"
+      class="metric-bento-card"
     >
       <div class="metric-head">
         <span class="metric-label">关联工作区</span>
@@ -136,11 +135,12 @@ function formatCompactTokens(tokens: number): string {
       <div v-if="totalToolCalls > 0" class="metric-sub md3e-tabular">
         工具调用 {{ totalToolCalls.toLocaleString() }} 步
       </div>
-    </div>
+    </UiCard>
 
-    <div
+    <UiCard
       v-else-if="plugin.capabilities.supportsGrounding"
-      class="md3e-card md3e-card--shape-xl metric-bento-card"
+      shape="xl"
+      class="metric-bento-card"
     >
       <div class="metric-head">
         <span class="metric-label">联网溯源次数</span>
@@ -148,11 +148,12 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-number md3e-tabular md3e-emphasis-display">
         {{ activeTotals.groundingReplies.toLocaleString() }}
       </div>
-    </div>
+    </UiCard>
 
-    <div
+    <UiCard
       v-else-if="plugin.capabilities.supportsToolCalls"
-      class="md3e-card md3e-card--shape-xl metric-bento-card"
+      shape="xl"
+      class="metric-bento-card"
     >
       <div class="metric-head">
         <span class="metric-label">工具操作步数</span>
@@ -160,11 +161,12 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-number md3e-tabular md3e-emphasis-display">
         {{ totalToolCalls.toLocaleString() }}
       </div>
-    </div>
+    </UiCard>
 
-    <div
+    <UiCard
       v-else
-      class="md3e-card md3e-card--shape-xl metric-bento-card"
+      shape="xl"
+      class="metric-bento-card"
     >
       <div class="metric-head">
         <span class="metric-label">含思考会话</span>
@@ -172,6 +174,6 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-number md3e-tabular md3e-emphasis-display">
         {{ thoughtConversations.toLocaleString() }}
       </div>
-    </div>
+    </UiCard>
   </div>
 </template>

@@ -4,7 +4,7 @@ import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationSummary } from "../../../shared/types";
 import { formatDateRange } from "../../lib/format";
 import type { ReadingProgressEntry } from "../../lib/progress";
-import AppIcon from "../AppIcon.vue";
+import { UiBadge, UiCard, UiIcon, UiIconButton } from "../ui";
 
 defineProps<{
   item: ConversationSummary;
@@ -29,26 +29,30 @@ function formatCwdShort(item: ConversationSummary): string {
 </script>
 
 <template>
-  <RouterLink
+  <UiCard
+    :as="RouterLink"
     :to="`/read/${item.source}/${item.id}`"
-    class="md3e-card md3e-card--shape-xl md3e-card--interactive conversation-card"
+    shape="xl"
+    interactive
+    class="conversation-card"
   >
     <div class="conversation-card-top">
       <div class="conversation-card-head">
         <h3 class="conversation-card-title">{{ item.title }}</h3>
-        <button
-          type="button"
-          class="md3e-btn md3e-btn--icon md3e-btn--sm conversation-card-star"
+        <UiIconButton
+          variant="surface"
+          size="sm"
+          class="conversation-card-star"
           :title="item.meta.starred ? '取消收藏' : '收藏该对话'"
           :aria-label="item.meta.starred ? '取消收藏' : '收藏该对话'"
           @click.prevent.stop="emit('toggleStar', item.source, item.id)"
         >
-          <AppIcon
+          <UiIcon
             :name="item.meta.starred ? 'star' : 'star-outline'"
             :size="18"
             :style="item.meta.starred ? { color: 'var(--m3-primary)' } : { opacity: 0.72 }"
           />
-        </button>
+        </UiIconButton>
       </div>
 
       <div
@@ -58,12 +62,12 @@ function formatCwdShort(item: ConversationSummary): string {
         :title="isScratchConversation(item) ? '不绑定本地代码仓库的临时会话' : (item.cwd || item.gitBranch)"
       >
         <template v-if="item.cwd || item.isScratchWorkspace">
-          <AppIcon :name="isScratchConversation(item) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
+          <UiIcon :name="isScratchConversation(item) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
           <span>{{ formatCwdShort(item) }}</span>
         </template>
         <template v-if="item.gitBranch">
           <span v-if="item.cwd || item.isScratchWorkspace" class="reader-meta-divider" />
-          <AppIcon name="branch" :size="13" style="flex-shrink: 0" />
+          <UiIcon name="branch" :size="13" style="flex-shrink: 0" />
           <span style="flex-shrink: 0">{{ item.gitBranch }}</span>
         </template>
       </div>
@@ -74,22 +78,23 @@ function formatCwdShort(item: ConversationSummary): string {
         v-if="item.storageProfileLabel || item.archived || (item.threadKind && item.threadKind !== 'user') || item.meta.tags.length > 0"
         class="conversation-card-meta"
       >
-        <span v-if="item.storageProfileLabel" class="md3e-badge md3e-badge--tone-secondary md3e-badge--shape-soft">
+        <UiBadge v-if="item.storageProfileLabel" tone="secondary" shape="soft">
           {{ item.storageProfileLabel }}
-        </span>
-        <span v-if="item.archived" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
+        </UiBadge>
+        <UiBadge v-if="item.archived" tone="neutral" shape="soft">
           已归档
-        </span>
-        <span v-if="item.threadKind && item.threadKind !== 'user'" class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft">
+        </UiBadge>
+        <UiBadge v-if="item.threadKind && item.threadKind !== 'user'" tone="neutral" shape="soft">
           {{ item.threadKindLabel || (item.threadKind === "guardian" ? "Guardian 审查" : "子代理") }}
-        </span>
-        <span
+        </UiBadge>
+        <UiBadge
           v-for="tag in item.meta.tags.slice(0, 3)"
           :key="tag"
-          class="md3e-badge md3e-badge--tone-neutral md3e-badge--shape-soft"
+          tone="neutral"
+          shape="soft"
         >
           #{{ tag }}
-        </span>
+        </UiBadge>
       </div>
     </div>
 
@@ -109,5 +114,5 @@ function formatCwdShort(item: ConversationSummary): string {
         </template>
       </span>
     </footer>
-  </RouterLink>
+  </UiCard>
 </template>

@@ -5,9 +5,7 @@ import { PRODUCT } from "../../shared/product";
 import { isScratchConversation } from "../../shared/scratch-workspace";
 import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
-import AppIcon from "../components/AppIcon.vue";
-import AppSpinner from "../components/AppSpinner.vue";
-import type { SelectMenuOption } from "../components/AppSelectMenu.vue";
+import { UiAlert, UiButton, UiCard, UiEmptyState, UiIcon } from "../components/ui";
 import CreateConversationDialog from "../components/CreateConversationDialog.vue";
 import ConversationBreakdownCard from "../components/overview/ConversationBreakdownCard.vue";
 import MetricBentoGrid from "../components/overview/MetricBentoGrid.vue";
@@ -18,6 +16,7 @@ import OverviewQuickDialogs from "../components/overview/OverviewQuickDialogs.vu
 import { resolveSourceDeepLink } from "../lib/api";
 import { getAllReadingProgress, getReadingProgressForSource } from "../lib/progress";
 import { getAppScrollTop, scrollAppTo } from "../lib/scroll-viewport";
+import type { SelectMenuOption } from "../components/ui/UiSelect.vue";
 import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 
@@ -686,20 +685,25 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
 </script>
 
 <template>
-  <div v-if="!sources.state.statusLoaded && sources.state.loadingStatus" class="loading-state">
-    <AppSpinner label="加载插件状态" />
-    <span>正在初始化数据源插件...</span>
-  </div>
+  <UiEmptyState
+    v-if="!sources.state.statusLoaded && sources.state.loadingStatus"
+    variant="loading"
+    text="正在初始化数据源插件..."
+  />
 
-  <div v-else-if="sources.enabledPlugins.value.length === 0" class="md3e-card md3e-card--shape-xl" style="max-width: 640px; margin: 40px auto; text-align: center; align-items: center">
-    <span class="brand-badge" style="width: 48px; height: 48px"><AppIcon name="puzzle" :size="24" /></span>
+  <UiCard
+    v-else-if="sources.enabledPlugins.value.length === 0"
+    shape="xl"
+    style="max-width: 640px; margin: 40px auto; text-align: center; align-items: center"
+  >
+    <span class="brand-badge" style="width: 48px; height: 48px"><UiIcon name="puzzle" :size="24" /></span>
     <h1 style="margin: 0; font-size: 22px">当前未启用任何数据源插件</h1>
     <p style="font-size: 14px; color: var(--m3-on-surface-variant)">请在「插件中心」导入或启用需要读取的本地对话来源。</p>
-    <button type="button" class="md3e-btn md3e-btn--filled" @click="openPluginsDialog">
-      <AppIcon name="puzzle" :size="18" />
+    <UiButton variant="filled" size="md" @click="openPluginsDialog">
+      <UiIcon name="puzzle" :size="18" />
       管理数据源插件
-    </button>
-  </div>
+    </UiButton>
+  </UiCard>
 
   <div
     v-else-if="activePlugin"
@@ -743,9 +747,9 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
 
       <section class="overview-main-column">
         <div class="overview-toolbar-pinned">
-          <div v-if="importNotice" class="md3e-alert md3e-alert--info" style="margin-bottom: 10px">
+          <UiAlert v-if="importNotice" tone="info" style="margin-bottom: 10px">
             {{ importNotice }}
-          </div>
+          </UiAlert>
 
           <OverviewFilterToolbar
             :plugin="activePlugin"
@@ -788,10 +792,12 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
             @import-files="handleImportFiles"
           />
 
-          <div v-if="parsedQuickDeepLink" class="md3e-alert md3e-alert--info" style="margin-bottom: 10px">
+          <UiAlert v-if="parsedQuickDeepLink" tone="info" style="margin-bottom: 10px">
             <span>检测到对话 ID：<code>{{ parsedQuickDeepLink.extractedId }}</code></span>
-            <button type="button" class="md3e-btn md3e-btn--filled md3e-btn--sm" @click="openByDeepLink(quickQuery)">直达打开阅读页</button>
-          </div>
+            <template #action>
+              <UiButton variant="filled" size="sm" @click="openByDeepLink(quickQuery)">直达打开阅读页</UiButton>
+            </template>
+          </UiAlert>
         </div>
 
         <div ref="cardsScrollerRef" class="overview-cards-scroller">
@@ -808,17 +814,20 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
             </div>
           </div>
 
-          <div v-if="bucket.listError" class="md3e-alert md3e-alert--error">
+          <UiAlert v-if="bucket.listError" tone="error">
             <span>{{ bucket.listError }}</span>
-            <button type="button" class="md3e-btn md3e-btn--text md3e-btn--sm" @click="sources.loadList(activePlugin.id, true)">重试</button>
-          </div>
+            <template #action>
+              <UiButton variant="text" tone="primary" size="sm" @click="sources.loadList(activePlugin.id, true)">重试</UiButton>
+            </template>
+          </UiAlert>
 
-          <div v-else-if="bucket.loadingList && bucket.items.length === 0" class="loading-state">
-            <AppSpinner label="加载对话列表" />
-            <span>正在解析本地 {{ activePlugin.name }} 对话记录...</span>
-          </div>
+          <UiEmptyState
+            v-else-if="bucket.loadingList && bucket.items.length === 0"
+            variant="loading"
+            :text="`正在解析本地 ${activePlugin.name} 对话记录...`"
+          />
 
-          <div v-else-if="!bucket.dirExists && bucket.items.length === 0" class="md3e-alert">
+          <UiAlert v-else-if="!bucket.dirExists && bucket.items.length === 0" tone="info">
             <span>
               <template v-if="bucket.archiveDir">
                 当前数据源目录不存在（<code>{{ bucket.archiveDir }}</code>），可点击「切换目录」或打开右上角插件管理调整。
@@ -827,10 +836,12 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
                 当前数据源尚未指定本地会话文件夹，可点击「切换目录」或在插件管理中配置路径。
               </template>
             </span>
-            <button type="button" class="md3e-btn md3e-btn--tonal md3e-btn--sm" @click="openDirDialog">切换目录</button>
-          </div>
+            <template #action>
+              <UiButton variant="tonal" size="sm" @click="openDirDialog">切换目录</UiButton>
+            </template>
+          </UiAlert>
 
-          <div v-else-if="displayedItems.length === 0" class="md3e-alert">没有符合当前筛选条件的记录。</div>
+          <UiAlert v-else-if="displayedItems.length === 0" tone="info">没有符合当前筛选条件的记录。</UiAlert>
 
           <div v-else class="conversation-grid">
             <OverviewConversationCard
