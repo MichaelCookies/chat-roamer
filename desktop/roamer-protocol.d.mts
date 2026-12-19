@@ -54,3 +54,7 @@ export function mergeDesktopPrefsPatch(
     localStorageMigrated?: boolean;
   } | null | undefined,
 ): NormalizedDesktopPrefsRecord;
+
+export function shouldResetCloseListenerOnNavigation(
+  nav: { isMainFrame?: boolean; isInPlace?: boolean } | null | undefined,
+): boolean;

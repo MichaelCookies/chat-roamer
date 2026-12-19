@@ -7,6 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { validatePluginManifest } from "../core/plugin-manifest";
+import { PRODUCT } from "../shared/product";
 import { isScratchConversation, isScratchWorkspacePath } from "../shared/scratch-workspace";
 import {
   buildProxiedApiHeaders,
@@ -849,8 +850,8 @@ test("远程更新日志 JSON 热更卡片参数、剥离危险协议动作并�
       return {
         schemaVersion: 1,
         releases: {
-          "1.3.0": {
-            noticeId: "1.3.0-hotfix-2",
+          [PRODUCT.version]: {
+            noticeId: `${PRODUCT.version}-hotfix-2`,
             autoPopup: true,
             dialogTitle: "{productName} {version} 远程热更公告",
             subtitle: "由远程 JSON 动态下发的更新导语",
@@ -898,9 +899,9 @@ test("远程更新日志 JSON 热更卡片参数、剥离危险协议动作并�
   assert.equal(remoteRes.status, 200);
   const remoteCard = JSON.parse(remoteRes.text);
   assert.equal(remoteCard.source, "remote");
-  assert.equal(remoteCard.noticeId, "1.3.0-hotfix-2");
+  assert.equal(remoteCard.noticeId, `${PRODUCT.version}-hotfix-2`);
   assert.equal(remoteCard.dismissLabel, "开始体验");
-  assert.match(remoteCard.dialogTitle, /1\.3\.0 远程热更公告$/);
+  assert.match(remoteCard.dialogTitle, new RegExp(`${PRODUCT.version.replace(/\./g, "\\.")} 远程热更公告$`));
   assert.equal(remoteCard.items.length, 3);
   assert.equal(remoteCard.items[0].action, "open:plugins");
   assert.equal(remoteCard.items[1].isExternalUrl, true);
@@ -916,7 +917,7 @@ test("远程更新日志 JSON 热更卡片参数、剥离危险协议动作并�
   assert.equal(cachedRes.status, 200);
   const cachedCard = JSON.parse(cachedRes.text);
   assert.equal(cachedCard.source, "cache");
-  assert.equal(cachedCard.noticeId, "1.3.0-hotfix-2");
+  assert.equal(cachedCard.noticeId, `${PRODUCT.version}-hotfix-2`);
 
   // 3. 清除缓存后再次超时：平滑回退打包内置的 shared/release-notes.json
   fs.rmSync(path.join(dataDir, "release-feed-cache.json"), { force: true });

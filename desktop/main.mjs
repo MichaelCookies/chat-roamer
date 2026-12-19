@@ -14,6 +14,7 @@ import {
   ROAMER_APP_ORIGIN_URL,
   ROAMER_SCHEME,
   sanitizeMigratedLocalStorage,
+  shouldResetCloseListenerOnNavigation,
 } from "./roamer-protocol.mjs";
 
 function resolveUnpackedDistDir(appPath, isPackaged) {
@@ -843,7 +844,12 @@ async function ensureWindow() {
   });
 
   closePromptListenerReady = false;
-  mainWindow.webContents.on("did-start-loading", () => {
+  mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+    if (shouldResetCloseListenerOnNavigation({ isMainFrame, isInPlace })) {
+      closePromptListenerReady = false;
+    }
+  });
+  mainWindow.webContents.on("render-process-gone", () => {
     closePromptListenerReady = false;
   });
 

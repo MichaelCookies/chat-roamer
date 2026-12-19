@@ -555,3 +555,12 @@ export function mergeDesktopPrefsPatch(prevRecord, patch) {
         : prev.localStorageMigrated,
   };
 }
+
+/**
+ * 仅在主框架发生真正的跨文档导航/重载（isMainFrame && !isInPlace）时重置关闭监听就绪标记；
+ * Vue Router 页内路由跳转（history.pushState / replaceState）及子框架导航绝不误清 closePromptListenerReady。
+ */
+export function shouldResetCloseListenerOnNavigation(nav) {
+  if (!nav || typeof nav !== "object") return false;
+  return Boolean(nav.isMainFrame) && !Boolean(nav.isInPlace);
+}
