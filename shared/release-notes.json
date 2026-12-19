@@ -1,6 +1,66 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.3": {
+      "noticeId": "1.3.3",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "新增跨助手新建对话、Codex 原生对话改名与工作区显示别名，完善多源模型别名目录并修复阅读页协作同步问题。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "mcp-create-conversation",
+          "title": "MCP 支持跨助手新建对话",
+          "summary": "新增显式授权的跨助手新建对话工具，复用统一目录、档案与模型参数校验，并修复命令桥接中断时重复拉起新会话的风险。",
+          "badge": "新增"
+        },
+        {
+          "id": "native-rename-and-workspace-alias",
+          "title": "支持 Codex 原生对话改名与项目显示别名",
+          "summary": "Codex 对话支持在卡片、阅读页与 MCP 中直接修改底层会话标题；各来源工作区均支持设置应用内显示别名并随时恢复默认目录名，不改动本地磁盘文件夹。",
+          "badge": "新增"
+        },
+        {
+          "id": "model-catalog-and-reliability",
+          "title": "完善四源模型别名目录与多配置构建隔离",
+          "summary": "补全各助手正式模型名与 1M 长上下文显示保真，修复空历史会话误填默认模型、自定义名称回退及切换打包配置时的插件残留问题。",
+          "badge": "改进"
+        },
+        {
+          "id": "reader-tail-sync-fix",
+          "title": "修复阅读页协作尾卡重复气泡与外部任务同步延迟",
+          "summary": "后台运行中的提问写入正文后不再重复渲染纯文本气泡，阅读页空闲时也会定期轻量同步外部协作队列状态。",
+          "badge": "修复"
+        }
+      ]
+    },
+    "1.3.2": {
+      "noticeId": "1.3.2",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "修复托盘唤醒确认框残影，统一全局模型标签状态机，并完成主题引擎三层契约自动派生与校验。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "tray-wake-ghost-fix",
+          "title": "修复托盘唤醒后关闭确认弹窗闪现残影",
+          "summary": "选择最小化到托盘或直接退出时立即跳过退场过渡并关闭弹窗，等待干净画面帧提交后再隐藏窗口，消除从系统托盘唤醒时的旧弹窗闪烁。",
+          "badge": "修复"
+        },
+        {
+          "id": "model-label-state-machine",
+          "title": "统一全局模型与参数显示名称状态机",
+          "summary": "在「设置」中「渲染本人消息 Markdown」下方新增「显示原始模型名」主开关，底部参数选择器按钮同步作为快捷入口；统一驱动消息卡片徽章、尾部运行中任务卡片、选择器收起态按钮与展开列表。",
+          "badge": "改进"
+        },
+        {
+          "id": "theme-contract-engine",
+          "title": "建立三层主题契约并由引擎统一派生校验",
+          "summary": "将全站基础控件表面与几何槽位收口至 Tier 2 契约层，由主题引擎依据正交工艺参数自动派生、完整性校验并下发全部变量与能力属性，主题包无需维护任何底层变量状态。",
+          "badge": "架构"
+        }
+      ]
+    },
     "1.3.1": {
       "noticeId": "1.3.1",
       "autoPopup": true,
