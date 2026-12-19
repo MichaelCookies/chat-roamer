@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, reactive, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationDetail, ExporterOptionSpec, ExporterPluginSummary, SourcePluginSummary } from "../../../shared/types";
 import { useAppToasts } from "../../composables/useAppToasts";
@@ -79,6 +79,10 @@ async function openExternalClient() {
 const titleHeadingRef = ref<HTMLElement | null>(null);
 const titleExpanded = ref(false);
 const titleOverflows = ref(false);
+const folderRowRef = ref<HTMLElement | null>(null);
+const folderTextRef = ref<HTMLElement | null>(null);
+const folderExpanded = ref(false);
+const folderOverflows = ref(false);
 const sysInstOpen = ref(false);
 const cwdCopied = ref(false);
 const exportMenuOpen = ref(false);
@@ -87,6 +91,9 @@ const exportBusy = ref(false);
 const exportError = ref("");
 const exporterOptions = reactive<Record<string, Record<string, boolean>>>({});
 let titleResizeObserver: ResizeObserver | null = null;
+let folderResizeObserver: ResizeObserver | null = null;
+
+const folderDisplayText = computed(() => workspaceAlias.value || props.detail.cwd || "");
 
 const lastUpdatedText = computed(() => {
   const iso = props.detail.endedAt || props.detail.updatedAt || props.detail.lastActivityAt;
@@ -132,6 +139,27 @@ function attachTitleObserver() {
 function toggleTitleExpanded() {
   titleExpanded.value = !titleExpanded.value;
   if (!titleExpanded.value) void nextTick(measureTitleOverflow);
+}
+
+function measureFolderOverflow() {
+  const el = folderTextRef.value;
+  if (!el) { folderOverflows.value = false; return; }
+  if (!folderExpanded.value) folderOverflows.value = el.scrollWidth > el.clientWidth + 1;
+}
+
+function attachFolderObserver() {
+  folderResizeObserver?.disconnect();
+  folderResizeObserver = null;
+  if (typeof ResizeObserver === "undefined" || !folderTextRef.value) return;
+  folderResizeObserver = new ResizeObserver(measureFolderOverflow);
+  folderResizeObserver.observe(folderTextRef.value);
+  if (folderRowRef.value) folderResizeObserver.observe(folderRowRef.value);
+  measureFolderOverflow();
+}
+
+function toggleFolderExpanded() {
+  folderExpanded.value = !folderExpanded.value;
+  if (!folderExpanded.value) void nextTick(measureFolderOverflow);
 }
 
 function copyCwd() {
@@ -202,9 +230,24 @@ watch(() => props.detail.id, () => {
   sysInstOpen.value = false;
   titleExpanded.value = false;
   titleOverflows.value = false;
+  folderExpanded.value = false;
+  folderOverflows.value = false;
+});
+
+watch(folderDisplayText, () => {
+  folderExpanded.value = false;
+  void nextTick(attachFolderObserver);
 });
 
 watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachTitleObserver); }, { immediate: true });
+watch([folderRowRef, folderTextRef, folderDisplayText], () => { void nextTick(attachFolderObserver); }, { immediate: true });
+
+onBeforeUnmount(() => {
+  titleResizeObserver?.disconnect();
+  titleResizeObserver = null;
+  folderResizeObserver?.disconnect();
+  folderResizeObserver = null;
+});
 </script>
 
 <template>
@@ -230,15 +273,6 @@ watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachT
           @click="toggleTitleExpanded"
         >
           <UiIcon name="chevron-down" :size="20" class="md3e-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
-        </UiIconButton>
-        <UiIconButton
-          v-if="canRenameConversation"
-          size="sm"
-          aria-label="重命名对话"
-          title="重命名对话"
-          @click="emit('openRename')"
-        >
-          <UiIcon name="edit" :size="16" />
         </UiIconButton>
       </div>
 
@@ -376,27 +410,59 @@ watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachT
         <span>临时对话（无绑定工程目录）</span>
       </span>
     </div>
-    <div v-else-if="detail.cwd" class="reader-folder-row">
+    <div v-else-if="detail.cwd" ref="folderRowRef" class="reader-folder-row">
       <span class="reader-folder-label">
         <UiIcon name="folder" :size="15" />
         <span>项目文件夹</span>
       </span>
       <UiChip
         variant="folder"
-        :title="cwdCopied ? '已复制项目文件夹路径' : (workspaceAlias ? `${detail.cwd}（点击复制路径）` : '点击复制项目文件夹路径')"
-        @click="copyCwd"
+        :interactive="false"
+        :class="{ 'is-expanded': folderExpanded }"
+        :title="workspaceAlias ? detail.cwd : (folderOverflows && !folderExpanded ? detail.cwd : undefined)"
       >
-        <span>{{ workspaceAlias || detail.cwd }}</span>
-        <UiIcon :name="cwdCopied ? 'check' : 'copy'" :size="13" />
+        <span
+          ref="folderTextRef"
+          class="reader-folder-text"
+          :class="{ 'is-collapsed': !folderExpanded }"
+        >{{ folderDisplayText }}</span>
+        <UiIconButton
+          v-if="folderOverflows || folderExpanded"
+          size="xs"
+          class="reader-folder-expand-btn"
+          :aria-expanded="folderExpanded"
+          :aria-label="folderExpanded ? '收起完整路径' : '展开完整路径'"
+          :title="folderExpanded ? '收起完整路径' : '展开完整路径'"
+          @click="toggleFolderExpanded"
+        >
+          <UiIcon
+            name="chevron-down"
+            :size="15"
+            class="md3e-disclosure-chevron"
+            :style="folderExpanded ? 'transform: rotate(180deg)' : ''"
+          />
+        </UiIconButton>
       </UiChip>
-      <UiIconButton
-        size="sm"
-        :aria-label="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
-        :title="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
-        @click="emit('openRenameWorkspace')"
-      >
-        <UiIcon name="edit" :size="14" />
-      </UiIconButton>
+      <div class="reader-folder-actions">
+        <UiIconButton
+          size="sm"
+          class="reader-folder-action-btn"
+          :aria-label="cwdCopied ? '已复制项目文件夹路径' : '复制项目文件夹路径'"
+          :title="cwdCopied ? '已复制项目文件夹路径' : '复制项目文件夹路径'"
+          @click="copyCwd"
+        >
+          <UiIcon :name="cwdCopied ? 'check' : 'copy'" :size="14" />
+        </UiIconButton>
+        <UiIconButton
+          size="sm"
+          class="reader-folder-action-btn"
+          :aria-label="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
+          :title="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
+          @click="emit('openRenameWorkspace')"
+        >
+          <UiIcon name="edit" :size="14" />
+        </UiIconButton>
+      </div>
     </div>
 
     <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">

@@ -47,11 +47,12 @@ function formatCwdShort(item: ConversationSummary): string {
             v-if="canRenameConversation"
             variant="surface"
             size="sm"
+            class="conversation-card-edit"
             title="重命名对话"
             aria-label="重命名对话"
             @click.prevent.stop="emit('renameConversation', item)"
           >
-            <UiIcon name="edit" :size="15" style="opacity: 0.72" />
+            <UiIcon name="edit" :size="15" style="opacity: 0.78" />
           </UiIconButton>
           <UiIconButton
             variant="surface"

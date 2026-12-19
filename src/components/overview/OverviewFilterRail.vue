@@ -178,7 +178,13 @@ function onFilesChanged(files: FileList | null) {
         >
           <div class="overview-rail-caption">工作区目录</div>
           <div class="overview-rail-list" role="listbox" aria-label="工作区目录筛选">
-            <div v-for="ws in workspaceGroups" :key="ws.id" class="overview-rail-row" role="presentation">
+            <div
+              v-for="ws in workspaceGroups"
+              :key="ws.id"
+              class="overview-rail-row"
+              :class="{ 'has-edit': ws.id !== 'all' && ws.id !== '__none__' }"
+              role="presentation"
+            >
               <UiNavItem
                 variant="rail"
                 role="option"

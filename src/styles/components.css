@@ -1280,6 +1280,8 @@
   .md3e-icon-trigger {
     width: 32px;
     height: 32px;
+    padding: 0;
+    flex-shrink: 0;
     border: 0;
     border-radius: var(--m3-shape-full);
     background: transparent;

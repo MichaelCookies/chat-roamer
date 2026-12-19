@@ -152,7 +152,8 @@
       background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
       color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
   }
-  .overview-rail-item:hover {
+  .overview-rail-item:hover,
+  .overview-rail-row:hover > .overview-rail-item:not(.is-active) {
     background-color: color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
     color: var(--m3-on-surface);
   }
@@ -174,32 +175,44 @@
   }
   .overview-rail-item-count {
     flex-shrink: 0;
+    min-width: 18px;
+    text-align: end;
     font-size: 12px;
     opacity: 0.78;
+    transition: opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
   }
   .overview-rail-row {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 2px;
     min-width: 0;
   }
   .overview-rail-row > .overview-rail-item {
-    flex: 1 1 0;
+    width: 100%;
     min-width: 0;
   }
   .overview-rail-edit-btn {
-    flex-shrink: 0;
+    position: absolute;
+    inset-inline-end: 4px;
+    inset-block: 0;
+    margin-block: auto;
+    width: 26px;
+    height: 26px;
     opacity: 0;
-    transition: opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    pointer-events: none;
+    transition:
+      opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
+      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
+      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
   }
-  .overview-rail-row:hover .overview-rail-edit-btn,
-  .overview-rail-row:focus-within .overview-rail-edit-btn {
+  .overview-rail-row.has-edit:hover .overview-rail-item-count,
+  .overview-rail-row.has-edit:has(:focus-visible) .overview-rail-item-count {
+    opacity: 0;
+  }
+  .overview-rail-row.has-edit:hover .overview-rail-edit-btn,
+  .overview-rail-row.has-edit:has(:focus-visible) .overview-rail-edit-btn {
     opacity: 1;
-  }
-  @media (hover: none) {
-    .overview-rail-edit-btn {
-      opacity: 0.72;
-    }
+    pointer-events: auto;
   }
   .overview-rail-cli-check {
     width: 100%;
@@ -656,11 +669,29 @@
     gap: 12px;
   }
   .conversation-card-actions {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
     margin: -6px -8px 0 0;
     flex-shrink: 0;
+  }
+  .conversation-card-edit {
+    position: absolute;
+    inset-inline-end: calc(100% + 2px);
+    inset-block: 0;
+    margin-block: auto;
+    background-color: var(--ui-card-hover-bg);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+    transition:
+      opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
+      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+  }
+  .conversation-card:hover .conversation-card-edit,
+  .conversation-card:has(:focus-visible) .conversation-card-edit {
+    opacity: 1;
+    pointer-events: auto;
   }
   .conversation-card-star {
     flex-shrink: 0;
