@@ -52,6 +52,10 @@
     color: inherit;
     text-decoration: none;
   }
+  a,
+  img {
+    -webkit-user-drag: none;
+  }
   button,
   input,
   textarea,

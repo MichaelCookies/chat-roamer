@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import { writeClipboard } from "../lib/markdown";
 import { useHeaderContext } from "../stores/header-context";
@@ -173,15 +173,16 @@ onBeforeUnmount(() => {
             </span>
           </UiIconButton>
         </template>
-        <RouterLink
+        <UiIconButton
           v-else
-          :to="activeSourceId ? `/source/${activeSourceId}` : '/'"
+          variant="bare"
           class="header-back-btn"
           :title="`返回 ${activePlugin?.name || '列表'}`"
           aria-label="返回列表"
+          @click="router.push(activeSourceId ? `/source/${activeSourceId}` : '/')"
         >
           <UiIcon name="arrow-left" :size="18" />
-        </RouterLink>
+        </UiIconButton>
 
         <div ref="switcherRef" class="source-switcher-wrap">
           <UiChip

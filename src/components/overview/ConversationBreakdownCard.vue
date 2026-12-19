@@ -157,6 +157,7 @@ const displayedItems = computed(() =>
         v-for="row in displayedItems"
         :key="row.id"
         :to="`/read/${plugin.id}/${row.id}`"
+        draggable="false"
         class="breakdown-row"
         :title="row.cwd ? `${row.title} (${row.cwd})` : row.title"
       >

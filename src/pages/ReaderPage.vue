@@ -22,7 +22,7 @@ import { useReaderCollaboration } from "../composables/useReaderCollaboration";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
 import { resolveProgressKey } from "../lib/progress";
-import { getAppScrollEl, getAppScrollTop, scrollAppBy, scrollAppTo } from "../lib/scroll-viewport";
+import { getAppScrollEl, getAppScrollTop, scrollAppTo } from "../lib/scroll-viewport";
 import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
@@ -262,21 +262,11 @@ async function printConversation() {
   window.print();
 }
 
-async function openFloatingComposer() {
+function openFloatingComposer() {
   if (!detail.value || !isLocalAssistant.value) return;
-  const wasNearTail = viewport.isScrolledNearTail(220);
-  const prevDockHeight = floatingRef.value?.offsetHeight ?? 54;
   viewport.tocOpen.value = false;
   viewport.viewMenuOpen.value = false;
   composerOpen.value = true;
-  if (wasNearTail) {
-    await nextTick();
-    const nextDockHeight = floatingRef.value?.offsetHeight ?? prevDockHeight;
-    const delta = nextDockHeight - prevDockHeight;
-    if (delta > 12) {
-      scrollAppBy(0, delta);
-    }
-  }
 }
 
 function toggleFloatingComposer() {
@@ -286,7 +276,7 @@ function toggleFloatingComposer() {
     collab.userPickedSendMode.value = false;
     return;
   }
-  void openFloatingComposer();
+  openFloatingComposer();
 }
 
 function openReferencePreview(title: string, subtitle: string, instructionText: string, references: MailReference[]) {

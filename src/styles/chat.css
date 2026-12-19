@@ -867,6 +867,11 @@
     pointer-events: auto;
   }
   .reader-toc-popover {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    margin-inline: auto;
     display: flex;
     flex-direction: column;
     width: min(400px, calc(100vw - 32px));
@@ -957,6 +962,11 @@
   }
 
   .reader-composer-popover {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    margin-inline: auto;
     width: min(820px, 100%);
     border-radius: var(--m3-shape-xl);
     box-shadow: var(--m3-shadow-dialog);
@@ -1425,6 +1435,12 @@
 
   /* 底部黏合双胶囊提示槽（置于悬浮工具栏上方，支持单胶囊 18px 或双胶囊 6px 内角黏合） */
   .reader-float-pill-group {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 10px);
+    margin-inline: auto;
+    width: fit-content;
     display: inline-flex;
     align-items: center;
     justify-content: center;

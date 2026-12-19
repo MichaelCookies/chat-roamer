@@ -35,6 +35,7 @@ function formatCwdShort(item: ConversationSummary): string {
   <UiCard
     :as="RouterLink"
     :to="`/read/${item.source}/${item.id}`"
+    draggable="false"
     shape="xl"
     interactive
     class="conversation-card"
