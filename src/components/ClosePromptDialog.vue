@@ -13,6 +13,7 @@ const emit = defineEmits<{
 }>();
 
 const theme = useTheme();
+const dialogCompRef = ref<InstanceType<typeof UiDialog> | null>(null);
 const rememberChoice = ref(false);
 const selectedAction = ref<"tray" | "quit">("tray");
 
@@ -37,6 +38,9 @@ watch(
 );
 
 function submit(action: "tray" | "quit" | "cancel") {
+  if (action === "tray" || action === "quit") {
+    dialogCompRef.value?.closeImmediately();
+  }
   emit("choose", {
     action,
     remember: action === "cancel" ? false : rememberChoice.value,
@@ -56,6 +60,7 @@ function onDialogKeyDown(event: KeyboardEvent) {
 
 <template>
   <UiDialog
+    ref="dialogCompRef"
     variant="confirm"
     :open="open"
     aria-labelledby="close-prompt-title"

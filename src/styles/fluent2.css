@@ -47,321 +47,20 @@
 }
 
 @layer base {
-  html[data-focus-ring="fluent-dual-ring"] :focus-visible {
-    outline: 2px solid var(--m3-on-surface);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 1px var(--m3-surface);
-  }
-
   html[data-control-chrome="fluent"] .page-main h1,
   html[data-control-chrome="fluent"] .page-main h2,
   html[data-control-chrome="fluent"] .page-main h3 {
     letter-spacing: -0.015em;
   }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) {
-    --ui-flyout-bg: color-mix(in srgb, var(--craft-menu-surface) 96%, transparent);
-    --ui-flyout-border-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
-    --ui-flyout-padding: 5px;
-    --ui-flyout-backdrop: blur(var(--m3-backdrop-blur)) saturate(165%);
-    --ui-flyout-split-inner-radius: var(--m3-flyout-radius);
-  }
-
-  html[data-surface-material="flat"] {
-    --ui-flyout-bg: var(--craft-menu-surface);
-    --ui-flyout-border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-    --ui-flyout-backdrop: none;
-  }
-
-  html[data-control-chrome="fluent"] {
-    --ui-menu-check-display: none;
-  }
 }
 
 @layer components {
-  /* 1. 表面与卡片材质（mica 半透叠层 / flat 纯平纸面，零阴影 + 1px 细描边） */
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card {
-    border-radius: var(--m3-flyout-radius);
-    border: var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) var(--m3-card-opacity),
-      transparent
-    );
-    box-shadow: none;
-    transition:
-      border-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
-  }
-
-  html[data-surface-material="flat"] .md3e-card {
-    border-color: color-mix(in srgb, var(--m3-on-surface) 12%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-md {
-    border-radius: var(--m3-shape-md);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-lg,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--shape-xl {
-    border-radius: var(--m3-flyout-radius);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--interactive:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 92%,
-      transparent
-    );
-    border-color: color-mix(in srgb, var(--m3-on-surface) 13%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"])[data-theme-variant="dark"] .md3e-card--interactive:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container) 88%,
-      transparent
-    );
-    border-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-card--selected {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-primary) 8%,
-      var(--m3-surface-container-lowest)
-    );
-    color: var(--m3-on-surface);
-    border-color: var(--craft-card-selected-border);
-    box-shadow: inset 0 0 0 1px var(--craft-card-selected-border);
-  }
-
-  /* 2. 紧凑桌面控件族（data-control-chrome="fluent"） */
-  html[data-control-chrome="fluent"] .md3e-btn {
-    min-height: 32px;
-    border-radius: var(--m3-control-radius);
-    font-weight: 500;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-btn--sm {
-    min-height: 30px;
-    padding: 0 12px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-btn--filled {
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
-    border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
-    border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
-    font-weight: 600;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-btn--tonal,
-  html[data-control-chrome="fluent"] .md3e-btn--outlined {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 82%,
-      transparent
-    );
-    color: var(--m3-on-surface);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
-    border-bottom-color: color-mix(in srgb, var(--m3-on-surface) 16%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-btn--icon {
-    width: 32px;
-    min-width: 32px;
-    height: 32px;
-    min-height: 32px;
-    border-radius: var(--m3-control-radius);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-btn--icon.md3e-btn--sm {
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-    min-height: 28px;
-  }
-
+  /* 1. 紧凑复制按钮尺寸微调（其余基础控件视觉属性已全部收口至主题引擎派生的 Tier 2 --ui-* 契约） */
   html[data-control-chrome="fluent"] .md3e-btn--icon.md3e-btn--sm.chat-copy-btn {
     width: 24px;
     min-width: 24px;
     height: 24px;
     min-height: 24px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-btn {
-    gap: 1px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-leading,
-  html[data-control-chrome="fluent"] .md3e-split-trailing {
-    height: 32px;
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
-    border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
-    border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-leading {
-    border-radius: var(--m3-control-radius) 0 0 var(--m3-control-radius);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-trailing {
-    width: 32px;
-    border-radius: 0 var(--m3-control-radius) var(--m3-control-radius) 0;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-leading:hover:not(:disabled),
-  html[data-control-chrome="fluent"] .md3e-split-leading:active:not(:disabled) {
-    border-radius: var(--m3-control-radius) 0 0 var(--m3-control-radius);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-split-trailing:hover:not(:disabled),
-  html[data-control-chrome="fluent"] .md3e-split-trailing.is-open {
-    border-radius: 0 var(--m3-control-radius) var(--m3-control-radius) 0;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-chip {
-    min-height: 30px;
-    padding: 0 12px;
-    border-radius: var(--m3-control-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 76%,
-      transparent
-    );
-    color: var(--m3-on-surface);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-chip:hover {
-    background-color: var(--m3-surface-container-lowest);
-    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-chip.is-active {
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
-    border-color: var(--m3-primary);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-badge {
-    height: 24px;
-    padding: 0 8px;
-    border-radius: var(--m3-control-radius);
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-badge--tone-neutral,
-  html[data-control-chrome="fluent"] .md3e-badge--tone-tertiary,
-  html[data-control-chrome="fluent"] .md3e-badge--tone-secondary {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
-    color: var(--m3-on-surface-variant);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-badge--tone-primary {
-    background-color: color-mix(in srgb, var(--m3-primary) 12%, transparent);
-    color: var(--m3-primary);
-  }
-
-  /* 槽式 Segmented 分段滑块（浅底内凹槽 + 浮起亮滑块） */
-  html[data-control-chrome="fluent"] .md3e-connected-group {
-    padding: 3px;
-    gap: 2px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-connected-item {
-    --connected-pill-radius: var(--m3-control-radius);
-    height: 28px;
-    padding: 0 12px;
-    border-radius: var(--m3-control-radius);
-    background: transparent;
-    color: var(--m3-on-surface-variant);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-connected-item--sm {
-    height: 26px;
-    padding: 0 10px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-connected-item:first-child,
-  html[data-control-chrome="fluent"] .md3e-connected-item:last-child {
-    border-radius: var(--m3-control-radius);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-connected-item:hover:not(.is-active):not(:disabled) {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 4.5%, transparent);
-    color: var(--m3-on-surface);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-connected-item.is-active {
-    background-color: var(--m3-surface-container-lowest);
-    color: var(--m3-on-surface);
-    font-weight: 600;
-    box-shadow:
-      0 1px 3px color-mix(in srgb, var(--m3-scrim) 10%, transparent),
-      inset 0 0 0 1px color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
-  }
-
-  html[data-control-chrome="fluent"][data-theme-variant="dark"] .md3e-connected-item.is-active {
-    background-color: var(--m3-surface-container-high);
-  }
-
-  /* 表单 TextBox：底缘无障碍描边 + 零抖动 2px 焦点底线 */
-  html[data-control-chrome="fluent"] .md3e-input,
-  html[data-control-chrome="fluent"] .md3e-textarea,
-  html[data-control-chrome="fluent"] .md3e-stepper {
-    border-radius: var(--m3-control-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
-    border-bottom-color: var(--craft-control-bottom-stroke);
-    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-input:focus,
-  html[data-control-chrome="fluent"] .md3e-textarea:focus {
-    background-color: var(--craft-input-fill);
-    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-    border-bottom-color: var(--m3-primary);
-    box-shadow: inset 0 -1px 0 0 var(--m3-primary);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-stepper-btn {
-    border-radius: var(--m3-control-radius);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable {
-    border-radius: var(--m3-shape-md);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) var(--m3-card-opacity),
-      transparent
-    );
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 92%,
-      transparent
-    );
-    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-selectable.is-selected {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-primary) 9%,
-      var(--m3-surface-container-lowest)
-    );
-    border-color: var(--craft-card-selected-border);
-    box-shadow: inset 0 0 0 1px var(--craft-card-selected-border);
   }
 
   /* ToggleSwitch（40×20 实心胶囊 + KnobPressed 纯 GPU 横向弹性拉伸微动效） */
@@ -502,36 +201,21 @@
     stroke-width: 3.4;
   }
 
-  /* 浮层菜单表面与左侧垂直居中 3px × 16px 圆角短胶囊指示器 */
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-menu-surface,
+  /* Toast 卡片表面与菜单选中态左侧垂直居中 3px × 16px 圆角短胶囊指示器 */
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .app-toast-card {
-    padding: 5px;
+    padding: var(--ui-flyout-padding);
     border-radius: var(--m3-flyout-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
-    background-color: color-mix(in srgb, var(--craft-menu-surface) 88%, transparent);
-    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(165%);
+    border: var(--ui-flyout-border-width) solid var(--ui-flyout-border-color);
+    background-color: var(--ui-flyout-bg);
+    backdrop-filter: var(--ui-flyout-backdrop);
     box-shadow: var(--m3-shadow-menu);
-  }
-
-  html[data-surface-material="flat"] .md3e-menu-surface,
-  html[data-surface-material="flat"] .app-toast-card {
-    background-color: var(--craft-menu-surface);
-    border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-    backdrop-filter: none;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-menu-item {
-    position: relative;
-    min-height: 34px;
-    padding: 6px 12px;
-    border-radius: var(--m3-control-radius);
   }
 
   html[data-control-chrome="fluent"] .md3e-menu-item.is-selected,
   html[data-control-chrome="fluent"] .md3e-menu-item.is-active,
   html[data-control-chrome="fluent"] .md3e-menu-item[aria-selected="true"] {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent);
-    font-weight: 600;
+    background-color: var(--ui-menu-item-selected-bg);
+    font-weight: var(--ui-menu-item-selected-weight);
   }
 
   html[data-control-chrome="fluent"] .md3e-menu-item.is-selected::before,
@@ -550,80 +234,14 @@
       var(--m3-motion-effect-default) both;
   }
 
-  /* ContentDialog（叠层弹窗 + 底部轻分隔操作栏） */
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog {
-    border-radius: var(--m3-flyout-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
-    background-color: var(--m3-surface);
-    box-shadow: var(--m3-shadow-dialog);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog::backdrop {
-    background: color-mix(in srgb, var(--m3-scrim) 36%, transparent);
-    backdrop-filter: none;
-  }
-
   html[data-control-chrome="fluent"] .md3e-dialog-title {
     font-size: 18px;
     font-weight: 600;
   }
 
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-dialog-actions {
-    padding: 14px 24px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 55%,
-      transparent
-    );
-  }
-
-  /* WinUI 3 CheckBox (20×20px, 4px 圆角) 与 RadioButton 规范形态 */
-  html[data-control-chrome="fluent"] .md3e-checkbox {
-    gap: 8px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-checkbox-input {
-    width: 20px;
-    height: 20px;
-    border-radius: var(--m3-control-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 44%, transparent);
-    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-checkbox:hover .md3e-checkbox-input:not(:checked):not(:disabled) {
-    border-color: color-mix(in srgb, var(--m3-on-surface) 58%, transparent);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--craft-input-fill));
-  }
-
-  html[data-control-chrome="fluent"] .md3e-checkbox-input:checked {
-    border-color: var(--m3-primary);
-    background-color: var(--m3-primary);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-checkbox-input::after {
-    inset: 2px;
-  }
-
   html[data-control-chrome="fluent"] .md3e-radio-row {
     border-radius: var(--m3-control-radius);
     min-height: 38px;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-radio-input {
-    border-width: 1px;
-    border-color: color-mix(in srgb, var(--m3-on-surface) 44%, transparent);
-    background-color: color-mix(in srgb, var(--craft-input-fill) 86%, transparent);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-radio-input:checked {
-    border-width: 5px;
-    border-color: var(--m3-primary);
-    background-color: var(--m3-on-primary);
-  }
-
-  html[data-control-chrome="fluent"] .md3e-radio-input::after {
-    display: none;
   }
 
   /* WinUI 3 ContentDialog 布局（data-dialog-layout="command-bar"） */
@@ -666,8 +284,7 @@
     border-radius: var(--m3-control-radius);
   }
 
-  /* SettingsExpander 折叠面板与代码块 */
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-disclosure,
+  /* 代码块与表格表面 */
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .article-prose .md-code-block,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .article-prose .md-table-wrap {
     border-radius: var(--m3-flyout-radius);
@@ -688,11 +305,6 @@
   html[data-control-chrome="fluent"] .article-prose .md-code-copy {
     border-radius: var(--m3-control-radius);
     border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-alert {
-    border-radius: var(--m3-flyout-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
   }
 
   html[data-control-chrome="fluent"] .md3e-seg-first {

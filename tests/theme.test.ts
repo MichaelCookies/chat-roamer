@@ -17,6 +17,7 @@ import {
   fluentWindowsBlueTheme,
   resolveCounterpartThemeId,
   themesForPack,
+  validateCssVarReferences,
 } from "../shared/theme";
 
 const HEX_6_RE = /^#[0-9A-F]{6}$/;
@@ -214,13 +215,18 @@ test("src CSS & templates reference only declared theme variables, contain zero 
   const srcFiles = walkFiles(srcDir, [".css", ".vue", ".ts"]);
 
   const undeclared: string[] = [];
-  const varRefRe = /var\(\s*(--(?:m3|app|craft)-[a-z0-9-]+)\s*[,)]/g;
   for (const file of srcFiles) {
+    const rel = path.relative(process.cwd(), file);
     const text = fs.readFileSync(file, "utf-8");
+    if (file.endsWith(".css") || file.endsWith(".vue")) {
+      validateCssVarReferences(rel, text);
+      continue;
+    }
+    const varRefRe = /var\(\s*(--(?:m3|app|craft|ui)-[a-z0-9-]+)\s*[,)]/g;
     let m: RegExpExecArray | null;
     while ((m = varRefRe.exec(text)) !== null) {
       if (!ALL_DECLARED_CSS_VARS.has(m[1])) {
-        undeclared.push(`${path.relative(process.cwd(), file)}: ${m[1]}`);
+        undeclared.push(`${rel}: ${m[1]}`);
       }
     }
   }
@@ -260,10 +266,6 @@ test("src CSS & templates reference only declared theme variables, contain zero 
     fluentCss.includes("@layer components"),
     "fluent2.css must override @layer components",
   );
-  assert.ok(
-    fluentCss.includes("@layer layout"),
-    "fluent2.css must override @layer layout",
-  );
 });
 
 test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
@@ -275,14 +277,27 @@ test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
     ".md3e-model-grouped-menu",
     ".release-notes-item",
     ".release-notes-badge",
+    ".md3e-card",
+    ".md3e-chip",
+    ".md3e-badge",
+    ".md3e-connected-group",
+    ".md3e-connected-item",
+    ".md3e-input",
+    ".md3e-textarea",
+    ".md3e-checkbox-input",
+    ".md3e-radio-input",
+    ".md3e-alert",
   ]) {
+    const re = new RegExp(`${bannedSelector.replace(/\./g, "\\.")}(?:--[A-Za-z0-9_-]+)?(?![A-Za-z0-9_-])`);
     assert.ok(
-      !fluentCss.includes(bannedSelector),
-      `fluent2.css 违反依赖倒置规范，不得反向点名业务组件选择器：${bannedSelector}`,
+      !re.test(fluentCss),
+      `fluent2.css 违反依赖倒置规范，不得反向点名已收口组件选择器：${bannedSelector}`,
     );
   }
 
   const baseCss = fs.readFileSync(path.resolve("src/styles/base.css"), "utf-8");
+  validateCssVarReferences("src/styles/base.css", baseCss);
+  const compiledTokens = compileThemeCss(fluentWindowsBlueTheme);
   for (const uiToken of [
     "--ui-flyout-bg",
     "--ui-flyout-border-color",
@@ -290,10 +305,14 @@ test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
     "--ui-flyout-backdrop",
     "--ui-flyout-split-inner-radius",
     "--ui-menu-check-display",
+    "--ui-card-bg-lowest",
+    "--ui-card-hover-overlay-opacity",
+    "--ui-segmented-item-radius",
+    "--ui-field-focus-shadow",
   ]) {
     assert.ok(
-      baseCss.includes(uiToken),
-      `base.css 缺少基线语义令牌声明：${uiToken}`,
+      compiledTokens.includes(`${uiToken}:`),
+      `theme engine compileThemeCss() 缺少 Tier 2 契约令牌输出：${uiToken}`,
     );
   }
 

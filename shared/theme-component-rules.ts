@@ -112,6 +112,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-control-radius",
       "--m3-weight-label",
     ],
+    uiContractVars: ["--ui-btn-min-height", "--ui-btn-sm-min-height", "--ui-btn-sm-padding-x", "--ui-btn-radius", "--ui-btn-weight", "--ui-btn-filled-border", "--ui-btn-filled-border-bottom", "--ui-btn-filled-weight", "--ui-btn-tonal-bg", "--ui-btn-tonal-color", "--ui-btn-tonal-border", "--ui-btn-tonal-border-bottom", "--ui-btn-outlined-bg", "--ui-btn-outlined-border", "--ui-btn-outlined-border-bottom"],
   },
   "icon-button": {
     id: "icon-button",
@@ -131,6 +132,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-surface-container-low",
       "--m3-control-radius",
     ],
+    uiContractVars: ["--ui-icon-btn-size", "--ui-icon-btn-sm-size"],
   },
   "split-button": {
     id: "split-button",
@@ -147,6 +149,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-secondary-container",
       "--m3-control-radius",
     ],
+    uiContractVars: ["--ui-split-gap", "--ui-split-height", "--ui-split-trailing-width", "--ui-split-leading-radius", "--ui-split-trailing-radius", "--ui-split-inner-hover-radius", "--ui-split-inner-active-radius"],
   },
   segmented: {
     id: "segmented",
@@ -163,6 +166,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-surface-variant",
       "--m3-control-radius",
     ],
+    uiContractVars: ["--ui-segmented-padding", "--ui-segmented-radius", "--ui-segmented-border", "--ui-segmented-bg", "--ui-segmented-item-radius", "--ui-segmented-item-sm-radius", "--ui-segmented-item-inner-radius", "--ui-segmented-item-height", "--ui-segmented-item-sm-height", "--ui-segmented-item-padding-x", "--ui-segmented-item-sm-padding-x", "--ui-segmented-item-bg", "--ui-segmented-item-hover-bg", "--ui-segmented-item-active-bg", "--ui-segmented-item-active-color", "--ui-segmented-item-active-shadow"],
   },
   flyout: {
     id: "flyout",
@@ -174,13 +178,7 @@ export const THEME_COMPONENT_REGISTRY = {
       align: ["start", "end", "center"],
     },
     tokens: ["--m3-flyout-radius", "--m3-shadow-menu", "--m3-backdrop-blur"],
-    uiContractVars: [
-      "--ui-flyout-bg",
-      "--ui-flyout-border-color",
-      "--ui-flyout-padding",
-      "--ui-flyout-backdrop",
-      "--ui-flyout-split-inner-radius",
-    ],
+    uiContractVars: ["--ui-flyout-bg", "--ui-flyout-border-color", "--ui-flyout-border-width", "--ui-flyout-padding", "--ui-flyout-backdrop", "--ui-flyout-split-inner-radius"],
   },
   "menu-item": {
     id: "menu-item",
@@ -197,7 +195,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-surface-variant",
       "--m3-control-radius",
     ],
-    uiContractVars: ["--ui-menu-check-display"],
+    uiContractVars: ["--ui-menu-check-display", "--ui-menu-item-min-height", "--ui-menu-item-padding", "--ui-menu-item-radius", "--ui-menu-item-selected-bg", "--ui-menu-item-selected-weight"],
   },
   select: {
     id: "select",
@@ -216,7 +214,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-flyout-radius",
       "--m3-shadow-menu",
     ],
-    uiContractVars: ["--ui-flyout-bg", "--ui-flyout-border-color", "--ui-menu-check-display"],
+    uiContractVars: ["--ui-flyout-bg", "--ui-flyout-border-color", "--ui-flyout-border-width", "--ui-menu-check-display"],
   },
   "nav-item": {
     id: "nav-item",
@@ -250,6 +248,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--craft-input-fill",
       "--craft-control-bottom-stroke",
     ],
+    uiContractVars: ["--ui-field-radius", "--ui-field-border-color", "--ui-field-border-bottom-color", "--ui-field-bg", "--ui-field-focus-bg", "--ui-field-focus-border-color", "--ui-field-focus-shadow"],
   },
   "search-input": {
     id: "search-input",
@@ -282,6 +281,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-control-radius",
       "--craft-input-fill",
     ],
+    uiContractVars: ["--ui-field-radius", "--ui-field-border-color", "--ui-field-border-bottom-color", "--ui-field-bg", "--ui-field-focus-bg", "--ui-field-focus-border-color", "--ui-field-focus-shadow"],
   },
   switch: {
     id: "switch",
@@ -307,6 +307,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-outline-variant",
       "--m3-control-radius",
     ],
+    uiContractVars: ["--ui-field-radius", "--ui-field-border-color", "--ui-field-border-bottom-color", "--ui-field-bg", "--ui-field-stepper-btn-radius"],
   },
   checkbox: {
     id: "checkbox",
@@ -317,6 +318,7 @@ export const THEME_COMPONENT_REGISTRY = {
       size: ["sm", "md"],
     },
     tokens: ["--m3-primary", "--m3-on-primary", "--m3-on-surface", "--m3-on-surface-variant"],
+    uiContractVars: ["--ui-checkbox-size", "--ui-checkbox-radius", "--ui-checkbox-border-width", "--ui-checkbox-border-color", "--ui-checkbox-bg", "--ui-checkbox-hover-border-color", "--ui-checkbox-hover-bg", "--ui-checkbox-check-inset"],
   },
   "radio-group": {
     id: "radio-group",
@@ -325,6 +327,7 @@ export const THEME_COMPONENT_REGISTRY = {
     slots: ["root", "row", "control", "label"],
     variants: {},
     tokens: ["--m3-primary", "--m3-on-surface", "--m3-on-surface-variant", "--m3-shape-md"],
+    uiContractVars: ["--ui-radio-border-width", "--ui-radio-border-color", "--ui-radio-bg", "--ui-radio-checked-border-width", "--ui-radio-checked-bg", "--ui-radio-dot-display"],
   },
   "file-trigger": {
     id: "file-trigger",
@@ -354,6 +357,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--craft-card-border",
       "--craft-card-selected-border",
     ],
+    uiContractVars: ["--ui-card-bg", "--ui-card-bg-lowest", "--ui-card-bg-low", "--ui-card-bg-high", "--ui-card-bg-highest", "--ui-card-border", "--ui-card-shadow", "--ui-card-radius-md", "--ui-card-radius-lg", "--ui-card-radius-xl", "--ui-card-hover-bg", "--ui-card-hover-border-color", "--ui-card-hover-overlay-opacity", "--ui-card-selected-bg", "--ui-card-selected-color", "--ui-card-selected-border", "--ui-card-selected-shadow", "--ui-selectable-bg", "--ui-selectable-radius", "--ui-selectable-border-color", "--ui-selectable-hover-bg", "--ui-selectable-hover-border-color", "--ui-selectable-selected-bg", "--ui-selectable-selected-border-color", "--ui-selectable-selected-shadow"],
   },
   "setting-group": {
     id: "setting-group",
@@ -392,6 +396,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-outline-variant",
       "--m3-shape-md",
     ],
+    uiContractVars: ["--ui-disclosure-radius", "--ui-disclosure-border", "--ui-disclosure-bg"],
   },
   "code-block": {
     id: "code-block",
@@ -432,6 +437,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-shape-sm",
       "--m3-shape-full",
     ],
+    uiContractVars: ["--ui-badge-radius", "--ui-badge-padding-x", "--ui-badge-font-size", "--ui-badge-weight", "--ui-badge-neutral-bg", "--ui-badge-primary-bg", "--ui-badge-primary-color", "--ui-badge-secondary-bg", "--ui-badge-secondary-color", "--ui-badge-tertiary-bg", "--ui-badge-tertiary-color"],
   },
   chip: {
     id: "chip",
@@ -449,6 +455,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-secondary-container",
       "--m3-shape-pill-btn",
     ],
+    uiContractVars: ["--ui-chip-min-height", "--ui-chip-padding-x", "--ui-chip-radius", "--ui-chip-bg", "--ui-chip-border-color", "--ui-chip-color", "--ui-chip-hover-bg", "--ui-chip-hover-border-color", "--ui-chip-active-bg", "--ui-chip-active-color", "--ui-chip-active-border-color"],
   },
   progress: {
     id: "progress",
@@ -481,6 +488,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-tertiary-container",
       "--m3-shape-md",
     ],
+    uiContractVars: ["--ui-alert-radius", "--ui-alert-border"],
   },
   "empty-state": {
     id: "empty-state",
@@ -517,6 +525,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-shadow-dialog",
       "--m3-scrim",
     ],
+    uiContractVars: ["--ui-dialog-radius", "--ui-dialog-border", "--ui-dialog-bg", "--ui-dialog-backdrop-bg", "--ui-dialog-backdrop-filter", "--ui-dialog-actions-padding", "--ui-dialog-actions-border-top", "--ui-dialog-actions-bg"],
   },
   toast: {
     id: "toast",

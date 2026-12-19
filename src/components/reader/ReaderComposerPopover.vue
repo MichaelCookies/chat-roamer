@@ -284,6 +284,7 @@ watch(
                     :effort="effort"
                     :service-tier="serviceTier"
                     :disabled="composerBusy"
+                    :allow-default-fallback="false"
                     @update:model-id="emit('update:modelId', $event)"
                     @update:planner="emit('update:planner', $event)"
                     @update:effort="emit('update:effort', $event)"

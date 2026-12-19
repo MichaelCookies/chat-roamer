@@ -26,6 +26,7 @@ import {
   fetchUserPreferences,
   patchUserPreferences,
 } from "./lib/api";
+import { executeCloseChoice, type CloseChoicePayload } from "../shared/desktop-close";
 import { launchExternalUri } from "./lib/external-open";
 import { useSourcesStore } from "./stores/sources";
 import { UiBadge, UiCard } from "./components/ui";
@@ -346,12 +347,33 @@ async function initOnboardingAndUpgradeState() {
   }
 }
 
-async function handleCloseChoice(payload: {
-  action: "tray" | "quit" | "cancel";
-  remember: boolean;
-}) {
-  closePromptOpen.value = false;
-  await window.archiveDesktop?.resolveClosePrompt?.(payload);
+function waitForCleanPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const fallback = window.setTimeout(finish, 60);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.clearTimeout(fallback);
+        finish();
+      });
+    });
+  });
+}
+
+async function handleCloseChoice(payload: CloseChoicePayload) {
+  await executeCloseChoice(payload, {
+    closeDialog: () => {
+      closePromptOpen.value = false;
+    },
+    afterDomUpdate: () => nextTick(),
+    waitCleanPaint: () => waitForCleanPaint(),
+    resolveClosePrompt: (choice) => window.archiveDesktop?.resolveClosePrompt?.(choice),
+  });
 }
 
 function onRefillCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {

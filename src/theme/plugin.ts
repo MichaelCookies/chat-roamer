@@ -20,6 +20,7 @@ import {
   normalizeLegacyStyleId,
   normalizeLegacyThemeId,
   resolveCounterpartThemeId,
+  resolveThemeCapabilityAttrs,
   resolveThemePackage,
   themesForPack,
   type Md3eThemePackage,
@@ -154,6 +155,7 @@ function readCachedThemeSnapshot(expectedId: string | null): Md3eThemePackage | 
       parsed.palette?.dark &&
       parsed.craft?.surfaceStyle
     ) {
+      compileThemeCss(parsed);
       return parsed;
     }
   } catch {
@@ -297,14 +299,18 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       lastValidTheme = theme;
     }
     const root = document.documentElement;
+    let capAttrs: Record<string, string>;
+    try {
+      capAttrs = resolveThemeCapabilityAttrs(theme);
+    } catch {
+      theme = lastValidTheme;
+      activeThemeId.value = theme.id;
+      capAttrs = resolveThemeCapabilityAttrs(theme);
+    }
     root.dataset.surfaceStyle = theme.craft.surfaceStyle;
-    root.dataset.surfaceMaterial = theme.craft.surfaceMaterial;
-    root.dataset.controlChrome = theme.craft.controlChrome;
-    root.dataset.headerChrome = theme.craft.headerChrome;
-    root.dataset.turnLayout = theme.craft.turnLayout;
-    root.dataset.settingsLayout = theme.craft.settingsLayout;
-    root.dataset.dialogLayout = theme.craft.dialogLayout ?? "command-bar";
-    root.dataset.focusRing = theme.craft.focusRingStyle;
+    for (const [attrName, attrValue] of Object.entries(capAttrs)) {
+      root.setAttribute(attrName, attrValue);
+    }
     root.dataset.themeId = theme.id;
     root.dataset.themeVariant = variant;
     root.dataset.md3eScheme = motionScheme.value;

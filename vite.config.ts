@@ -9,6 +9,7 @@ import {
   validateUiDirectoryRegistry,
   validateVueTemplateGovernance,
 } from "./shared/theme-component-rules";
+import { validateCssVarReferences } from "./shared/theme-contract";
 
 const { product } = resolveProductConfig({ ...parseProductCliArgs() });
 
@@ -55,10 +56,16 @@ function createThemeComponentGovernancePlugin(): Plugin {
     enforce: "pre",
     buildStart() {
       assertUiDir();
+      const cssFiles = listFilesRecursive(stylesDir, ".css");
+      for (const file of cssFiles) {
+        const rel = path.relative(rootDir, file).replace(/\\/g, "/");
+        validateCssVarReferences(rel, fs.readFileSync(file, "utf-8"));
+      }
       const definedClasses = loadDefinedClasses();
       for (const file of listFilesRecursive(srcDir, ".vue")) {
         const rel = path.relative(rootDir, file).replace(/\\/g, "/");
         const src = fs.readFileSync(file, "utf-8");
+        validateCssVarReferences(rel, src);
         if (rel.startsWith("src/components/ui/")) {
           validateUiComponentCssClasses(rel, src, definedClasses);
           continue;
@@ -69,9 +76,14 @@ function createThemeComponentGovernancePlugin(): Plugin {
     transform(code, id) {
       if (id.includes("?")) return null;
       const cleanPath = path.resolve(id);
-      if (!cleanPath.endsWith(".vue") || !norm(cleanPath).startsWith(normalizedSrcPrefix)) return null;
+      if (!norm(cleanPath).startsWith(normalizedSrcPrefix)) return null;
+      const isCss = cleanPath.endsWith(".css");
+      const isVue = cleanPath.endsWith(".vue");
+      if (!isCss && !isVue) return null;
       const rel = norm(cleanPath).slice(norm(rootDir).length + 1);
       const displayRel = path.relative(rootDir, cleanPath).replace(/\\/g, "/");
+      validateCssVarReferences(displayRel, code);
+      if (isCss) return null;
       const definedClasses = loadDefinedClasses();
       if (rel.startsWith("src/components/ui/")) {
         assertUiDir();

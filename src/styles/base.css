@@ -5,16 +5,9 @@
     background-color: var(--m3-background);
     font-family: var(--app-font);
     color-scheme: light;
-    --ui-flyout-bg: var(--m3-surface-container-low);
-    --ui-flyout-border-color: var(--m3-outline-variant);
-    --ui-flyout-padding: 8px;
-    --ui-flyout-backdrop: none;
-    --ui-flyout-split-inner-radius: var(--m3-shape-md);
-    --ui-menu-check-display: inline-flex;
   }
   html[data-theme-variant="dark"] {
     color-scheme: dark;
-    --ui-flyout-bg: var(--m3-surface-container-high);
   }
   *,
   *::before,
@@ -67,8 +60,9 @@
     color: inherit;
   }
   :focus-visible {
-    outline: 2px solid var(--m3-primary);
+    outline: 2px solid var(--ui-focus-outline-color);
     outline-offset: 2px;
+    box-shadow: var(--ui-focus-shadow);
   }
   .page-main h1,
   .page-main h2,

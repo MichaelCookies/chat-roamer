@@ -12,20 +12,38 @@ import {
   writeClipboard,
 } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
+import { resolveModelDisplayBadges, useModelCatalog } from "../composables/useModelCatalog";
 import { useTheme } from "../theme/plugin";
 import AppIcon from "./AppIcon.vue";
 import PluginIcon from "./PluginIcon.vue";
 import { UiAlert, UiBadge, UiButton, UiCard, UiDialog, UiDisclosure, UiIconButton } from "./ui";
 
-const props = defineProps<{
-  message: ChatMessage;
-  forceThoughtExpanded: boolean | null;
-  forceToolsExpanded?: boolean | null;
-  highlighted?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    message: ChatMessage;
+    sourceId?: string;
+    forceThoughtExpanded: boolean | null;
+    forceToolsExpanded?: boolean | null;
+    highlighted?: boolean;
+  }>(),
+  {
+    sourceId: "",
+  },
+);
 
 const theme = useTheme();
 const sources = useSourcesStore();
+const { showRawParams, entryFor } = useModelCatalog();
+
+const modelDisplayBadges = computed(() =>
+  resolveModelDisplayBadges({
+    rawModel: props.message.model,
+    rawEffort: props.message.reasoningEffort,
+    sourceId: props.sourceId,
+    catalog: props.sourceId ? entryFor(props.sourceId).catalog : null,
+    showRaw: showRawParams.value,
+  }),
+);
 const proseRef = ref<HTMLElement | null>(null);
 const thoughtExpanded = ref(false);
 const thoughtMounted = ref(false);
@@ -303,20 +321,20 @@ function toggleToolBlock(blockKey: string) {
 
       <div class="chat-turn-meta">
         <UiBadge
-          v-if="message.role === 'model' && message.model"
+          v-if="message.role === 'model' && modelDisplayBadges.modelLabel"
           tone="neutral"
           shape="soft"
           tabular
         >
-          {{ message.model }}
+          {{ modelDisplayBadges.modelLabel }}
         </UiBadge>
         <UiBadge
-          v-if="message.role === 'model' && message.reasoningEffort"
+          v-if="message.role === 'model' && modelDisplayBadges.effortLabel"
           tone="neutral"
           shape="soft"
           tabular
         >
-          {{ message.reasoningEffort }}
+          {{ modelDisplayBadges.effortLabel }}
         </UiBadge>
         <UiBadge
           v-if="message.tokenCount !== undefined"

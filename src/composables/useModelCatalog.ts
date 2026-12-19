@@ -1,10 +1,13 @@
 import { reactive, ref } from "vue";
 import {
   findActiveModelOption,
+  formatEffortDisplayName,
   formatModelDisplayName,
+  formatServiceTierDisplayName,
   inferSelectionFromConversation,
   resolveDefaultSelectionForCatalog,
   resolveLaunchModelParams,
+  resolveModelDisplayBadges,
   resolvePlannerOption,
   type SavedModelSelection,
 } from "../../shared/model-selection";
@@ -13,10 +16,13 @@ import { addCustomSourceModel, fetchSourceModels } from "../lib/api";
 
 export {
   findActiveModelOption,
+  formatEffortDisplayName,
   formatModelDisplayName,
+  formatServiceTierDisplayName,
   inferSelectionFromConversation,
   resolveDefaultSelectionForCatalog,
   resolveLaunchModelParams,
+  resolveModelDisplayBadges,
   resolvePlannerOption,
   type SavedModelSelection,
 };

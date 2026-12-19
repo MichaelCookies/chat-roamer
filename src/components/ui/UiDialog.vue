@@ -32,9 +32,20 @@ const emit = defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement | null>(null);
+const instantClosing = ref(false);
 const uiAttrs = useUiComponent("dialog", () => ({
   variant: props.variant,
 }));
+
+function closeImmediately() {
+  instantClosing.value = true;
+  const el = dialogRef.value;
+  if (!el) return;
+  el.classList.add("is-instant-close");
+  if (el.open) {
+    el.close();
+  }
+}
 
 watch(
   () => props.open,
@@ -42,6 +53,8 @@ watch(
     const el = dialogRef.value;
     if (!el) return;
     if (nextOpen && !el.open) {
+      instantClosing.value = false;
+      el.classList.remove("is-instant-close");
       el.showModal();
       await nextTick();
       if (props.variant !== "standard" || !props.autoFocusCloseSkip) {
@@ -67,7 +80,7 @@ function onBackdropClick(event: MouseEvent) {
   }
 }
 
-defineExpose({ dialogEl: dialogRef });
+defineExpose({ dialogEl: dialogRef, closeImmediately });
 </script>
 
 <template>
@@ -80,6 +93,7 @@ defineExpose({ dialogEl: dialogRef });
     :class="[
       {
         'is-overflow-visible': overflowVisible,
+        'is-instant-close': instantClosing,
         'md3e-confirm-dialog': variant === 'confirm',
         'release-notes-dialog': variant === 'sheet',
       },

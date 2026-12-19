@@ -21,8 +21,9 @@ const props = withDefaults(
     effort: string;
     serviceTier: string;
     disabled?: boolean;
+    allowDefaultFallback?: boolean;
   }>(),
-  { disabled: false },
+  { disabled: false, allowDefaultFallback: true },
 );
 
 const emit = defineEmits<{
@@ -63,7 +64,27 @@ const catalogEntry = computed(() => entryFor(props.sourceId));
 const catalog = computed(() => catalogEntry.value.catalog);
 const models = computed(() => catalog.value?.models ?? []);
 const defaultModelOption = computed(() => findActiveModelOption(catalog.value, ""));
-const effectiveModelId = computed(() => props.modelId.trim() || defaultModelOption.value?.id || "");
+const effectiveModelId = computed(() => {
+  const explicit = props.modelId.trim();
+  if (explicit) return explicit;
+  return props.allowDefaultFallback ? (defaultModelOption.value?.id || "") : "";
+});
+
+function optionDisplayName(model: PluginModelOption): string {
+  const cleanName = model.name.trim();
+  if (cleanName && cleanName.toLowerCase() !== model.id.trim().toLowerCase()) {
+    return cleanName;
+  }
+  return formatModelDisplayName(model.id, catalog.value).name;
+}
+
+function optionShortDisplayName(model: PluginModelOption): string {
+  const cleanShort = (model.shortName || model.name).trim();
+  if (cleanShort && cleanShort.toLowerCase() !== model.id.trim().toLowerCase()) {
+    return cleanShort;
+  }
+  return formatModelDisplayName(model.id, catalog.value).shortName;
+}
 
 const unlistedCurrentOption = computed<PluginModelOption | null>(() => {
   const raw = props.modelId.trim();
@@ -89,15 +110,14 @@ const displayModels = computed<PluginModelOption[]>(() =>
 
 const activeModelOption = computed(() => {
   const lower = effectiveModelId.value.toLowerCase();
-  if (lower) {
-    const exact = displayModels.value.find((m) => m.id.toLowerCase() === lower);
-    if (exact) return exact;
-    const byPlanner = displayModels.value.find((m) =>
-      m.plannerOptions?.some((p) => p.model.toLowerCase() === lower || p.value.toLowerCase() === lower),
-    );
-    if (byPlanner) return byPlanner;
-  }
-  return findActiveModelOption(catalog.value, props.modelId);
+  if (!lower) return undefined;
+  const exact = displayModels.value.find((m) => m.id.toLowerCase() === lower);
+  if (exact) return exact;
+  const byPlanner = displayModels.value.find((m) =>
+    m.plannerOptions?.some((p) => p.model.toLowerCase() === lower || p.value.toLowerCase() === lower),
+  );
+  if (byPlanner) return byPlanner;
+  return props.allowDefaultFallback ? findActiveModelOption(catalog.value, props.modelId) : undefined;
 });
 
 const plannerOptions = computed(() => activeModelOption.value?.plannerOptions ?? []);
@@ -105,7 +125,14 @@ const activePlanner = computed(() => resolvePlannerOption(activeModelOption.valu
 
 const effortOptions = computed(() => {
   if (plannerOptions.value.length > 0) return [];
-  return activeModelOption.value?.supportedEfforts ?? catalog.value?.effortOptions ?? [];
+  if (!effectiveModelId.value) return [];
+  if (activeModelOption.value) {
+    if (Array.isArray(activeModelOption.value.supportedEfforts)) {
+      return activeModelOption.value.supportedEfforts;
+    }
+    if (catalog.value?.sourceMethod === "cli_live") return [];
+  }
+  return catalog.value?.effortOptions ?? [];
 });
 
 const effectiveEffort = computed(() => {
@@ -113,6 +140,7 @@ const effectiveEffort = computed(() => {
   if (list.length === 0) return "";
   const cur = props.effort.trim().toLowerCase();
   if (cur && list.some((e) => e.value === cur)) return cur;
+  if (!props.allowDefaultFallback && !props.modelId.trim()) return "";
   const optDef = activeModelOption.value?.defaultEffort;
   if (optDef && list.some((e) => e.value === optDef)) return optDef;
   const catDef = catalog.value?.defaultEffort;
@@ -123,16 +151,24 @@ const effectiveEffort = computed(() => {
 const serviceTiers = computed(() => catalog.value?.serviceTiers ?? []);
 
 const modelTriggerLabel = computed(() => {
+  if (showRawParams.value) {
+    if (activePlanner.value) return activePlanner.value.model;
+    return effectiveModelId.value || (props.allowDefaultFallback ? "选择模型" : "默认模型");
+  }
   if (activeModelOption.value) {
-    return activeModelOption.value.shortName || activeModelOption.value.name;
+    return optionShortDisplayName(activeModelOption.value);
   }
   if (effectiveModelId.value) {
     return formatModelDisplayName(effectiveModelId.value, catalog.value).shortName;
   }
-  return "选择模型";
+  return props.allowDefaultFallback ? "选择模型" : "默认模型";
 });
 
 const effortTriggerLabel = computed(() => {
+  if (showRawParams.value) {
+    if (activePlanner.value) return `规划：${activePlanner.value.model}`;
+    return effectiveEffort.value || "默认强度";
+  }
   if (activePlanner.value) return `规划：${activePlanner.value.label}`;
   const cur = effectiveEffort.value;
   if (!cur) return "默认强度";
@@ -141,6 +177,9 @@ const effortTriggerLabel = computed(() => {
 });
 
 const tierTriggerLabel = computed(() => {
+  if (showRawParams.value) {
+    return props.serviceTier || "默认速度";
+  }
   if (!props.serviceTier) return "默认速度";
   const found = serviceTiers.value.find((t) => t.value === props.serviceTier);
   return found?.label ?? props.serviceTier;
@@ -357,10 +396,11 @@ defineExpose({
   getLaunchParams: () =>
     resolveLaunchModelParams({
       catalog: catalog.value,
-      selectedModelId: effectiveModelId.value,
+      selectedModelId: props.allowDefaultFallback ? effectiveModelId.value : props.modelId,
       selectedPlanner: activePlanner.value?.value ?? props.planner,
       selectedEffort: effectiveEffort.value,
       selectedServiceTier: props.serviceTier,
+      allowCatalogDefault: props.allowDefaultFallback,
     }),
 });
 </script>
@@ -402,8 +442,8 @@ defineExpose({
             :style="showRawParams ? { gap: '24px' } : undefined"
             @click="selectModel(m.id)"
           >
-            <span class="model-item-title">{{ m.name }}</span>
-            <span v-if="showRawParams && distinctRawLabel(m.name, rawModelIdForOption(m))" class="model-raw-id">{{ distinctRawLabel(m.name, rawModelIdForOption(m)) }}</span>
+            <span class="model-item-title">{{ optionDisplayName(m) }}</span>
+            <span v-if="showRawParams && distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m))" class="model-raw-id">{{ distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m)) }}</span>
             <UiIcon
               v-else-if="effectiveModelId.toLowerCase() === m.id.toLowerCase()"
               name="check"

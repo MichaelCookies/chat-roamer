@@ -531,8 +531,8 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   assert.ok(activeIdx >= 0, "components.css 缺少 .md3e-connected-item.is-active 样式块");
   const { body: activeBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", activeIdx));
   assert.ok(
-    /border-radius\s*:\s*var\(--connected-pill-radius\)/i.test(activeBody),
-    ".md3e-connected-item.is-active 须使用有界胶囊半径 --connected-pill-radius 实现平滑圆角形变",
+    /border-radius\s*:\s*var\(--ui-segmented-item-radius\)/i.test(activeBody),
+    ".md3e-connected-item.is-active 须使用有界契约半径 --ui-segmented-item-radius 实现平滑圆角形变",
   );
   assert.ok(
     !/var\(--m3-shape-full\)|9999px/i.test(activeBody),

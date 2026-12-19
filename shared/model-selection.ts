@@ -13,6 +13,40 @@ export interface SavedModelSelection {
   updatedAt: number;
 }
 
+const STANDARD_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  none: "不思考",
+  minimal: "极简",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "极致",
+  ultra: "究极",
+};
+
+const STANDARD_TIER_LABELS: Readonly<Record<string, string>> = {
+  priority: "极速",
+  fast: "极速",
+  flex: "轻量",
+  lite: "轻量",
+  standard: "标准",
+};
+
+const COMPOUND_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh)$/i;
+
+function appendContextTag(label: string, has1m: boolean): string {
+  if (!has1m || /\(\s*1m\s*\)/i.test(label)) return label;
+  return `${label} (1M)`;
+}
+
+function isRawIdentityLabel(label: string | undefined, rawId: string): boolean {
+  const cleanLabel = label?.trim().toLowerCase() ?? "";
+  if (!cleanLabel) return true;
+  const cleanId = rawId.trim().toLowerCase();
+  const strippedId = cleanId.replace(/^models\//i, "").replace(/\[1m\]/gi, "").replace(/-\d{8}$/, "").trim();
+  return cleanLabel === cleanId || cleanLabel === strippedId;
+}
+
 export function isSyntheticModelValue(rawModel: string, sourceId?: string): boolean {
   const lower = rawModel.trim().toLowerCase();
   if (!lower) return true;
@@ -20,33 +54,219 @@ export function isSyntheticModelValue(rawModel: string, sourceId?: string): bool
   return /^model_placeholder_/i.test(lower) || /^<.*>$/.test(lower);
 }
 
-export function formatModelDisplayName(
+function prettyFallbackModelName(rawId: string): string {
+  let cleaned = rawId.trim().replace(/^models\//i, "");
+  if (!cleaned) return "";
+  const has1m = /\[1m\]/i.test(cleaned);
+  cleaned = cleaned.replace(/\[1m\]/gi, "").trim();
+  const hasThinking = /-thinking$/i.test(cleaned);
+  cleaned = cleaned.replace(/-thinking$/i, "").trim();
+  cleaned = cleaned.replace(/-\d{8}$/, "").trim();
+
+  const parts = cleaned.split("-").filter(Boolean);
+  const pretty: string[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const cur = parts[i];
+    const next = parts[i + 1];
+    if (/^\d+$/.test(cur) && next && /^\d+$/.test(next)) {
+      pretty.push(`${cur}.${next}`);
+      i += 1;
+    } else if (/^gpt$/i.test(cur)) {
+      pretty.push("GPT");
+    } else if (/^ai$/i.test(cur)) {
+      pretty.push("AI");
+    } else {
+      pretty.push(cur.charAt(0).toUpperCase() + cur.slice(1));
+    }
+  }
+  let label = pretty.join(" ") || rawId.trim();
+  if (has1m) label = `${label} (1M)`;
+  if (hasThinking) label = `${label} (Thinking)`;
+  return label;
+}
+
+export function formatEffortDisplayName(
+  rawEffort: string,
+  catalog: PluginModelCatalog | null,
+  modelOption?: PluginModelOption,
+): string {
+  const clean = rawEffort.trim();
+  if (!clean) return "";
+  const key = clean.toLowerCase();
+  const list = modelOption?.supportedEfforts ?? catalog?.effortOptions ?? [];
+  const matched = list.find((item) => item.value.toLowerCase() === key);
+  if (matched?.label) return matched.label;
+  return STANDARD_EFFORT_LABELS[key] ?? clean;
+}
+
+export function formatServiceTierDisplayName(
+  rawTier: string,
+  catalog: PluginModelCatalog | null,
+): string {
+  const clean = rawTier.trim();
+  if (!clean) return "";
+  const key = clean.toLowerCase();
+  const matched = catalog?.serviceTiers?.find((item) => item.value.toLowerCase() === key);
+  if (matched?.label) return matched.label;
+  return STANDARD_TIER_LABELS[key] ?? clean;
+}
+
+function resolveFriendlyModelInternal(
   rawId: string,
   catalog: PluginModelCatalog | null,
-): { name: string; shortName: string } {
+): {
+  name: string;
+  shortName: string;
+  extractedEffort: string;
+  modelOption?: PluginModelOption;
+} {
   const clean = rawId.trim();
-  if (!clean) return { name: "", shortName: "" };
+  if (!clean) return { name: "", shortName: "", extractedEffort: "" };
+  const has1m = /\[1m\]/i.test(clean);
   const lower = clean.toLowerCase();
+  const strippedLower = lower.replace(/^models\//i, "");
+  const withoutTags = strippedLower.replace(/\[1m\]/gi, "").replace(/-\d{8}$/, "").trim();
 
   if (catalog) {
-    const exact = catalog.models.find((m) => m.id.toLowerCase() === lower);
-    if (exact) return { name: exact.name, shortName: exact.shortName || exact.name };
+    const exact = catalog.models.find(
+      (m) => m.id.toLowerCase() === lower || m.id.toLowerCase() === withoutTags,
+    );
+    if (exact && !isRawIdentityLabel(exact.name, exact.id)) {
+      return {
+        name: appendContextTag(exact.name, has1m),
+        shortName: appendContextTag(exact.shortName || exact.name, has1m),
+        extractedEffort: "",
+        modelOption: exact,
+      };
+    }
 
     for (const m of catalog.models) {
       const planner = m.plannerOptions?.find(
         (p) => p.model.toLowerCase() === lower || p.value.toLowerCase() === lower,
       );
       if (planner) {
-        return { name: `${m.name} (${planner.label})`, shortName: m.shortName || m.name };
+        return {
+          name: `${m.name} (${planner.label})`,
+          shortName: `${m.shortName || m.name} (${planner.label})`,
+          extractedEffort: "",
+          modelOption: m,
+        };
       }
     }
 
-    const withoutDate = lower.replace(/-\d{8}$/, "");
-    const alias = catalog.modelAliases?.[lower] ?? catalog.modelAliases?.[withoutDate];
-    if (alias) return { name: alias.name, shortName: alias.shortName || alias.name };
+    const alias =
+      catalog.modelAliases?.[lower] ??
+      catalog.modelAliases?.[strippedLower] ??
+      catalog.modelAliases?.[withoutTags];
+    if (alias) {
+      return {
+        name: appendContextTag(alias.name, has1m),
+        shortName: appendContextTag(alias.shortName || alias.name, has1m),
+        extractedEffort: "",
+        ...(exact ? { modelOption: exact } : {}),
+      };
+    }
+
+    for (const opt of catalog.models) {
+      const efforts = opt.supportedEfforts ?? [];
+      const matchedSuffix = efforts.find(
+        (e) => `${opt.id}-${e.value}`.toLowerCase() === withoutTags,
+      );
+      if (matchedSuffix) {
+        const displayName = !isRawIdentityLabel(opt.name, opt.id)
+          ? opt.name
+          : prettyFallbackModelName(opt.id);
+        const displayShort = !isRawIdentityLabel(opt.shortName || opt.name, opt.id)
+          ? (opt.shortName || opt.name)
+          : displayName;
+        return {
+          name: appendContextTag(displayName, has1m),
+          shortName: appendContextTag(displayShort, has1m),
+          extractedEffort: matchedSuffix.value.toLowerCase(),
+          modelOption: opt,
+        };
+      }
+    }
   }
 
-  return { name: clean, shortName: clean };
+  const combinedMatch = withoutTags.match(COMPOUND_EFFORT_SUFFIX_RE);
+  if (combinedMatch) {
+    const baseKey = combinedMatch[1].toLowerCase();
+    const effortKey = combinedMatch[2].toLowerCase();
+    if (catalog) {
+      const baseOpt = catalog.models.find((m) => m.id.toLowerCase() === baseKey);
+      if (baseOpt && !isRawIdentityLabel(baseOpt.name, baseOpt.id)) {
+        return {
+          name: appendContextTag(baseOpt.name, has1m),
+          shortName: appendContextTag(baseOpt.shortName || baseOpt.name, has1m),
+          extractedEffort: effortKey,
+          modelOption: baseOpt,
+        };
+      }
+      const baseAlias = catalog.modelAliases?.[baseKey];
+      if (baseAlias) {
+        return {
+          name: appendContextTag(baseAlias.name, has1m),
+          shortName: appendContextTag(baseAlias.shortName || baseAlias.name, has1m),
+          extractedEffort: effortKey,
+          ...(baseOpt ? { modelOption: baseOpt } : {}),
+        };
+      }
+    }
+    const basePretty = appendContextTag(prettyFallbackModelName(combinedMatch[1]), has1m);
+    return { name: basePretty, shortName: basePretty, extractedEffort: effortKey };
+  }
+
+  const fallbackPretty = prettyFallbackModelName(clean);
+  return { name: fallbackPretty, shortName: fallbackPretty, extractedEffort: "" };
+}
+
+export function formatModelDisplayName(
+  rawId: string,
+  catalog: PluginModelCatalog | null,
+): { name: string; shortName: string } {
+  const resolved = resolveFriendlyModelInternal(rawId, catalog);
+  return { name: resolved.name, shortName: resolved.shortName };
+}
+
+export function resolveModelDisplayBadges(params: {
+  rawModel?: string;
+  rawEffort?: string;
+  rawServiceTier?: string;
+  sourceId?: string;
+  catalog: PluginModelCatalog | null;
+  showRaw: boolean;
+}): { modelLabel: string; effortLabel: string; tierLabel: string } {
+  const cleanModel = params.rawModel?.trim() ?? "";
+  const cleanEffort = params.rawEffort?.trim() ?? "";
+  const cleanTier = params.rawServiceTier?.trim() ?? "";
+  const validModel =
+    cleanModel && !isSyntheticModelValue(cleanModel, params.sourceId) ? cleanModel : "";
+
+  if (params.showRaw) {
+    const hasEmbeddedEffort =
+      Boolean(cleanEffort) &&
+      validModel.toLowerCase().endsWith(`-${cleanEffort.toLowerCase()}`);
+    return {
+      modelLabel: validModel,
+      effortLabel: hasEmbeddedEffort ? "" : cleanEffort,
+      tierLabel: cleanTier,
+    };
+  }
+
+  const resolvedModel = validModel
+    ? resolveFriendlyModelInternal(validModel, params.catalog)
+    : null;
+  // 复合模型 ID 内嵌强度（如 gemini-4-neon-xhigh）与推断/启动保持同一优先级
+  const effectiveEffort = resolvedModel?.extractedEffort || cleanEffort || "";
+
+  return {
+    modelLabel: resolvedModel?.shortName ?? "",
+    effortLabel: effectiveEffort
+      ? formatEffortDisplayName(effectiveEffort, params.catalog, resolvedModel?.modelOption)
+      : "",
+    tierLabel: cleanTier ? formatServiceTierDisplayName(cleanTier, params.catalog) : "",
+  };
 }
 
 export function findActiveModelOption(
@@ -88,6 +308,18 @@ export function resolvePlannerOption(
   return list[0];
 }
 
+function resolveAllowedEffortsForOption(
+  catalog: PluginModelCatalog | null,
+  option: PluginModelOption | undefined,
+): Array<{ value: string; label: string }> {
+  if (option) {
+    if (Array.isArray(option.supportedEfforts)) return option.supportedEfforts;
+    // 实时 CLI 目录中某模型未声明 supportedEfforts 时，不向其强行继承目录通用强度
+    if (catalog?.sourceMethod === "cli_live") return [];
+  }
+  return catalog?.effortOptions ?? [];
+}
+
 export function resolveDefaultSelectionForCatalog(
   catalog: PluginModelCatalog | null,
 ): Omit<SavedModelSelection, "updatedAt"> {
@@ -104,7 +336,7 @@ export function resolveDefaultSelectionForCatalog(
       serviceTier: "",
     };
   }
-  const allowedEfforts = defaultOpt?.supportedEfforts ?? catalog.effortOptions ?? [];
+  const allowedEfforts = resolveAllowedEffortsForOption(catalog, defaultOpt);
   const defaultEffort =
     (defaultOpt?.defaultEffort && allowedEfforts.some((e) => e.value === defaultOpt.defaultEffort)
       ? defaultOpt.defaultEffort
@@ -127,8 +359,13 @@ export function inferSelectionFromConversation(
   catalog: PluginModelCatalog | null,
   recentMail?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
 ): Omit<SavedModelSelection, "updatedAt"> {
-  const fallback = resolveDefaultSelectionForCatalog(catalog);
-  if (!detail) return fallback;
+  const emptySelection: Omit<SavedModelSelection, "updatedAt"> = {
+    modelId: "",
+    planner: "",
+    effort: "",
+    serviceTier: "",
+  };
+  if (!detail) return emptySelection;
 
   let lastModelMsgModel = "";
   let lastModelMsgEffort = "";
@@ -156,8 +393,9 @@ export function inferSelectionFromConversation(
   const rawTier = recentMail?.targetServiceTier?.trim() || detail.serviceTier?.trim() || "";
   const validTier = catalog?.serviceTiers?.some((t) => t.value === rawTier) ? rawTier : "";
 
+  // 已有对话缺少可靠历史模型事实时保持空选择，不拿目录默认模型伪造历史事实
   if (!rawModel) {
-    return { ...fallback, serviceTier: validTier };
+    return { ...emptySelection, serviceTier: validTier };
   }
 
   const rawLower = rawModel.toLowerCase();
@@ -186,7 +424,7 @@ export function inferSelectionFromConversation(
           serviceTier: validTier,
         };
       }
-      const allowed = exactOpt.supportedEfforts ?? catalog.effortOptions ?? [];
+      const allowed = resolveAllowedEffortsForOption(catalog, exactOpt);
       const matchedEffort =
         (rawEffort && allowed.find((e) => e.value === rawEffort)?.value) ??
         (exactOpt.defaultEffort && allowed.find((e) => e.value === exactOpt.defaultEffort)?.value) ??
@@ -202,7 +440,7 @@ export function inferSelectionFromConversation(
     }
 
     for (const opt of catalog.models) {
-      const efforts = opt.supportedEfforts ?? catalog.effortOptions ?? [];
+      const efforts = resolveAllowedEffortsForOption(catalog, opt);
       const matchedSuffix = efforts.find(
         (e) => `${opt.id}-${e.value}`.toLowerCase() === rawLower,
       );
@@ -217,19 +455,17 @@ export function inferSelectionFromConversation(
     }
   }
 
+  // 未知模型保留原始 ID，未经目录确认不擅自拆分后缀或补写默认强度
   const genericEfforts = catalog?.effortOptions ?? [];
-  const matchedGenericEffort =
-    (rawEffort && (genericEfforts.length === 0 || genericEfforts.some((e) => e.value === rawEffort))
+  const explicitEffort =
+    rawEffort && (genericEfforts.length === 0 || genericEfforts.some((e) => e.value === rawEffort))
       ? rawEffort
-      : undefined) ??
-    catalog?.defaultEffort ??
-    genericEfforts[0]?.value ??
-    "";
+      : "";
 
   return {
     modelId: rawModel,
     planner: "",
-    effort: matchedGenericEffort,
+    effort: explicitEffort,
     serviceTier: validTier,
   };
 }
@@ -240,16 +476,33 @@ export function resolveLaunchModelParams(params: {
   selectedPlanner: string;
   selectedEffort: string;
   selectedServiceTier: string;
+  allowCatalogDefault?: boolean;
 }): { targetModel?: string; targetEffort?: string; targetServiceTier?: string } {
-  const { catalog, selectedModelId, selectedPlanner, selectedEffort, selectedServiceTier } = params;
-  const defaultOpt = findActiveModelOption(catalog, "");
-  const effectiveModelId = selectedModelId.trim() || defaultOpt?.id || "";
+  const {
+    catalog,
+    selectedModelId,
+    selectedPlanner,
+    selectedEffort,
+    selectedServiceTier,
+    allowCatalogDefault = true,
+  } = params;
+  const trimmedModelId = selectedModelId.trim();
+  const targetServiceTier = selectedServiceTier.trim() || undefined;
+
+  if (!trimmedModelId && !allowCatalogDefault) {
+    return {
+      ...(targetServiceTier ? { targetServiceTier } : {}),
+    };
+  }
+
+  const defaultOpt = allowCatalogDefault ? findActiveModelOption(catalog, "") : undefined;
+  const effectiveModelId = trimmedModelId || defaultOpt?.id || "";
   const exactInCatalog =
     effectiveModelId && catalog
       ? catalog.models.find((m) => m.id.toLowerCase() === effectiveModelId.toLowerCase())
       : undefined;
-  const activeOption = exactInCatalog ?? findActiveModelOption(catalog, effectiveModelId);
-  const planners = exactInCatalog?.plannerOptions ?? (selectedModelId ? undefined : activeOption?.plannerOptions);
+  const activeOption = exactInCatalog ?? (allowCatalogDefault ? findActiveModelOption(catalog, effectiveModelId) : undefined);
+  const planners = exactInCatalog?.plannerOptions ?? (trimmedModelId ? undefined : activeOption?.plannerOptions);
 
   let targetModel: string | undefined;
   let targetEffort: string | undefined;
@@ -259,23 +512,27 @@ export function resolveLaunchModelParams(params: {
     targetEffort = undefined;
   } else {
     targetModel = effectiveModelId || undefined;
-    const allowedEfforts = exactInCatalog?.supportedEfforts ?? catalog?.effortOptions ?? [];
-    const candidateEffort =
-      selectedEffort.trim() ||
-      exactInCatalog?.defaultEffort ||
-      catalog?.defaultEffort ||
-      allowedEfforts[0]?.value ||
-      "";
-    if (allowedEfforts.length > 0) {
-      targetEffort = allowedEfforts.some((e) => e.value === candidateEffort)
-        ? candidateEffort
-        : (exactInCatalog?.defaultEffort || catalog?.defaultEffort || allowedEfforts[0]?.value);
-    } else {
-      targetEffort = candidateEffort || undefined;
+    if (exactInCatalog) {
+      const allowedEfforts = resolveAllowedEffortsForOption(catalog, exactInCatalog);
+      if (allowedEfforts.length > 0) {
+        const candidateEffort =
+          selectedEffort.trim() ||
+          exactInCatalog.defaultEffort ||
+          catalog?.defaultEffort ||
+          allowedEfforts[0]?.value ||
+          "";
+        targetEffort = allowedEfforts.some((e) => e.value === candidateEffort)
+          ? candidateEffort
+          : (exactInCatalog.defaultEffort || catalog?.defaultEffort || allowedEfforts[0]?.value);
+      }
+    } else if (selectedEffort.trim()) {
+      const allowedEfforts = catalog?.effortOptions ?? [];
+      targetEffort =
+        allowedEfforts.length === 0 || allowedEfforts.some((e) => e.value === selectedEffort.trim())
+          ? selectedEffort.trim()
+          : undefined;
     }
   }
-
-  const targetServiceTier = selectedServiceTier.trim() || undefined;
 
   return {
     ...(targetModel ? { targetModel } : {}),

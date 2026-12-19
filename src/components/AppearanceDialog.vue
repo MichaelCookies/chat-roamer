@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { PRODUCT } from "../../shared/product";
 import type { ActiveTaskProbe } from "../../shared/types";
 import { fetchActiveTasks } from "../lib/api";
+import { useModelCatalog } from "../composables/useModelCatalog";
 import {
   useTheme,
   type EntryPositionPreference,
@@ -38,6 +39,12 @@ const emit = defineEmits<{
 }>();
 
 const theme = useTheme();
+const { showRawParams, setShowRawParams } = useModelCatalog();
+
+function handleResetAppearance() {
+  theme.resetAppearance();
+  setShowRawParams(false);
+}
 
 const importMenuOpen = ref(false);
 const fileInputRef = ref<InstanceType<typeof UiFileTrigger> | null>(null);
@@ -573,6 +580,17 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               @update:model-value="theme.setRenderUserMarkdown($event)"
             />
           </label>
+
+          <label class="settings-row settings-row--clickable">
+            <div class="settings-row-info">
+              <span class="settings-row-title">显示原始模型名</span>
+            </div>
+            <UiSwitch
+              :model-value="showRawParams"
+              aria-label="显示原始模型名"
+              @update:model-value="setShowRawParams($event)"
+            />
+          </label>
         </UiSettingGroup>
       </section>
 
@@ -664,7 +682,7 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
         variant="text"
         tone="primary"
         size="md"
-        @click="theme.resetAppearance()"
+        @click="handleResetAppearance"
       >
         恢复默认外观
       </UiButton>

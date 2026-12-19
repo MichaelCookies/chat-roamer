@@ -47,6 +47,9 @@ const FORBIDDEN_KEYS = new Set([
   "rawCss",
   "style",
   "script",
+  "uiContract",
+  "cssVars",
+  "tokens",
 ]);
 const UNSAFE_CSS_RE =
   /(?:url\s*\(|@import|expression\s*\(|<\s*style|<\s*script|javascript:)/i;
