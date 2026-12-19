@@ -7,6 +7,7 @@ import { detectPluginDeepLink } from "../../shared/text-utils";
 import type { ConversationSummary } from "../../shared/types";
 import { UiAlert, UiButton, UiCard, UiEmptyState, UiIcon } from "../components/ui";
 import CreateConversationDialog from "../components/CreateConversationDialog.vue";
+import RenameDialog from "../components/RenameDialog.vue";
 import ConversationBreakdownCard from "../components/overview/ConversationBreakdownCard.vue";
 import MetricBentoGrid from "../components/overview/MetricBentoGrid.vue";
 import OverviewConversationCard from "../components/overview/OverviewConversationCard.vue";
@@ -93,6 +94,9 @@ const linkError = ref("");
 const linkResolving = ref(false);
 const analyticsOpen = ref(false);
 const createDialogOpen = ref(false);
+const renameState = ref<{ open: boolean; kind: "conversation" | "workspace"; id: string; cwd: string; initialValue: string; saving: boolean; error: string }>({
+  open: false, kind: "conversation", id: "", cwd: "", initialValue: "", saving: false, error: "",
+});
 const cardsScrollerRef = ref<HTMLElement | null>(null);
 const isPageActive = ref(true);
 const lastActiveSourceId = ref("");
@@ -423,12 +427,11 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
       fullPath: "",
       count: activeUserItems.value.length,
     },
-    ...entries.map((e) => ({
-      id: e.key,
-      label: (baseFreq.get(e.base.toLowerCase()) ?? 0) > 1 ? e.parent : e.base,
-      fullPath: e.rawPath,
-      count: e.count,
-    })),
+    ...entries.map((e) => {
+      const alias = bucket.value.workspaceAliases[e.key] || "";
+      const fallback = (baseFreq.get(e.base.toLowerCase()) ?? 0) > 1 ? e.parent : e.base;
+      return { id: e.key, label: alias || fallback, fullPath: e.rawPath, count: e.count, hasAlias: Boolean(alias) };
+    }),
   ];
 
   if (noCwdCount > 0) {
@@ -492,7 +495,8 @@ const filteredItems = computed(() => {
       if (filterMode.value.startsWith("tag:") && !item.meta.tags.includes(filterMode.value.slice(4))) return false;
     }
     if (q) {
-      const hay = `${item.id} ${item.sourceUri || ""} ${item.title} ${item.filename} ${item.cwd || ""} ${item.gitBranch || ""} ${item.preview} ${item.meta.tags.join(" ")}`.toLowerCase();
+      const alias = sources.getWorkspaceAlias(activeSourceId.value, item.cwd);
+      const hay = `${item.id} ${item.sourceUri || ""} ${item.title} ${item.filename} ${item.cwd || ""} ${alias} ${item.gitBranch || ""} ${item.preview} ${item.meta.tags.join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -511,6 +515,34 @@ const displayedItems = computed(() =>
   displayLimit.value === "all" ? filteredItems.value : filteredItems.value.slice(0, Number(displayLimit.value)),
 );
 const visibleCards = computed(() => displayedItems.value.slice(0, renderedCount.value));
+
+function openWorkspaceRename(group: WorkspaceRailGroup) {
+  if (!group.fullPath || group.id === "all" || group.id === "__none__") return;
+  const alias = bucket.value.workspaceAliases[group.id] || "";
+  renameState.value = { open: true, kind: "workspace", id: "", cwd: group.fullPath, initialValue: alias, saving: false, error: "" };
+}
+
+function openConversationRename(item: ConversationSummary) {
+  renameState.value = { open: true, kind: "conversation", id: item.id, cwd: "", initialValue: item.title, saving: false, error: "" };
+}
+
+async function submitRename(nextValue: string) {
+  if (renameState.value.saving || !activeSourceId.value) return;
+  renameState.value.saving = true;
+  renameState.value.error = "";
+  try {
+    if (renameState.value.kind === "conversation") {
+      await sources.renameConversation(activeSourceId.value, renameState.value.id, nextValue);
+    } else {
+      await sources.renameWorkspace(activeSourceId.value, renameState.value.cwd, nextValue);
+    }
+    renameState.value.open = false;
+  } catch (err) {
+    renameState.value.error = err instanceof Error ? err.message : "保存失败";
+  } finally {
+    renameState.value.saving = false;
+  }
+}
 
 function scheduleCardBatch() {
   cancelCardBatchRaf();
@@ -743,6 +775,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
         @open-link="linkInput = ''; linkError = ''; linkDialogOpen = true"
         @refresh="sources.loadList(activeSourceId, true)"
         @import-files="handleImportFiles"
+        @rename-workspace="openWorkspaceRename"
       />
 
       <section class="overview-main-column">
@@ -849,7 +882,10 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
               :key="item.id"
               :item="item"
               :progress="progressEntry(item)"
+              :workspace-alias="sources.getWorkspaceAlias(activeSourceId, item.cwd)"
+              :can-rename-conversation="Boolean(activePlugin.capabilities.supportsConversationRename) && !sources.isLocalOverlay(activeSourceId, item.id)"
               @toggle-star="(s, i) => void sources.toggleStar(s, i)"
+              @rename-conversation="openConversationRename"
             />
           </div>
         </div>
@@ -885,6 +921,19 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
       :initial-cwd="selectedWorkspace !== 'all' && selectedWorkspace !== '__none__' ? (workspaceGroups.find((g) => g.id === selectedWorkspace)?.fullPath || '') : ''"
       @close="createDialogOpen = false"
       @created="onConversationCreated"
+    />
+    <RenameDialog
+      :open="renameState.open"
+      :title="renameState.kind === 'conversation' ? '重命名对话' : '设置项目显示名称'"
+      :description="renameState.kind === 'workspace' ? '仅修改应用内显示名称，不改动本地磁盘文件夹。' : ''"
+      :placeholder="renameState.kind === 'conversation' ? '输入新的对话标题' : '留空将恢复默认目录名'"
+      :initial-value="renameState.initialValue"
+      :allow-empty="renameState.kind === 'workspace'"
+      :reset-label="renameState.kind === 'workspace' ? '恢复默认目录名' : ''"
+      :saving="renameState.saving"
+      :error="renameState.error"
+      @close="renameState.open = false"
+      @submit="submitRename"
     />
   </div>
 </template>

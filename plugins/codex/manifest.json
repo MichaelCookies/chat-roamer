@@ -38,6 +38,7 @@
     "supportsToolCalls": true,
     "supportsCreateConversation": true,
     "supportsModelSelection": true,
+    "supportsConversationRename": true,
     "supportsCollaboration": true,
     "hookProtocol": "claude_hooks",
     "hookSetupHint": "写入后请在 Codex 设置中审核命令，仅受信任的项目目录会加载局部配置。",

@@ -282,7 +282,13 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       composerInput.value = "";
       composerRefs.value = [];
       submittedOk = true;
-      if (canSelectModel.value) {
+      if (
+        canSelectModel.value &&
+        (selectedModelId.value ||
+          modelPayload.targetModel ||
+          selectedEffort.value ||
+          selectedServiceTier.value)
+      ) {
         saveConversationModelPref(h, detail.value.id, {
           modelId: selectedModelId.value || modelPayload.targetModel || "",
           planner: selectedPlanner.value,
@@ -571,6 +577,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     if (!enabled || !source || !id) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let mailboxPollTick = 0;
     cleanup(() => { controller.abort(); clearTimeout(timer); });
     async function poll() {
       const previous = detail.value;
@@ -578,7 +585,12 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       try {
         if (!previous) { nextDelay = 600; return; }
         if (document.hidden) return;
-        if ((tailPendingItems.value.length > 0 || isCurrentStandby.value) && !composerOpen.value) void sources.loadMailbox();
+        const shouldSyncMailbox =
+          tailPendingItems.value.length > 0 ||
+          isCurrentStandby.value ||
+          mailboxPollTick % 3 === 0;
+        mailboxPollTick += 1;
+        if (shouldSyncMailbox && !composerOpen.value) void sources.loadMailbox();
         const change = await fetchLiveUpdate(source, id, previous.liveCursor ?? "", controller.signal);
         if (controller.signal.aborted || detail.value !== previous) return;
         liveStandbyWaiting.value = Boolean(change.standbyWaiting);

@@ -472,6 +472,24 @@ export class SourcePluginRegistry {
     return inst.resolveConversationResumeEnv(conversationId);
   }
 
+  async renameConversation(sourceId: SourceId, id: string, title: string) {
+    const instance = this.getEnabledInstance(sourceId);
+    if (!instance?.renameConversation) throw new Error("当前助手不支持底层对话改名");
+    return instance.renameConversation(id, title);
+  }
+
+  async getWorkspaceAliases(sourceId: SourceId): Promise<Record<string, string>> {
+    const plugin = this.plugins.get(sourceId);
+    if (!plugin) throw new Error("未知数据源插件");
+    return this.metaStore.getWorkspaceAliases(sourceId);
+  }
+
+  async updateWorkspaceAlias(sourceId: SourceId, cwd: string, name: string) {
+    const plugin = this.plugins.get(sourceId);
+    if (!plugin) throw new Error("未知数据源插件");
+    return this.metaStore.updateWorkspaceAlias(sourceId, cwd, name);
+  }
+
   getAllEnabledInstances(): ArchiveSourceInstance[] {
     this.syncAllConfigs();
     const result: ArchiveSourceInstance[] = [];

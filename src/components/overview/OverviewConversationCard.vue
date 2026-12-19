@@ -9,10 +9,13 @@ import { UiBadge, UiCard, UiIcon, UiIconButton } from "../ui";
 defineProps<{
   item: ConversationSummary;
   progress: ReadingProgressEntry | null;
+  workspaceAlias?: string;
+  canRenameConversation?: boolean;
 }>();
 
 const emit = defineEmits<{
   toggleStar: [source: string, id: string];
+  renameConversation: [item: ConversationSummary];
 }>();
 
 function formatCompactTokens(tokens: number): string {
@@ -39,20 +42,32 @@ function formatCwdShort(item: ConversationSummary): string {
     <div class="conversation-card-top">
       <div class="conversation-card-head">
         <h3 class="conversation-card-title">{{ item.title }}</h3>
-        <UiIconButton
-          variant="surface"
-          size="sm"
-          class="conversation-card-star"
-          :title="item.meta.starred ? '取消收藏' : '收藏该对话'"
-          :aria-label="item.meta.starred ? '取消收藏' : '收藏该对话'"
-          @click.prevent.stop="emit('toggleStar', item.source, item.id)"
-        >
-          <UiIcon
-            :name="item.meta.starred ? 'star' : 'star-outline'"
-            :size="18"
-            :style="item.meta.starred ? { color: 'var(--m3-primary)' } : { opacity: 0.72 }"
-          />
-        </UiIconButton>
+        <div class="conversation-card-actions">
+          <UiIconButton
+            v-if="canRenameConversation"
+            variant="surface"
+            size="sm"
+            title="重命名对话"
+            aria-label="重命名对话"
+            @click.prevent.stop="emit('renameConversation', item)"
+          >
+            <UiIcon name="edit" :size="15" style="opacity: 0.72" />
+          </UiIconButton>
+          <UiIconButton
+            variant="surface"
+            size="sm"
+            class="conversation-card-star"
+            :title="item.meta.starred ? '取消收藏' : '收藏该对话'"
+            :aria-label="item.meta.starred ? '取消收藏' : '收藏该对话'"
+            @click.prevent.stop="emit('toggleStar', item.source, item.id)"
+          >
+            <UiIcon
+              :name="item.meta.starred ? 'star' : 'star-outline'"
+              :size="18"
+              :style="item.meta.starred ? { color: 'var(--m3-primary)' } : { opacity: 0.72 }"
+            />
+          </UiIconButton>
+        </div>
       </div>
 
       <div
@@ -63,7 +78,7 @@ function formatCwdShort(item: ConversationSummary): string {
       >
         <template v-if="item.cwd || item.isScratchWorkspace">
           <UiIcon :name="isScratchConversation(item) ? 'chat' : 'folder'" :size="14" style="flex-shrink: 0" />
-          <span>{{ formatCwdShort(item) }}</span>
+          <span>{{ isScratchConversation(item) ? formatCwdShort(item) : (workspaceAlias || formatCwdShort(item)) }}</span>
         </template>
         <template v-if="item.gitBranch">
           <span v-if="item.cwd || item.isScratchWorkspace" class="reader-meta-divider" />

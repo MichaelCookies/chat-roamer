@@ -512,7 +512,7 @@ export class CodexArchiveInstance {
     const preview =
       previewRaw.length <= 150 ? previewRaw : `${previewRaw.slice(0, 148)}…`;
 
-    const model = stateRow?.model?.trim() || "gpt-6-sol";
+    const model = stateRow?.model?.trim() || "";
     const reasoningEffort = stateRow?.reasoning_effort?.trim() || undefined;
     const modelLabel = formatCodexModelLabel(model, reasoningEffort);
 

@@ -269,7 +269,7 @@ export class PackageSource implements ArchiveSourceInstance {
           Number(b.meta.starred) - Number(a.meta.starred) ||
           (b.endedAt || b.updatedAt).localeCompare(a.endedAt || a.updatedAt),
       );
-      return list;
+      return { ...list, workspaceAliases: await this.store.getWorkspaceAliases(this.sourceId) };
     }
 
     const perProfileLists = await Promise.all(
@@ -360,6 +360,7 @@ export class PackageSource implements ArchiveSourceInstance {
         : {}),
       items,
       totals,
+      workspaceAliases: await this.store.getWorkspaceAliases(this.sourceId),
     };
   }
 
@@ -416,6 +417,20 @@ export class PackageSource implements ArchiveSourceInstance {
       this.profiles[0];
     if (!profile) return undefined;
     return buildProfileEnvRecord(profile);
+  }
+
+  async renameConversation(id: string, title: string) {
+    if (!this.manifest.sourceCapabilities?.supportsConversationRename) {
+      throw new Error("当前助手不支持底层对话改名");
+    }
+    const item = await this.getConversation(id);
+    if (!item) return null;
+    const profileId = this.conversationProfileMap.get(id);
+    const profile = this.profiles.find(p => p.id === profileId) ?? this.profiles[0];
+    if (!profile) return null;
+    const result = await this.invokeProfile<{ id?: string; title?: string }>(profile, "renameConversation", id, title);
+    await this.listConversations({ refresh: true });
+    return { id, title: result?.title || title };
   }
 
   async updateConversationMeta(id: string, patch: Partial<ConversationMeta>) {

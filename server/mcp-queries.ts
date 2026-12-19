@@ -1,4 +1,5 @@
 import { builtinHost } from "../core/plugin-host";
+import { normalizeWorkspaceCwdKey } from "./meta-store";
 import { summaryActivity } from "./providers/activity";
 import { afterCursor, messageCursor } from "./live";
 import {
@@ -35,6 +36,27 @@ const targetProperties = {
   targetConversationId: { type: "string", description: "Raw ID or matching client deep link." },
   targetCwd: { type: "string", description: "Absolute workspace path." },
 };
+
+const referencesSchema = {
+  type: "array",
+  maxItems: 12,
+  description: "Optional archive conversation references so the receiver can read full turns via archive_read_conversation.",
+  items: {
+    type: "object",
+    required: ["source", "conversationId", "title", "turns"],
+    properties: {
+      source: { type: "string" },
+      conversationId: { type: "string" },
+      title: { type: "string" },
+      turns: { type: "array", minItems: 1, items: { type: "integer", minimum: 1 } },
+      summary: { type: "string" },
+    },
+  },
+};
+
+export function needsInjection(name: string) {
+  return ["archive_enqueue_context", "archive_create_conversation", "archive_rename_conversation", "archive_rename_project"].includes(name);
+}
 
 export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
@@ -129,6 +151,42 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: "archive_create_conversation",
+    description:
+      "Start a new CLI conversation in an authorized source. Provide an absolute targetCwd or use scratch mode. Returns item and, once committed, conversationId. An ID does not imply completion. If still running, do not resubmit the task.",
+    inputSchema: {
+      type: "object", required: ["targetSource", "content"], additionalProperties: false,
+      properties: {
+        targetSource: targetProperties.targetSource,
+        targetCwd: targetProperties.targetCwd,
+        workspaceMode: { type: "string", enum: ["bound", "scratch"], default: "bound" },
+        targetStorageProfileId: { type: "string", description: "Optional active storage profile ID." },
+        content: { type: "string", minLength: 1, maxLength: 24000 },
+        targetModel: { type: "string" },
+        targetEffort: { type: "string" },
+        targetServiceTier: { type: "string" },
+        references: referencesSchema,
+      },
+      anyOf: [{ required: ["targetCwd"] }, { required: ["workspaceMode"], properties: { workspaceMode: { const: "scratch" } } }],
+    },
+  },
+  {
+    name: "archive_rename_conversation",
+    description: "Rename a conversation only when the source exposes a reliable native rename capability.",
+    inputSchema: {
+      type: "object", required: ["source", "conversationId", "title"], additionalProperties: false,
+      properties: { source: { type: "string" }, conversationId: { type: "string" }, title: { type: "string", minLength: 1, maxLength: 120 } },
+    },
+  },
+  {
+    name: "archive_rename_project",
+    description: "Set an application-only display alias for a workspace. An empty name clears the alias.",
+    inputSchema: {
+      type: "object", required: ["source", "cwd", "name"], additionalProperties: false,
+      properties: { source: { type: "string" }, cwd: { type: "string" }, name: { type: "string", maxLength: 120 } },
+    },
+  },
+  {
     name: "archive_enqueue_context",
     description:
       "Queue context for one authorized session or workspace. When host `allowAutoWake` is enabled and the target session is idle with a detected local runner, idle targets are woken automatically within `maxHops`; otherwise queued for hooks or user run. Forward original chainId, hopCount and maxHops when relaying.",
@@ -139,22 +197,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         ...targetProperties, content: { type: "string", minLength: 1, maxLength: 24000 },
         deliveryMode: { type: "string", enum: ["next_prompt", "wake_on_stop", "run_now"], default: "next_prompt" },
         targetTitle: { type: "string", description: "Optional human-readable title of target conversation." },
-        references: {
-          type: "array",
-          maxItems: 12,
-          description: "Optional archive conversation references so the receiver can read full turns via archive_read_conversation.",
-          items: {
-            type: "object",
-            required: ["source", "conversationId", "title", "turns"],
-            properties: {
-              source: { type: "string" },
-              conversationId: { type: "string" },
-              title: { type: "string" },
-              turns: { type: "array", items: { type: "integer", minimum: 1 } },
-              summary: { type: "string" },
-            },
-          },
-        },
+        references: referencesSchema,
         chainId: { type: "string" }, hopCount: { type: "integer", minimum: 0 },
         maxHops: { type: "integer", minimum: 1, maximum: 10, default: 3 }, expiresAt: { type: "string", format: "date-time" },
       },
@@ -255,37 +298,47 @@ export function buildEffectiveMcpTools(
   enabledTools: McpToolName[],
   effectiveSourceIds: SourceId[],
   collaborators = targetProperties.targetSource.enum,
+  policy?: { allowInjection: boolean; createSources: SourceId[]; renameSources?: SourceId[] },
 ): McpToolDefinition[] {
   const toolSet = new Set(enabledTools);
   const targets = collaborators.filter((id) => effectiveSourceIds.includes(id));
-  return UNIFIED_MCP_TOOLS.filter((tool) => toolSet.has(tool.name) &&
-    (targets.length > 0 || (tool.name !== "archive_enqueue_context" && tool.name !== "archive_pull_context" && tool.name !== "archive_wait_for_context"))).map(
-    (tool) => {
-      const schemaClone = structuredClone(tool.inputSchema) as {
-        properties?: Record<string, Record<string, unknown>>;
-      };
-      if (effectiveSourceIds.length > 0 && schemaClone.properties) {
-        if (schemaClone.properties.targetSource) {
-          schemaClone.properties.targetSource.enum = targets;
-        }
-        if (schemaClone.properties.source) {
-          schemaClone.properties.source.enum = [...effectiveSourceIds];
-        }
-        if (
-          schemaClone.properties.sources &&
-          schemaClone.properties.sources.items &&
-          typeof schemaClone.properties.sources.items === "object"
-        ) {
-          (schemaClone.properties.sources.items as Record<string, unknown>).enum =
-            [...effectiveSourceIds];
-        }
+  const creators = targets.filter(id => policy?.createSources.includes(id));
+  return UNIFIED_MCP_TOOLS.filter(({ name }) => {
+    if (!toolSet.has(name) || (needsInjection(name) && policy?.allowInjection === false)) return false;
+    if (name === "archive_create_conversation") return creators.length > 0;
+    if (name === "archive_rename_conversation") return targets.some(id => policy?.renameSources?.includes(id));
+    if (name === "archive_rename_project") return targets.length > 0;
+    if (name === "archive_enqueue_context" || name === "archive_pull_context" || name === "archive_wait_for_context") {
+      return targets.length > 0;
+    }
+    return true;
+  }).map((tool) => {
+    const schemaClone = structuredClone(tool.inputSchema) as {
+      properties?: Record<string, Record<string, unknown>>;
+    };
+    if (effectiveSourceIds.length > 0 && schemaClone.properties) {
+      if (schemaClone.properties.targetSource) {
+        schemaClone.properties.targetSource.enum = tool.name === "archive_create_conversation" ? creators : targets;
       }
-      return {
-        ...tool,
-        inputSchema: schemaClone as Record<string, unknown>,
-      };
-    },
-  );
+      if (schemaClone.properties.source) {
+        schemaClone.properties.source.enum = tool.name === "archive_rename_conversation"
+          ? targets.filter(id => policy?.renameSources?.includes(id))
+          : targets;
+      }
+      if (
+        schemaClone.properties.sources &&
+        schemaClone.properties.sources.items &&
+        typeof schemaClone.properties.sources.items === "object"
+      ) {
+        (schemaClone.properties.sources.items as Record<string, unknown>).enum =
+          [...effectiveSourceIds];
+      }
+    }
+    return {
+      ...tool,
+      inputSchema: schemaClone as Record<string, unknown>,
+    };
+  });
 }
 
 function getEffectivePlugins(scope: McpExecutionScope) {
@@ -374,6 +427,7 @@ export async function listConversationsForMcp(
   const instances = selectScopedInstances(scope, source);
   const lists = await Promise.all(instances.map((i) => i.listConversations({ live: args.live })));
   const merged: ConversationSummary[] = lists.flatMap((l) => l.items);
+  const workspaceAliases = Object.fromEntries(lists.flatMap((list) => Object.entries(list.workspaceAliases ?? {}).map(([key, value]) => [`${list.source}:${key}`, value])));
 
   const qLower = query.trim().toLowerCase();
   const cwdLower = stripVerbatimPrefix(cwd).toLowerCase();
@@ -429,6 +483,7 @@ export async function listConversationsForMcp(
       tokens: it.stats.totalTokens,
       tags: it.meta.tags,
       starred: it.meta.starred,
+      ...(it.cwd && workspaceAliases[`${it.source}:${normalizeWorkspaceCwdKey(it.cwd)}`] ? { projectAlias: workspaceAliases[`${it.source}:${normalizeWorkspaceCwdKey(it.cwd)}`] } : {}),
     })),
   };
 }
@@ -686,6 +741,7 @@ export async function getProjectProgressForMcp(
     instances.map((inst) => inst.listConversations()),
   );
   const allItems = listResponses.flatMap((r) => r.items);
+  const workspaceAliases = Object.fromEntries(listResponses.flatMap((list) => Object.entries(list.workspaceAliases ?? {}).map(([key, value]) => [`${list.source}:${key}`, value])));
 
   const matched = allItems
     .filter((item) => {
@@ -747,6 +803,7 @@ export async function getProjectProgressForMcp(
       uri: detail.sourceUri,
       title: detail.title,
       cwd: detail.cwd,
+      ...(detail.cwd && workspaceAliases[`${detail.source}:${normalizeWorkspaceCwdKey(detail.cwd)}`] ? { projectAlias: workspaceAliases[`${detail.source}:${normalizeWorkspaceCwdKey(detail.cwd)}`] } : {}),
       gitBranch: detail.gitBranch,
       archived: Boolean(detail.archived),
       updatedAt: detail.endedAt || detail.updatedAt,

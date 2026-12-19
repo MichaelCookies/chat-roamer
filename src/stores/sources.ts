@@ -39,6 +39,8 @@ import {
   recordUsageVisit,
   reloadPluginPackage,
   removePluginPackage,
+  renameSourceConversation,
+  renameSourceWorkspace,
   stopMailboxStandby,
   updateClientConnection,
   updateSourcePlugin,
@@ -50,6 +52,7 @@ export interface SourceBucket {
   archiveDir: string;
   dirExists: boolean;
   items: ConversationSummary[];
+  workspaceAliases: Record<string, string>;
   counts: NonNullable<ArchiveListResponse["counts"]>;
   totals: ArchiveListResponse["totals"];
   loadingList: boolean;
@@ -80,6 +83,7 @@ function createEmptyBucket(): SourceBucket {
     archiveDir: "",
     dirExists: true,
     items: [],
+    workspaceAliases: {},
     counts: { active: 0, archived: 0, internal: 0 },
     totals: {
       conversations: 0,
@@ -442,7 +446,7 @@ export function useSourcesStore() {
 
   function normalizeCwdKey(raw?: string): string {
     if (!raw) return "";
-    return raw.trim().replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
+    return raw.trim().replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
   }
 
   function isConversationStandby(
@@ -562,6 +566,7 @@ export function useSourcesStore() {
         });
         bucket.archiveDir = data.archiveDir;
         bucket.dirExists = data.dirExists !== false;
+        bucket.workspaceAliases = { ...(data.workspaceAliases ?? {}) };
         const localItems = bucket.items.filter(
           (it) => bucket.localOverlayIds[it.id],
         );
@@ -843,6 +848,39 @@ export function useSourcesStore() {
     return imported;
   }
 
+  function getWorkspaceAlias(sourceId: SourceId, cwd?: string): string {
+    const key = normalizeCwdKey(cwd);
+    if (!key) return "";
+    return getBucket(sourceId).workspaceAliases[key] ?? "";
+  }
+
+  async function renameConversation(
+    sourceId: SourceId,
+    id: string,
+    title: string,
+  ): Promise<{ id: string; title: string }> {
+    const res = await renameSourceConversation(sourceId, id, title);
+    const bucket = ensureBucket(sourceId);
+    const item = bucket.items.find((it) => it.id === id || it.id === res.id);
+    if (item) item.title = res.title;
+    const cached = getCachedDetail(sourceId, id) ?? getCachedDetail(sourceId, res.id);
+    if (cached) {
+      setCachedDetail(sourceId, res.id, { ...cached, title: res.title }, bucket);
+    }
+    return res;
+  }
+
+  async function renameWorkspace(
+    sourceId: SourceId,
+    cwd: string,
+    name: string,
+  ): Promise<Record<string, string>> {
+    const res = await renameSourceWorkspace(sourceId, cwd, name);
+    const bucket = ensureBucket(sourceId);
+    bucket.workspaceAliases = { ...(res.workspaceAliases ?? {}) };
+    return bucket.workspaceAliases;
+  }
+
   return {
     state,
     enabledPlugins,
@@ -859,6 +897,7 @@ export function useSourcesStore() {
     getCannotWakeHint,
     matchPluginIdByUri,
     getBucket,
+    getWorkspaceAlias,
     isLocalOverlay,
     firstConversationId,
     loadStatus,
@@ -877,6 +916,8 @@ export function useSourcesStore() {
     applyLiveUpdate,
     toggleStar,
     updateMeta,
+    renameConversation,
+    renameWorkspace,
     configurePlugin,
     updatePluginPackage,
     installLocal,

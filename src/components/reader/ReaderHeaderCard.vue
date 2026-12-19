@@ -40,6 +40,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openCreateFromRef: [];
+  openRename: [];
+  openRenameWorkspace: [];
   openSettings: [];
   openAutoCollab: [];
   stopStandby: [];
@@ -51,6 +53,12 @@ const { pushToast } = useAppToasts();
 const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
 const isScratchCwd = computed(() => isScratchConversation(props.detail));
+const canRenameConversation = computed(
+  () => Boolean(props.activePlugin?.capabilities.supportsConversationRename) && !sources.isLocalOverlay(props.sourceId, props.detail.id),
+);
+const workspaceAlias = computed(() =>
+  props.detail.cwd && !isScratchCwd.value ? sources.getWorkspaceAlias(props.sourceId, props.detail.cwd) : "",
+);
 const externalOpenAction = computed(() =>
   props.isLocalAssistant ? resolveExternalOpenAction(props.activePlugin, props.detail) : null,
 );
@@ -223,6 +231,15 @@ watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachT
         >
           <UiIcon name="chevron-down" :size="20" class="md3e-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
         </UiIconButton>
+        <UiIconButton
+          v-if="canRenameConversation"
+          size="sm"
+          aria-label="重命名对话"
+          title="重命名对话"
+          @click="emit('openRename')"
+        >
+          <UiIcon name="edit" :size="16" />
+        </UiIconButton>
       </div>
 
       <div class="reader-header-actions">
@@ -314,6 +331,10 @@ watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachT
               <UiIcon name="chevron-down" :size="15" />
             </UiButton>
           </template>
+          <UiMenuItem v-if="canRenameConversation" @click="moreMenuOpen = false; emit('openRename')">
+            <UiIcon name="edit" :size="15" />
+            <span>重命名对话</span>
+          </UiMenuItem>
           <UiMenuItem @click="moreMenuOpen = false; void sources.toggleStar(sourceId, detail.id)">
             <UiIcon :name="detail.meta.starred ? 'star' : 'star-outline'" :size="15" />
             <span>{{ detail.meta.starred ? "取消收藏" : "收藏" }}</span>
@@ -362,12 +383,20 @@ watch([titleHeadingRef, () => props.detail.title], () => { void nextTick(attachT
       </span>
       <UiChip
         variant="folder"
-        :title="cwdCopied ? '已复制项目文件夹路径' : '点击复制项目文件夹路径'"
+        :title="cwdCopied ? '已复制项目文件夹路径' : (workspaceAlias ? `${detail.cwd}（点击复制路径）` : '点击复制项目文件夹路径')"
         @click="copyCwd"
       >
-        <span>{{ detail.cwd }}</span>
+        <span>{{ workspaceAlias || detail.cwd }}</span>
         <UiIcon :name="cwdCopied ? 'check' : 'copy'" :size="13" />
       </UiChip>
+      <UiIconButton
+        size="sm"
+        :aria-label="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
+        :title="workspaceAlias ? '修改项目显示名称' : '设置项目显示名称'"
+        @click="emit('openRenameWorkspace')"
+      >
+        <UiIcon name="edit" :size="14" />
+      </UiIconButton>
     </div>
 
     <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">

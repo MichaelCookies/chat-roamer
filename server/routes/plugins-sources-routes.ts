@@ -10,6 +10,8 @@ import type { ThemePackLoader } from "../../core/theme-loader";
 import type { ReleaseNotesService } from "../../core/release-notes-service";
 import type { UserPreferencesStore } from "../../core/user-preferences";
 import type { UsageStatsStore } from "../../core/usage-stats";
+import { normalizeWorkspaceCwdKey } from "../meta-store";
+import { normalizeCwd } from "../mailbox";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
 import { syncConnectedMcpEndpoint } from "../hook-config";
 import { isSameHostOrigin, MIME_TYPES, readJsonBody, sendJson } from "../http-utils";
@@ -443,6 +445,45 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
     }
     res.writeHead(200, { "Content-Type": mime, "Cache-Control": "private, max-age=3600" });
     res.end(data);
+    return true;
+  }
+
+  const renameMatch = subPath.match(/^conversations\/([^/]+)\/name$/);
+  if (method === "PATCH" && renameMatch) {
+    if (!registry.pluginHost.hasPermission(sourceId, "spawn_cli") || !registry.capabilities(sourceId).supportsConversationRename || !instance.renameConversation) {
+      sendJson(res, 400, { error: "当前助手不支持底层对话改名" });
+      return true;
+    }
+    const id = decodeURIComponent(renameMatch[1]);
+    const body = await readJsonBody(req);
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (!title || title.length > 120) {
+      sendJson(res, 400, { error: "对话标题需为 1 至 120 个字符" });
+      return true;
+    }
+    try {
+      const updated = await instance.renameConversation(id, title);
+      if (!updated) sendJson(res, 404, { error: "对话记录不存在" });
+      else sendJson(res, 200, { id: updated.id, title: updated.title });
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
+    return true;
+  }
+
+  if (method === "PATCH" && subPath === "workspaces/name") {
+    const body = await readJsonBody(req);
+    const rawCwd = typeof body.cwd === "string" ? body.cwd : "";
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    let cwd: string;
+    try {
+      cwd = normalizeCwd(rawCwd);
+      if (name.length > 120) throw new Error("项目名称不能超过 120 个字符");
+      const workspaceAliases = await registry.updateWorkspaceAlias(sourceId, cwd, name);
+      sendJson(res, 200, { source: sourceId, cwd, key: normalizeWorkspaceCwdKey(cwd), name, workspaceAliases });
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
     return true;
   }
 

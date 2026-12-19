@@ -338,6 +338,42 @@ export function fetchUsageStats(): Promise<import("../../shared/types").UsageSta
   return requestJson<import("../../shared/types").UsageStatsSnapshot>("/api/stats/usage");
 }
 
+export function renameSourceConversation(
+  sourceId: SourceId,
+  id: string,
+  title: string,
+): Promise<{ id: string; title: string }> {
+  return requestJson<{ id: string; title: string }>(
+    `/api/sources/${encodeURIComponent(sourceId)}/conversations/${encodeURIComponent(id)}/name`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    },
+  );
+}
+
+export function renameSourceWorkspace(
+  sourceId: SourceId,
+  cwd: string,
+  name: string,
+): Promise<{
+  source: SourceId;
+  cwd: string;
+  key: string;
+  name: string;
+  workspaceAliases: Record<string, string>;
+}> {
+  return requestJson(
+    `/api/sources/${encodeURIComponent(sourceId)}/workspaces/name`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cwd, name }),
+    },
+  );
+}
+
 export function recordUsageVisit(
   sourceId: SourceId,
 ): Promise<import("../../shared/types").UsageStatsSnapshot> {

@@ -240,6 +240,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         lastInitializeParams = parsed.params;
       }
 
+      const creating = parsed.method === "tools/call" && parsed.params?.name === "archive_create_conversation";
       let targetUrl = currentTargetUrl();
       if (connectedUrl && targetUrl !== connectedUrl) {
         resetSessionState();
@@ -280,7 +281,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         }
 
         let res = await postRpc(targetUrl, trimmed, parsed.method === "initialize" ? undefined : sessionId || undefined);
-        if ((res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
+        if (!creating && (res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
           resetSessionState();
           targetUrl = currentTargetUrl();
           if (await ensureUpstreamSession(targetUrl)) {
@@ -311,13 +312,15 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         }
 
         const text = await res.text();
-        if (!text.trim()) return;
+        if (!text.trim() && !creating) return;
         const json = JSON.parse(text) as unknown;
         writeStdoutJson(json);
       } catch (err) {
+        // 新建可能已经启动，响应丢失时只重连，不重放请求。
+        if (creating) resetSessionState();
         // Attempt one transparent port re-discovery + reconnect when holding a stale endpoint
         const freshUrl = currentTargetUrl();
-        if (parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
+        if (!creating && parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
           resetSessionState();
           if (await ensureUpstreamSession(freshUrl)) {
             try {
@@ -363,7 +366,9 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           id: parsed.id,
           error: {
             code: -32002,
-            message: `无法连接${getProductConfig().productName}主程序 (${targetUrl})：请先启动${getProductConfig().productName}主程序并在顶栏打开「MCP 控制台」开启服务。（${msg}）`,
+            message: creating
+              ? "未收到新建结果，任务可能已启动。请先核对信箱，避免重复新建。"
+              : `无法连接${getProductConfig().productName}主程序 (${targetUrl})：请先启动${getProductConfig().productName}主程序并在顶栏打开「MCP 控制台」开启服务。（${msg}）`,
           },
         });
       }

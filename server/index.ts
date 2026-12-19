@@ -15,7 +15,7 @@ import { UserPreferencesStore } from "../core/user-preferences";
 import { UsageStatsStore } from "../core/usage-stats";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 import type { ContextMail } from "../shared/types";
-import { CliSupervisor, runCliCreate, type CliRunOptions } from "./context-cli";
+import { CliSupervisor, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
 import { writeWindowsHookWrapper } from "./hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
@@ -110,7 +110,6 @@ export function createArchiveHttpServerWithContext(
       },
     );
   const cliRunner = options.cliRunner;
-  const createSupervisor = new CliSupervisor((mail, opts) => (options.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
   const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
   const appLogger = options.appLogger ?? new AppLogger(dataDir);
   const usageStats = options.usageStats ?? new UsageStatsStore(dataDir);
@@ -148,12 +147,12 @@ export function createArchiveHttpServerWithContext(
       stdioEnv: options.stdioEnv,
     });
 
+  if (options.cliCreateRunner) mcpGateway.cliCreateRunner = options.cliCreateRunner;
   const installer = new PluginInstaller(registry.pluginHost, options.githubOptions);
   const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
   const mailbox = mcpGateway.mailbox;
   const executeCli = mcpGateway.cli.run.bind(mcpGateway.cli);
-  const executeCreateCli = createSupervisor.run.bind(createSupervisor);
-  const hasCustomCreateRunner = Boolean(options.cliCreateRunner || options.cliRunner);
+  const createSupervisor = mcpGateway.createCli;
   const launch = resolveBridgeLaunch(options);
 
   const server = http.createServer(async (req, res) => {
@@ -184,7 +183,7 @@ export function createArchiveHttpServerWithContext(
       if (
         await handleCollabRoutes({
           req, res, server, method, pathname, url, port, baseUrl, userHome,
-          guard, registry, mcpGateway, mailbox, launch, executeCli, executeCreateCli, hasCustomCreateRunner,
+          guard, registry, mcpGateway, mailbox, launch, executeCli,
         })
       ) {
         return;

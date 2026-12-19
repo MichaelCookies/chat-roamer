@@ -41,6 +41,7 @@ export interface ArchiveSourceInstance {
     id: string,
     patch: Partial<ConversationMeta>,
   ): Promise<ConversationMeta | null>;
+  renameConversation?(id: string, title: string): Promise<{ id: string; title: string } | null>;
   searchConversations(
     query: string,
     options?: SourceSearchOptions,

@@ -216,13 +216,22 @@ export class PluginHost {
 
   private effectiveCapabilities(entry?: PluginEntry) {
     const caps = structuredClone(entry?.manifest.sourceCapabilities ?? {});
-    if (!entry?.grants.has("spawn_cli") && caps.wakeableChannels) {
+    if (!entry) return caps;
+    if (!entry.grants.has("spawn_cli")) {
       caps.wakeableChannels = [];
       caps.supportsCreateConversation = false;
       caps.supportsModelSelection = false;
+      caps.supportsConversationRename = false;
+      caps.supportsProjectRename = false;
+      for (const channel of caps.channels ?? []) {
+        channel.supportsCreate = false;
+        channel.supportsResume = false;
+        channel.supportsModelSelection = false;
+        channel.supportsEffortSelection = false;
+      }
     }
-    if (!entry?.grants.has("edit_client_config")) delete caps.hookProtocol;
-    if (!entry?.grants.has("read_sessions")) {
+    if (!entry.grants.has("edit_client_config")) delete caps.hookProtocol;
+    if (!entry.grants.has("read_sessions")) {
       delete caps.siblingDirs;
       delete caps.attachmentDirs;
       delete caps.clipboardPrefix;

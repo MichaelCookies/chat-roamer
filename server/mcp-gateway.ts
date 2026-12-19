@@ -16,6 +16,10 @@ import type {
   McpToolSpec,
 } from "../shared/types";
 import {
+  createCliConversation,
+  supportsCliCreate,
+  runCliCreate,
+  type CliRunOptions,
   resolveCliCommand,
   resolveMailWorkspaceCwd,
   CliSupervisor,
@@ -25,6 +29,7 @@ import { McpConfigStore } from "./mcp-config";
 import { formatProductDisplayVersion } from "../shared/product";
 import {
   buildEffectiveMcpTools,
+  needsInjection,
   UNIFIED_MCP_TOOLS,
   type McpExecutionScope,
 } from "./mcp-queries";
@@ -66,6 +71,7 @@ export interface McpGatewayOptions {
   stdioArgs?: string[];
   stdioEnv?: Record<string, string>;
   cli?: CliSupervisor;
+  cliCreateRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
   wakeRunner?: (item: ContextMail) => Promise<void>;
   canWakeSource?: (source: Harness) => boolean;
 }
@@ -79,6 +85,8 @@ export interface McpGatewayOptions {
 export class McpGateway {
   readonly mailbox: ContextMailbox;
   readonly cli: CliSupervisor;
+  cliCreateRunner?: McpGatewayOptions["cliCreateRunner"];
+  readonly createCli = new CliSupervisor((mail, opts) => (this.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
   private readonly registry: SourcePluginRegistry;
   private readonly configStore: McpConfigStore;
   private readonly stdioEntryPath: string;
@@ -97,6 +105,7 @@ export class McpGateway {
 
   constructor(options: McpGatewayOptions) {
     this.cli = options.cli ?? new CliSupervisor();
+    this.cliCreateRunner = options.cliCreateRunner;
     this.mailbox = options.mailbox ?? new ContextMailbox(undefined, options.registry.pluginHost);
     this.registry = options.registry;
     this.configStore = options.configStore ?? new McpConfigStore();
@@ -116,6 +125,10 @@ export class McpGateway {
       });
     this.canWakeSource =
       options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
+  }
+
+  createConversation(input: Record<string, unknown>, origin: ContextMail["origin"]) {
+    return createCliConversation(this.registry, this.mailbox, this.createCli, input, origin, !!this.cliCreateRunner);
   }
 
   private resolveStdioLaunchSpec(_baseUrl: string): {
@@ -227,16 +240,16 @@ export class McpGateway {
     config: McpConfig,
     effectiveSources: McpEffectiveSourceSummary[],
   ): McpToolSpec[] {
-    const defs = buildEffectiveMcpTools(
-      config.enabledTools.filter((name) => name !== "archive_enqueue_context" || config.allowInjection),
-      effectiveSources.map((s) => s.id),
+    return buildEffectiveMcpTools(
+      config.enabledTools,
+      effectiveSources.map(s => s.id),
       this.registry.collaborationIds(),
+      {
+        allowInjection: config.enabled && config.allowInjection,
+        createSources: effectiveSources.filter(s => supportsCliCreate(s.capabilities)).map(s => s.id),
+        renameSources: effectiveSources.filter(s => s.capabilities.supportsConversationRename && this.registry.pluginHost.hasPermission(s.id, "spawn_cli")).map(s => s.id),
+      },
     );
-    return defs.map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-    }));
   }
 
   getCapabilities(baseUrl: string): McpCapabilitiesResponse {
@@ -475,11 +488,7 @@ export class McpGateway {
     }
 
     if (method === "tools/list") {
-      const tools = buildEffectiveMcpTools(
-        config.enabledTools.filter((name) => name !== "archive_enqueue_context" || config.allowInjection),
-        effectiveSources.map((s) => s.id),
-        this.registry.collaborationIds(),
-      );
+      const tools = this.buildToolSpecs(config, effectiveSources);
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -501,11 +510,11 @@ export class McpGateway {
       this.touchSession(sessionId, transport, { incrementCall: true });
 
       const isMail =
-        toolName === "archive_enqueue_context" ||
+        needsInjection(toolName) ||
         toolName === "archive_pull_context" ||
         toolName === "archive_wait_for_context";
       const argsSummary = isMail ? "消息内容已隐藏" : summarizeArgs(args);
-      const denied = toolName === "archive_enqueue_context" && !config.allowInjection;
+      const denied = needsInjection(toolName) && !config.allowInjection;
       if (!config.enabled || denied || !config.enabledTools.includes(toolName as McpToolName)) {
         const msg = !config.enabled ? "MCP 服务已关闭" : denied
           ? "MCP 上下文投递未授权（allowInjection 已关闭）"
@@ -560,6 +569,9 @@ export class McpGateway {
       try {
         const data = await dispatchTool({ mailbox: this.mailbox, configStore: this.configStore,
           getEffectiveSources: cfg => this.getEffectiveSources(cfg),
+          createConversation: input => this.createConversation(input, "mcp"),
+          renameConversation: (source, id, title) => this.registry.renameConversation(source, id, title),
+          updateWorkspaceAlias: (source, cwd, name) => this.registry.updateWorkspaceAlias(source, cwd, name),
           wakeRunner: this.wakeRunner, canWakeSource: this.canWakeSource,
         }, scope, config, toolName, args, session.clientName, isMail, signal);
 

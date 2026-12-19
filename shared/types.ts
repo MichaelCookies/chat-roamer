@@ -99,6 +99,8 @@ export interface SourceCapabilities {
   supportsGrounding?: boolean;
   supportsCreateConversation?: boolean;
   supportsModelSelection?: boolean;
+  supportsConversationRename?: boolean;
+  supportsProjectRename?: boolean;
 }
 
 export interface SourcePluginSummary {
@@ -204,6 +206,9 @@ export type McpToolName =
   | "archive_read_conversation"
   | "archive_search"
   | "archive_project_progress"
+  | "archive_create_conversation"
+  | "archive_rename_conversation"
+  | "archive_rename_project"
   | "archive_enqueue_context"
   | "archive_pull_context"
   | "archive_wait_for_context";
@@ -526,6 +531,7 @@ export interface ArchiveListResponse {
     cli?: number;
   };
   items: ConversationSummary[];
+  workspaceAliases?: Record<string, string>;
   totals: {
     conversations: number;
     turns: number;

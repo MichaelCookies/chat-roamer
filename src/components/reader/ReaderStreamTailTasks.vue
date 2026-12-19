@@ -4,11 +4,13 @@ import { isMailNeedsReview } from "../../../shared/mail-status";
 import type { ContextMail, MailReference } from "../../../shared/types";
 import type { ResolvedExternalOpenAction } from "../../lib/external-open";
 import { formatDateTime } from "../../lib/format";
+import { resolveModelDisplayBadges, useModelCatalog } from "../../composables/useModelCatalog";
 import { UiAvatar, UiBadge, UiButton, UiCard, UiChip, UiIcon, UiSpinner } from "../ui";
 
 const props = defineProps<{
   items: ContextMail[];
   totalTurns: number;
+  latestUserText?: string;
   canCliRunNow: boolean;
   busy: boolean;
   externalOpenAction: ResolvedExternalOpenAction | null;
@@ -27,11 +29,39 @@ const emit = defineEmits<{
   openExternal: [];
 }>();
 
+const { showRawParams, entryFor } = useModelCatalog();
 const confirmingId = ref("");
+
+function tailBadgesFor(item: ContextMail) {
+  return resolveModelDisplayBadges({
+    rawModel: item.targetModel,
+    rawEffort: item.targetEffort,
+    sourceId: item.targetSource,
+    catalog: item.targetSource ? entryFor(item.targetSource).catalog : null,
+    showRaw: showRawParams.value,
+  });
+}
 
 const streamItems = computed(() =>
   props.items.filter((item) => item.collabKind !== "standby"),
 );
+
+function isRunningPromptAlreadyInStream(item: ContextMail): boolean {
+  if (!props.isTailItemRunning(item)) return false;
+  const content = item.content.replace(/\r\n/g, "\n").trim();
+  const latest = (props.latestUserText || "").replace(/\r\n/g, "\n").trim();
+  if (!content || !latest) return false;
+  return latest.includes(content);
+}
+
+const displayItems = computed(() => {
+  let pendingTurnOffset = 0;
+  return streamItems.value.map((item) => {
+    const echoed = isRunningPromptAlreadyInStream(item);
+    if (!echoed) pendingTurnOffset += 1;
+    return { item, echoed, turnNumber: props.totalTurns + pendingTurnOffset };
+  });
+});
 
 watch(
   () => streamItems.value.map((item) => `${item.id}:${item.status}`).join("|"),
@@ -72,13 +102,13 @@ function handleDanger(item: ContextMail) {
 </script>
 
 <template>
-  <div v-if="streamItems.length > 0" class="reader-inline-tail-stack">
-    <template v-for="(item, idx) in streamItems" :key="item.id">
-      <UiCard as="article" shape="lg" class="chat-turn-card chat-turn-card--user reader-tail-user-turn">
+  <div v-if="displayItems.length > 0" class="reader-inline-tail-stack">
+    <template v-for="{ item, echoed, turnNumber } in displayItems" :key="item.id">
+      <UiCard v-if="!echoed" as="article" shape="lg" class="chat-turn-card chat-turn-card--user reader-tail-user-turn">
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--user">你</span>
-            <span class="md3e-tabular">第 {{ totalTurns + idx + 1 }} 轮</span>
+            <span class="md3e-tabular">第 {{ turnNumber }} 轮</span>
             <span v-if="formatDateTime(item.createdAt)" class="msg-time md3e-tabular">
               {{ formatDateTime(item.createdAt) }}
             </span>
@@ -119,11 +149,11 @@ function handleDanger(item: ContextMail) {
             </span>
           </div>
           <div class="chat-turn-meta">
-            <UiBadge v-if="item.targetModel" tone="neutral" shape="soft" tabular>
-              {{ item.targetModel }}
+            <UiBadge v-if="tailBadgesFor(item).modelLabel" tone="neutral" shape="soft" tabular>
+              {{ tailBadgesFor(item).modelLabel }}
             </UiBadge>
-            <UiBadge v-if="item.targetEffort" tone="neutral" shape="soft" tabular>
-              {{ item.targetEffort }}
+            <UiBadge v-if="tailBadgesFor(item).effortLabel" tone="neutral" shape="soft" tabular>
+              {{ tailBadgesFor(item).effortLabel }}
             </UiBadge>
             <UiButton variant="ghost" @click="emit('preview', item)">
               查看指令

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { SourcePluginSummary } from "../../../shared/types";
-import { UiButton, UiCheckbox, UiFileTrigger, UiIcon, UiNavItem } from "../ui";
+import { UiButton, UiCheckbox, UiFileTrigger, UiIcon, UiIconButton, UiNavItem } from "../ui";
 
 export interface WorkspaceRailGroup {
   id: string;
   label: string;
   fullPath: string;
   count: number;
+  hasAlias?: boolean;
 }
 
 defineProps<{
@@ -44,6 +45,7 @@ const emit = defineEmits<{
   openLink: [];
   refresh: [];
   importFiles: [files: FileList];
+  renameWorkspace: [group: WorkspaceRailGroup];
 }>();
 
 function onFilesChanged(files: FileList | null) {
@@ -176,30 +178,40 @@ function onFilesChanged(files: FileList | null) {
         >
           <div class="overview-rail-caption">工作区目录</div>
           <div class="overview-rail-list" role="listbox" aria-label="工作区目录筛选">
-            <UiNavItem
-              v-for="ws in workspaceGroups"
-              :key="ws.id"
-              variant="rail"
-              role="option"
-              :aria-selected="selectedWorkspace === ws.id"
-              :active="selectedWorkspace === ws.id"
-              :title="ws.fullPath || ws.label"
-              @click="
-                emit(
-                  'update:selectedWorkspace',
-                  selectedWorkspace === ws.id && ws.id !== 'all' ? 'all' : ws.id,
-                )
-              "
-            >
-              <UiIcon
-                :name="ws.id === 'all' ? 'list' : ws.id === '__none__' ? 'chat' : 'folder'"
-                :size="15"
-              />
-              <span class="overview-rail-item-label">
-                {{ ws.label }}
-              </span>
-              <span class="overview-rail-item-count md3e-tabular">{{ ws.count }}</span>
-            </UiNavItem>
+            <div v-for="ws in workspaceGroups" :key="ws.id" class="overview-rail-row" role="presentation">
+              <UiNavItem
+                variant="rail"
+                role="option"
+                :aria-selected="selectedWorkspace === ws.id"
+                :active="selectedWorkspace === ws.id"
+                :title="ws.fullPath || ws.label"
+                @click="
+                  emit(
+                    'update:selectedWorkspace',
+                    selectedWorkspace === ws.id && ws.id !== 'all' ? 'all' : ws.id,
+                  )
+                "
+              >
+                <UiIcon
+                  :name="ws.id === 'all' ? 'list' : ws.id === '__none__' ? 'chat' : 'folder'"
+                  :size="15"
+                />
+                <span class="overview-rail-item-label">
+                  {{ ws.label }}
+                </span>
+                <span class="overview-rail-item-count md3e-tabular">{{ ws.count }}</span>
+              </UiNavItem>
+              <UiIconButton
+                v-if="ws.id !== 'all' && ws.id !== '__none__'"
+                size="sm"
+                class="overview-rail-edit-btn"
+                :aria-label="ws.hasAlias ? '修改项目显示名称' : '设置项目显示名称'"
+                :title="ws.hasAlias ? '修改项目显示名称' : '设置项目显示名称'"
+                @click="emit('renameWorkspace', ws)"
+              >
+                <UiIcon name="edit" :size="14" />
+              </UiIconButton>
+            </div>
           </div>
         </div>
 

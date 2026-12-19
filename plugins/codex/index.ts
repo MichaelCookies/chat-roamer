@@ -3,7 +3,7 @@ import { tomlFormat } from "./config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
 import { CodexArchiveInstance } from "./reader";
-import { discoverCodexModels } from "./models";
+import { discoverCodexModels, formatCodexModelName } from "./models";
 
 let reader: CodexArchiveInstance;
 function source(ctx: PluginContext) { return reader ??= new CodexArchiveInstance(new ReaderIO(ctx)); }
@@ -34,8 +34,39 @@ export function resolveAttachment(ctx: PluginContext, file: string, temp: string
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks(tomlFormat);
 
-export function discoverModels(ctx: PluginContext) {
-  return discoverCodexModels(ctx);
+export async function renameConversation(ctx: PluginContext, id: string, title: string) {
+  if (!ctx.cli?.queryCli) throw new Error("Codex CLI 不支持应用服务器改名");
+  const conversationId = typeof id === "string" ? id.trim() : "";
+  const name = typeof title === "string" ? title.trim() : "";
+  if (!conversationId || !name) throw new Error("会话 ID 和标题不能为空");
+  const result = await ctx.cli.queryCli({
+    commandKey: ctx.manifest.cli!.commandKey,
+    args: ["app-server", "--listen", "stdio://"],
+    stdinMessages: [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+        clientInfo: { name: "chat_roamer", title: "ChatRoamer", version: "1.3.2" }, capabilities: null,
+      } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 2, method: "thread/name/set", params: { threadId: conversationId, name } }),
+    ],
+    stopOnJsonId: 2,
+    timeoutMs: 8000,
+  });
+  if (!result.ok) throw new Error(result.error || result.stderr || "Codex 改名命令失败");
+  const response = result.stdout.split(/\r?\n/).map(line => {
+    try { return JSON.parse(line) as Record<string, unknown>; } catch { return null; }
+  }).find(item => item && item.id === 2);
+  if (!response) throw new Error("Codex 改名未返回确认结果");
+  if (response.error) {
+    const errorObject = response.error && typeof response.error === "object" ? response.error as Record<string, unknown> : undefined;
+    const message = typeof errorObject?.message === "string" ? errorObject.message : "Codex 改名被拒绝";
+    throw new Error(message);
+  }
+  return { id: conversationId, title: name };
+}
+
+export async function discoverModels(ctx: PluginContext, lookup?: { modelIds: string[] }) {
+  if (lookup) return lookup.modelIds.map(id => ({ id, ...formatCodexModelName(id) }));
+  return { ...await discoverCodexModels(ctx), resolvesModelIds: true };
 }
 
 function buildCodexModelArgs(input: { targetModel?: string; targetEffort?: string; targetServiceTier?: string }): string[] {

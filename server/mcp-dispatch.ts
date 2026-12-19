@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { normalizeWorkspaceCwdKey } from "./meta-store";
 import { isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
 import { getProductConfig } from "../shared/product";
 import type { ContextMail, Harness, McpConfig, McpEffectiveSourceSummary } from "../shared/types";
@@ -9,6 +11,9 @@ interface DispatchServices {
   mailbox: ContextMailbox;
   configStore: McpConfigStore;
   getEffectiveSources(config: McpConfig): McpEffectiveSourceSummary[];
+  createConversation(input: Record<string, unknown>): ReturnType<ContextMailbox["enqueueAndStartCreate"]>;
+  renameConversation(source: Harness, id: string, title: string): Promise<{ id: string; title: string } | null>;
+  updateWorkspaceAlias(source: Harness, cwd: string, name: string): Promise<Record<string, string>>;
   wakeRunner(mail: ContextMail): Promise<void>;
   canWakeSource(id: Harness): boolean;
 }
@@ -49,9 +54,40 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
   toolName: string, args: Record<string, unknown>, clientName: string, isMail: boolean, signal?: AbortSignal) {
   let data: unknown;
   if (isMail) {
-    const target = harness(args.targetSource, scope.registry.pluginHost);
+    const rawSource = toolName === "archive_rename_conversation" || toolName === "archive_rename_project"
+      ? args.source
+      : args.targetSource;
+    const target = harness(rawSource, scope.registry.pluginHost);
     if (!scope.allowedSourceIds.includes(target)) throw new Error("目标数据源未在主程序 MCP 配置中授权");
-    if (toolName === "archive_enqueue_context") {
+    if (toolName === "archive_rename_conversation") {
+      const parsed = mailTarget({ targetSource: target, targetConversationId: args.conversationId }, true, scope.registry.pluginHost);
+      const title = typeof args.title === "string" ? args.title.trim() : "";
+      if (!title || title.length > 120) throw new Error("对话标题需为 1 至 120 个字符");
+      const caps = scope.registry.capabilities(target);
+      if (!caps.supportsConversationRename || !scope.registry.pluginHost.hasPermission(target, "spawn_cli")) {
+        throw new Error("当前助手不支持底层对话改名");
+      }
+      const renamed = await deps.renameConversation(target, parsed.targetConversationId!, title);
+      if (!renamed) throw new Error("未找到该对话记录");
+      return { source: target, id: renamed.id, title: renamed.title };
+    } else if (toolName === "archive_rename_project") {
+      const cwd = typeof args.cwd === "string" ? normalizeCwd(args.cwd) : "";
+      const name = typeof args.name === "string" ? args.name.trim() : "";
+      if (!cwd) throw new Error("请提供有效的工作区路径");
+      if (name.length > 120) throw new Error("项目名称不能超过 120 个字符");
+      await deps.updateWorkspaceAlias(target, cwd, name);
+      return { source: target, cwd, key: normalizeWorkspaceCwdKey(cwd), name, scope: "app_alias" as const };
+    } else if (toolName === "archive_create_conversation") {
+      const displayClient = resolveClientDisplayName(clientName, scope.registry.listPlugins());
+      const { targetCwd, workspaceMode, targetStorageProfileId, content, targetModel, targetEffort, targetServiceTier, references } = args;
+      return deps.createConversation({
+        targetSource: target, targetCwd, workspaceMode, targetStorageProfileId, content,
+        targetModel, targetEffort, targetServiceTier, references,
+        originLabel: `来自 ${displayClient || clientName}`,
+        // 新对话独立起链，避免沿用信箱中最近一次停笔投递的链。
+        chainId: randomUUID(), maxHops: config.defaultMaxHops,
+      });
+    } else if (toolName === "archive_enqueue_context") {
       const requestedMode = args.deliveryMode;
       if (
         requestedMode !== undefined &&

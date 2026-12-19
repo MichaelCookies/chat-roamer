@@ -7,10 +7,11 @@ import { resolveAppDataDir } from "./env";
 interface MetaStoreFile {
   version: 1;
   conversations: Record<string, ConversationMeta>;
+  workspaceAliases?: Record<string, string>;
 }
 
 function createDefaultMetaFile(): MetaStoreFile {
-  return { version: 1, conversations: {} };
+  return { version: 1, conversations: {}, workspaceAliases: {} };
 }
 
 function parseMetaFile(raw: unknown, defaults: MetaStoreFile): MetaStoreFile {
@@ -19,10 +20,20 @@ function parseMetaFile(raw: unknown, defaults: MetaStoreFile): MetaStoreFile {
     return defaults;
   }
   const cleaned: Record<string, ConversationMeta> = {};
+  const workspaceAliases: Record<string, string> = {};
+  if (obj.workspaceAliases && typeof obj.workspaceAliases === "object" && !Array.isArray(obj.workspaceAliases)) {
+    for (const [key, value] of Object.entries(obj.workspaceAliases)) {
+      if (typeof value === "string" && key.trim() && value.trim()) workspaceAliases[key] = value.trim().slice(0, 120);
+    }
+  }
   for (const [key, val] of Object.entries(obj.conversations)) {
     cleaned[key] = normalizeMeta(val);
   }
-  return { version: 1, conversations: cleaned };
+  return { version: 1, conversations: cleaned, ...(Object.keys(workspaceAliases).length ? { workspaceAliases } : {}) };
+}
+
+export function normalizeWorkspaceCwdKey(cwd: string): string {
+  return cwd.trim().replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
 }
 
 export class LocalMetaStore {
@@ -72,11 +83,37 @@ export class LocalMetaStore {
           ...current.conversations,
           [key]: next,
         },
+        ...(current.workspaceAliases ? { workspaceAliases: current.workspaceAliases } : {}),
       };
     });
     return result;
   }
 
+  async getWorkspaceAliases(sourceId: string): Promise<Record<string, string>> {
+    const { data } = this.store.readSync();
+    const prefix = sourceId + ":";
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(data.workspaceAliases ?? {})) {
+      if (key.startsWith(prefix) && value) result[key.slice(prefix.length)] = value;
+    }
+    return result;
+  }
+
+  async updateWorkspaceAlias(sourceId: string, cwd: string, name: string): Promise<Record<string, string>> {
+    const key = sourceId + ":" + normalizeWorkspaceCwdKey(cwd);
+    const cleaned = name.trim().slice(0, 120);
+    let aliases: Record<string, string> = {};
+    await this.store.update((current) => {
+      const next = { ...(current.workspaceAliases ?? {}) };
+      if (cleaned) next[key] = cleaned;
+      else delete next[key];
+      aliases = Object.fromEntries(Object.entries(next)
+        .filter(([entryKey, value]) => entryKey.startsWith(sourceId + ":") && value)
+        .map(([entryKey, value]) => [entryKey.slice(sourceId.length + 1), value]));
+      return { version: 1, conversations: current.conversations, ...(Object.keys(next).length ? { workspaceAliases: next } : {}) };
+    });
+    return aliases;
+  }
   async updateScoped(
     sourceId: string,
     rawId: string,
@@ -105,6 +142,7 @@ export class LocalMetaStore {
       return {
         version: 1,
         conversations: nextConversations,
+        ...(current.workspaceAliases ? { workspaceAliases: current.workspaceAliases } : {}),
       };
     });
     return result;

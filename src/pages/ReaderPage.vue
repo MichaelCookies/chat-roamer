@@ -14,6 +14,7 @@ import ReaderHeaderCard from "../components/reader/ReaderHeaderCard.vue";
 import ReaderStreamTailTasks from "../components/reader/ReaderStreamTailTasks.vue";
 import ReaderTurnOutline from "../components/reader/ReaderTurnOutline.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
+import RenameDialog from "../components/RenameDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
 import { useAppToasts } from "../composables/useAppToasts";
@@ -43,6 +44,14 @@ const settingsOpen = ref(false);
 const autoCollabOpen = ref(false);
 const quoteCreateOpen = ref(false);
 const refPickerOpen = ref(false);
+const renameState = ref<{
+  open: boolean;
+  kind: "conversation" | "workspace";
+  initialValue: string;
+  cwd: string;
+  saving: boolean;
+  error: string;
+}>({ open: false, kind: "conversation", initialValue: "", cwd: "", saving: false, error: "" });
 const manualRefreshing = ref(false);
 const forceThoughtExpanded = ref<boolean | null>(null);
 const forceToolsExpanded = ref<boolean | null>(null);
@@ -123,6 +132,15 @@ const totalTurns = computed(() =>
     userTurns.value.length,
   ),
 );
+
+const latestUserMessageText = computed(() => {
+  const msgs = detail.value?.messages;
+  if (!msgs) return "";
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role === "user") return msgs[i].text || "";
+  }
+  return "";
+});
 
 const hasThoughts = computed(() => (detail.value?.stats.thoughtCount ?? 0) > 0);
 const allThoughtsOpen = computed(() => forceThoughtExpanded.value === true);
@@ -276,6 +294,41 @@ function openReferencePreview(title: string, subtitle: string, instructionText: 
   previewState.value = { open: true, title, subtitle, instructionText, references };
 }
 
+function openConversationRename() {
+  if (!detail.value || !activePlugin.value?.capabilities.supportsConversationRename) return;
+  renameState.value = { open: true, kind: "conversation", initialValue: detail.value.title, cwd: "", saving: false, error: "" };
+}
+
+function openWorkspaceRename() {
+  if (!detail.value?.cwd) return;
+  const alias = sources.getWorkspaceAlias(sourceId.value, detail.value.cwd);
+  renameState.value = { open: true, kind: "workspace", initialValue: alias, cwd: detail.value.cwd, saving: false, error: "" };
+}
+
+async function submitRename(nextValue: string) {
+  if (!detail.value || renameState.value.saving) return;
+  renameState.value.saving = true;
+  renameState.value.error = "";
+  try {
+    if (renameState.value.kind === "conversation") {
+      const res = await sources.renameConversation(sourceId.value, detail.value.id, nextValue);
+      detail.value = { ...detail.value, title: res.title };
+      document.title = `${res.title} ${activePlugin.value?.title || PRODUCT.productName}`;
+      syncReaderHeaderContext();
+      renameState.value.open = false;
+      pushToast({ tone: "success", title: "已重命名对话" });
+    } else {
+      await sources.renameWorkspace(sourceId.value, renameState.value.cwd, nextValue);
+      renameState.value.open = false;
+      pushToast({ tone: "success", title: nextValue ? "已更新项目显示名称" : "已恢复默认目录名" });
+    }
+  } catch (err) {
+    renameState.value.error = err instanceof Error ? err.message : "保存失败";
+  } finally {
+    renameState.value.saving = false;
+  }
+}
+
 function openQuoteCreateDialog() {
   if (!detail.value || !canCreateAny.value) return;
   quoteCreateOpen.value = true;
@@ -342,6 +395,9 @@ async function loadConversation() {
     creatingWait.value = false;
     detail.value = loaded;
     void sources.recordSourceVisit(sourceId.value);
+    if (loaded.cwd && sources.getBucket(sourceId.value).items.length === 0 && !sources.getBucket(sourceId.value).loadingList) {
+      void sources.loadList(sourceId.value);
+    }
     viewport.activeTurn.value = loaded.messages[0]?.turnNumber ?? 1;
     viewport.unlockManualScroll();
     document.title = `${loaded.title} ${activePlugin.value?.title || PRODUCT.productName}`;
@@ -398,7 +454,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) viewport.unlockManualScroll();
   if (event.key !== "Escape") return;
   const hasChildDialog =
-    quoteCreateOpen.value || refPickerOpen.value || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
+    quoteCreateOpen.value || refPickerOpen.value || renameState.value.open || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
   if (hasChildDialog) return;
   if (viewport.viewMenuOpen.value) { viewport.viewMenuOpen.value = false; return; }
   if (composerOpen.value) { composerOpen.value = false; return; }
@@ -478,6 +534,8 @@ onBeforeUnmount(() => {
             :status-label="collab.statusLabel.value"
             :composer-busy="collab.composerBusy.value"
             @open-create-from-ref="openQuoteCreateDialog"
+            @open-rename="openConversationRename"
+            @open-rename-workspace="openWorkspaceRename"
             @open-settings="settingsOpen = true"
             @open-auto-collab="autoCollabOpen = true"
             @stop-standby="collab.stopCurrentStandby"
@@ -498,6 +556,7 @@ onBeforeUnmount(() => {
             v-for="msg in viewport.visibleMessages.value"
             :key="msg.id"
             :message="msg"
+            :source-id="detail.source"
             :force-thought-expanded="forceThoughtExpanded"
             :force-tools-expanded="forceToolsExpanded"
             :highlighted="viewport.highlightedMessageId.value === msg.id"
@@ -515,6 +574,7 @@ onBeforeUnmount(() => {
             v-if="isLocalAssistant && collab.tailPendingItems.value.length > 0"
             :items="collab.tailPendingItems.value"
             :total-turns="totalTurns"
+            :latest-user-text="latestUserMessageText"
             :can-cli-run-now="collab.canCliRunNow.value"
             :busy="collab.composerBusy.value"
             :external-open-action="externalOpenAction"
@@ -672,6 +732,19 @@ onBeforeUnmount(() => {
           :exclude-id="detail.id"
           @close="quoteCreateOpen = false"
           @created="onQuoteCreated"
+        />
+        <RenameDialog
+          :open="renameState.open"
+          :title="renameState.kind === 'conversation' ? '重命名对话' : '设置项目显示名称'"
+          :description="renameState.kind === 'workspace' ? '仅修改应用内显示名称，不改动本地磁盘文件夹。' : ''"
+          :placeholder="renameState.kind === 'conversation' ? '输入新的对话标题' : '留空将恢复默认目录名'"
+          :initial-value="renameState.initialValue"
+          :allow-empty="renameState.kind === 'workspace'"
+          :reset-label="renameState.kind === 'workspace' ? '恢复默认目录名' : ''"
+          :saving="renameState.saving"
+          :error="renameState.error"
+          @close="renameState.open = false"
+          @submit="submitRename"
         />
       </template>
     </main>
