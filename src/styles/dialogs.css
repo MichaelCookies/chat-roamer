@@ -298,35 +298,6 @@
   .ref-picker-col > * {
     flex-shrink: 0;
   }
-  .ref-chip-pill {
-    display: inline-flex;
-    align-items: center;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3-secondary-container);
-    color: var(--m3-on-secondary-container);
-    font-size: 12.5px;
-    font-weight: 500;
-    overflow: hidden;
-  }
-  .ref-chip-main {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 8px 5px 12px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-  .ref-chip-remove {
-    padding: 5px 10px 5px 4px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
 
   /* 新建对话弹窗：分叉通道选择卡片与工程范围切换 */
   .create-channel-grid {

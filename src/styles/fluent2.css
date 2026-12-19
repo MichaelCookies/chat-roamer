@@ -58,6 +58,24 @@
   html[data-control-chrome="fluent"] .page-main h3 {
     letter-spacing: -0.015em;
   }
+
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) {
+    --ui-flyout-bg: color-mix(in srgb, var(--craft-menu-surface) 96%, transparent);
+    --ui-flyout-border-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    --ui-flyout-padding: 5px;
+    --ui-flyout-backdrop: blur(var(--m3-backdrop-blur)) saturate(165%);
+    --ui-flyout-split-inner-radius: var(--m3-flyout-radius);
+  }
+
+  html[data-surface-material="flat"] {
+    --ui-flyout-bg: var(--craft-menu-surface);
+    --ui-flyout-border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+    --ui-flyout-backdrop: none;
+  }
+
+  html[data-control-chrome="fluent"] {
+    --ui-menu-check-display: none;
+  }
 }
 
 @layer components {
@@ -486,7 +504,6 @@
 
   /* 浮层菜单表面与左侧垂直居中 3px × 16px 圆角短胶囊指示器 */
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .md3e-menu-surface,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .model-group-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .app-toast-card {
     padding: 5px;
     border-radius: var(--m3-flyout-radius);
@@ -497,23 +514,10 @@
   }
 
   html[data-surface-material="flat"] .md3e-menu-surface,
-  html[data-surface-material="flat"] .model-group-card,
   html[data-surface-material="flat"] .app-toast-card {
     background-color: var(--craft-menu-surface);
     border-color: color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
     backdrop-filter: none;
-  }
-
-  html[data-control-chrome="fluent"] .md3e-model-grouped-menu {
-    border-radius: var(--m3-flyout-radius);
-  }
-
-  html[data-control-chrome="fluent"] .model-group-card--upper {
-    border-radius: var(--m3-flyout-radius) var(--m3-flyout-radius) 0 0;
-  }
-
-  html[data-control-chrome="fluent"] .model-group-card--lower {
-    border-radius: 0 0 var(--m3-flyout-radius) var(--m3-flyout-radius);
   }
 
   html[data-control-chrome="fluent"] .md3e-menu-item {

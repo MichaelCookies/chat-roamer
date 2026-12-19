@@ -37,7 +37,7 @@
       display: flex;
       flex-direction: column;
       position: sticky;
-      top: 16px;
+      top: 20px;
       width: 248px;
       max-height: calc(100dvh - 96px);
     }
@@ -72,9 +72,24 @@
     color: var(--m3-on-surface-variant);
   }
   .reader-outline-count {
+    border: 0;
+    background: transparent;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: var(--m3-control-radius);
+    font-family: inherit;
     font-size: 12px;
     line-height: 1;
     color: var(--m3-on-surface-variant);
+    cursor: default;
+  }
+  .reader-outline-count.is-detached {
+    color: var(--m3-primary);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .reader-outline-count.is-detached:hover {
+    background-color: color-mix(in srgb, var(--m3-primary) 10%, transparent);
   }
   .reader-outline-search {
     padding: 0 10px 8px;
@@ -883,6 +898,7 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
     padding: 8px;
     list-style: none;
     margin: 0;
@@ -926,8 +942,10 @@
   }
   .reader-toc-num {
     flex-shrink: 0;
-    font-family: var(--m3-font-mono);
+    font-family: var(--app-font);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
+    line-height: 1;
     opacity: 0.75;
   }
   .reader-toc-text {
@@ -1086,18 +1104,6 @@
     font-weight: 500;
     line-height: 1;
     color: var(--m3-on-surface-variant);
-  }
-  .reader-tail-refs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .reader-tail-ref-btn {
-    border: 0;
-    padding: 5px 12px;
-    gap: 6px;
-    cursor: pointer;
-    line-height: 1;
   }
   .reader-inline-thinking-card {
     display: grid;
