@@ -2,7 +2,7 @@ import { configHooks } from "../lib/config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
 import { AntigravityArchiveInstance } from "./reader";
-import { discoverAntigravityModels, resolveAgyModelArg } from "./models";
+import { discoverAntigravityModels, resolveAgyModelArg, resolveAgyModelOption } from "./models";
 
 let reader: AntigravityArchiveInstance;
 function source(ctx: PluginContext) { return reader ??= new AntigravityArchiveInstance(new ReaderIO(ctx)); }
@@ -18,8 +18,9 @@ export function searchConversations(ctx: PluginContext, query: string, options?:
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks({ flat: true });
 
-export function discoverModels(ctx: PluginContext) {
-  return discoverAntigravityModels(ctx);
+export async function discoverModels(ctx: PluginContext, lookup?: { modelIds: string[] }) {
+  if (lookup) return lookup.modelIds.map(resolveAgyModelOption);
+  return { ...await discoverAntigravityModels(ctx), resolvesModelIds: true };
 }
 
 function buildAgyModelArgs(input: { targetModel?: string; targetEffort?: string }): string[] {

@@ -118,12 +118,21 @@ export function safeCliToken(raw: unknown, fieldName = "参数"): string | undef
   return trimmed;
 }
 
+// 上下文规格仅适用于模型 ID，其他命令行字段继续使用普通 token。
+export function safeModelId(raw: unknown): string | undefined {
+  const id = typeof raw === "string" ? raw.trim() : raw;
+  if (typeof id !== "string" || !/\[1m\]$/i.test(id)) return safeCliToken(id, "模型 ID");
+  const base = id.slice(0, -4);
+  if (id.length > 120 || !CLI_TOKEN_RE.test(base)) throw new Error("模型 ID包含非法字符或超长");
+  return id;
+}
+
 export function normalizeMailLaunchFields(input: Record<string, unknown>): {
   targetModel?: string;
   targetEffort?: string;
   targetServiceTier?: string;
 } {
-  const targetModel = safeCliToken(input.targetModel, "模型 ID");
+  const targetModel = safeModelId(input.targetModel);
   const targetEffort = safeCliToken(input.targetEffort, "推理强度");
   const targetServiceTier = safeCliToken(input.targetServiceTier, "服务速度挡位");
   return {

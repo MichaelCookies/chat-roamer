@@ -1,15 +1,14 @@
 import path from "node:path";
-import type {
-  PluginModelCatalog,
-  PluginModelCatalogResponse,
-  PluginModelOption,
-} from "../shared/types";
+import type { PluginModelCatalog, PluginModelCatalogResponse, PluginModelOption } from "../shared/types";
 import { AtomicJsonStore } from "./atomic-json-store";
-import { safeCliToken } from "./mail-address";
+import { safeModelId } from "./mail-address";
 import type { PluginHost } from "./plugin-host";
 
+// 可选的目录外 ID 查询仍走 discoverModels，批量查名不运行 CLI。
+type Catalog = PluginModelCatalog & { resolvesModelIds?: boolean };
 interface SourceCatalogRecord {
-  catalog: PluginModelCatalog;
+  catalog: Catalog;
+  pluginVersion?: string;
   customModels: PluginModelOption[];
   scannedModels: string[];
 }
@@ -26,101 +25,45 @@ export interface ModelCatalogStoreOptions {
   ttlMs?: number;
 }
 
-function isSyntheticModelId(rawId: string, sourceId: string): boolean {
-  const lower = rawId.trim().toLowerCase();
-  if (!lower) return true;
-  return lower === sourceId.toLowerCase() || /^model_placeholder_/i.test(lower) || /^<.*>$/.test(lower);
+const hasText = (v: unknown): v is string => typeof v === "string" && !!v.trim();
+function validOptions(list?: { value: string; label: string }[]) {
+  return list === undefined || (Array.isArray(list) && list.every(o => hasText(o?.value) && hasText(o.label)));
+}
+function validModel(m: PluginModelOption) {
+  return hasText(m?.id) && hasText(m.name) && (m.shortName === undefined || hasText(m.shortName)) &&
+    validOptions(m.supportedEfforts) &&
+    validOptions(m.plannerOptions) && (m.plannerOptions ?? []).every(p => hasText(p.model));
+}
+function validCatalog(source: string, c: Catalog) {
+  return c?.source === source && Array.isArray(c.models) && c.models.every(validModel) &&
+    ["cli_live", "builtin", "cache", "scanned"].includes(c.sourceMethod) &&
+    hasText(c.updatedAt) && Number.isFinite(Date.parse(c.updatedAt)) &&
+    validOptions(c.effortOptions) && validOptions(c.serviceTiers) &&
+    (c.modelAliases === undefined || (c.modelAliases !== null && typeof c.modelAliases === "object" &&
+      !Array.isArray(c.modelAliases) && Object.values(c.modelAliases).every(a =>
+        hasText(a?.name) && (a.shortName === undefined || hasText(a.shortName)))));
 }
 
-export function resolveAliasOrPrettyName(
-  rawId: string,
-  aliases?: Record<string, { name: string; shortName?: string }>,
-): { name: string; shortName: string } {
+export function resolveAliasOrPrettyName(rawId: string, aliases?: PluginModelCatalog["modelAliases"]) {
   const clean = rawId.trim();
-  const lower = clean.toLowerCase();
-  const withoutDate = lower.replace(/-\d{8}$/, "");
-  const alias = aliases?.[lower] ?? aliases?.[withoutDate];
-  if (alias) {
-    return { name: alias.name, shortName: alias.shortName || alias.name };
-  }
-  return { name: clean, shortName: clean };
+  const key = clean.toLowerCase();
+  const exact = aliases && Object.hasOwn(aliases, key) ? key : key.replace(/-\d{8}$/, "");
+  const alias = aliases && Object.hasOwn(aliases, exact) ? aliases[exact] : undefined;
+  if (alias?.name && alias.name !== clean) return { name: alias.name, shortName: alias.shortName || alias.name };
+  const name = clean.replace(/[-_]+/g, " ").replace(/\b[a-z]/g, c => c.toUpperCase());
+  return { name: name === clean ? `模型 ${name}` : name, shortName: name };
 }
 
-function collectCoveredModelIds(models: PluginModelOption[]): Set<string> {
-  const covered = new Set<string>();
-  for (const m of models) {
-    covered.add(m.id);
-    if (Array.isArray(m.plannerOptions)) {
-      for (const p of m.plannerOptions) {
-        if (p.model) covered.add(p.model);
-      }
-    }
-    if (Array.isArray(m.supportedEfforts)) {
-      for (const e of m.supportedEfforts) {
-        covered.add(`${m.id}-${e.value}`);
-      }
-    }
-  }
-  return covered;
+function mergeEfforts(a: PluginModelOption, b: PluginModelOption) {
+  const efforts = new Map(a.supportedEfforts?.map(e => [e.value, e]));
+  for (const e of b.supportedEfforts ?? []) efforts.set(e.value, e);
+  return [...efforts.values()];
 }
 
-function mergeCatalogExtras(
-  record: SourceCatalogRecord,
-  extraScanned?: string[],
-): PluginModelCatalog {
-  const base = record.catalog;
-  const models = base.models.map((m) => ({ ...m }));
-  const covered = collectCoveredModelIds(models);
-  const customSet = new Set(record.customModels.map((m) => m.id));
-  const fallbackEfforts = base.effortOptions;
-
-  if (base.sourceMethod !== "cli_live") {
-    const scannedList = extraScanned?.length
-      ? Array.from(new Set([...record.scannedModels, ...extraScanned]))
-      : record.scannedModels;
-
-    for (const rawId of scannedList) {
-      const id = rawId.trim();
-      if (!id || covered.has(id) || customSet.has(id) || isSyntheticModelId(id, base.source)) continue;
-      covered.add(id);
-      const display = resolveAliasOrPrettyName(id, base.modelAliases);
-      models.push({
-        id,
-        name: display.name,
-        shortName: display.shortName,
-        ...(fallbackEfforts?.length ? { supportedEfforts: fallbackEfforts } : {}),
-      });
-    }
-  }
-
-  for (const custom of record.customModels) {
-    const idx = models.findIndex((m) => m.id === custom.id);
-    if (idx >= 0) {
-      models[idx] = { ...models[idx], isCustom: true };
-      continue;
-    }
-    covered.add(custom.id);
-    const display =
-      custom.name === custom.id
-        ? resolveAliasOrPrettyName(custom.id, base.modelAliases)
-        : { name: custom.name, shortName: custom.shortName || custom.name };
-    models.push({
-      ...custom,
-      name: display.name,
-      shortName: display.shortName,
-      isCustom: true,
-      ...(custom.supportedEfforts?.length
-        ? {}
-        : fallbackEfforts?.length
-          ? { supportedEfforts: fallbackEfforts }
-          : {}),
-    });
-  }
-
-  return {
-    ...base,
-    models,
-  };
+function scannedIds(source: string, ids: string[]) {
+  return [...new Set(ids.filter(hasText).map(id => id.trim()).filter(id =>
+    id.toLowerCase() !== source.toLowerCase() && !/^(?:model_placeholder_|<.*>$)/i.test(id),
+  ))].slice(0, 24);
 }
 
 export class ModelCatalogStore {
@@ -139,8 +82,10 @@ export class ModelCatalogStore {
       createDefault: () => ({ version: 1, sources: {} }),
       parse(raw, defaults) {
         const obj = raw as ModelCatalogFileData;
-        if (obj?.version !== 1 || !obj.sources || typeof obj.sources !== "object") {
-          return defaults;
+        if (obj?.version !== 1 || !obj.sources || typeof obj.sources !== "object") return defaults;
+        for (const [source, record] of Object.entries(obj.sources)) {
+          if (!validCatalog(source, record?.catalog) || !Array.isArray(record.customModels) ||
+              !record.customModels.every(validModel) || !Array.isArray(record.scannedModels)) delete obj.sources[source];
         }
         return obj;
       },
@@ -148,129 +93,123 @@ export class ModelCatalogStore {
   }
 
   private assertSupported(sourceId: string) {
-    if (!this.host.isEnabled(sourceId)) {
-      throw new Error(`数据源未启用或未知：${sourceId}`);
-    }
-    const caps = this.host.capabilities(sourceId);
-    if (!caps.supportsModelSelection) {
-      throw new Error("当前助手暂不支持模型选择");
-    }
+    if (!this.host.isEnabled(sourceId)) throw new Error(`数据源未启用或未知：${sourceId}`);
+    if (!this.host.capabilities(sourceId).supportsModelSelection) throw new Error("当前助手暂不支持模型选择");
   }
 
-  private probeAndSave(sourceId: string, scannedModels?: string[]): Promise<SourceCatalogRecord> {
+  private async lookup(base: Catalog, modelIds: string[]): Promise<PluginModelOption[]> {
+    if (!modelIds.length) return [];
+    if (!base.resolvesModelIds) {
+      return modelIds.map(id => ({ id, ...resolveAliasOrPrettyName(id, base.modelAliases) }));
+    }
+    const options = await this.host.invoke<PluginModelOption[]>(base.source, "discoverModels", { modelIds });
+    if (!Array.isArray(options) || options.length !== modelIds.length || !options.every(validModel)) {
+      throw new Error("插件返回的模型名称无效");
+    }
+    return options;
+  }
+
+  private async mergeCatalogExtras(record: SourceCatalogRecord, extraScanned: string[] = []) {
+    const { catalog: base, customModels } = record;
+    const models = new Map(base.models.map(m => [m.id, { ...m }]));
+    const primary = new Set(models.keys());
+    const planners = new Set(base.models.flatMap(m => m.plannerOptions?.map(p => p.model) ?? []));
+    const scanned = base.sourceMethod === "cli_live" ? []
+      : scannedIds(base.source, [...extraScanned, ...record.scannedModels]);
+    const extras = await this.lookup(base, scanned);
+    extras.push(...customModels);
+    for (const [index, option] of extras.entries()) {
+      if (planners.has(option.id)) continue;
+      const existing = models.get(option.id);
+      const isCustom = index >= scanned.length;
+      if (!existing) {
+        models.set(option.id, { ...option, isCustom });
+      } else {
+        if (isCustom) existing.isCustom = true;
+        // 多个历史强度合并成同一个基础型号，不扩大插件已明确声明的可用范围。
+        if (option.supportedEfforts?.length && !primary.has(option.id)) {
+          existing.supportedEfforts = mergeEfforts(existing, option);
+        }
+      }
+    }
+    const { resolvesModelIds: _lookup, ...catalog } = base;
+    return { ...catalog, models: [...models.values()] };
+  }
+
+  private probeAndSave(sourceId: string, scanned: string[] = []): Promise<SourceCatalogRecord> {
     const existingPromise = this.inFlight.get(sourceId);
     if (existingPromise) return existingPromise;
-
     const run = (async () => {
-      const discovered = await this.host.invoke<PluginModelCatalog>(sourceId, "discoverModels");
-      const cleanScanned = (scannedModels ?? []).filter((s) => typeof s === "string" && s.trim());
-      let savedRecord!: SourceCatalogRecord;
-      await this.store.update((data) => {
+      const pluginVersion = this.host.manifest(sourceId)?.version;
+      const catalog = await this.host.invoke<Catalog>(sourceId, "discoverModels");
+      if (!validCatalog(sourceId, catalog)) throw new Error("插件返回的模型目录无效");
+      // 升级旧缓存时仅重算缺少展示名的条目，保留用户自定义名称和并发添加的条目。
+      const old = this.store.readSync().data.sources[sourceId]?.customModels ?? [];
+      const ids = old.filter(m => m.id === m.name).map(m => m.id);
+      const names = await this.lookup(catalog, ids);
+      const replacements = new Map(ids.map((id, i) => [id, names[i]]));
+      let saved!: SourceCatalogRecord;
+      await this.store.update(data => {
         const prev = data.sources[sourceId];
-        const mergedScanned =
-          discovered.sourceMethod === "cli_live"
-            ? []
-            : cleanScanned.length
-              ? Array.from(new Set([...cleanScanned, ...(prev?.scannedModels ?? [])])).slice(0, 24)
-              : (prev?.scannedModels ?? []);
-        savedRecord = {
-          catalog: discovered,
-          customModels: prev?.customModels ?? [],
-          scannedModels: mergedScanned,
+        saved = {
+          catalog,
+          pluginVersion,
+          customModels: (prev?.customModels ?? []).map(m =>
+            m.name === m.id && replacements.has(m.id) ? { ...replacements.get(m.id)!, isCustom: true } : m),
+          scannedModels: catalog.sourceMethod === "cli_live" ? []
+            : scannedIds(sourceId, [...scanned, ...(prev?.scannedModels ?? [])]),
         };
-        return {
-          ...data,
-          sources: {
-            ...data.sources,
-            [sourceId]: savedRecord,
-          },
-        };
+        return { ...data, sources: { ...data.sources, [sourceId]: saved } };
       });
-      return savedRecord;
+      return saved;
     })();
-
-    const tracked = run.finally(() => {
-      this.inFlight.delete(sourceId);
-    });
+    const tracked = run.finally(() => this.inFlight.delete(sourceId));
     this.inFlight.set(sourceId, tracked);
     return tracked;
   }
 
-  async getCatalog(
-    sourceId: string,
-    opts?: { refresh?: boolean; scannedModels?: string[] },
-  ): Promise<PluginModelCatalogResponse> {
+  async getCatalog(sourceId: string, opts?: { refresh?: boolean; scannedModels?: string[] }): Promise<PluginModelCatalogResponse> {
     this.assertSupported(sourceId);
-    const snapshot = this.store.readSync().data;
-    const existing = snapshot.sources[sourceId];
-
-    if (
-      opts?.refresh ||
-      !existing?.catalog ||
-      (!existing.catalog.modelAliases && this.allowLiveProbe)
-    ) {
-      const record = await this.probeAndSave(sourceId, opts?.scannedModels);
-      return {
-        catalog: mergeCatalogExtras(record, opts?.scannedModels),
-        refreshing: false,
-      };
-    }
-
-    const updatedMs = Date.parse(existing.catalog.updatedAt);
-    const stale = !Number.isFinite(updatedMs) || Date.now() - updatedMs >= this.ttlMs;
-    if (stale && this.allowLiveProbe) {
+    let record = this.store.readSync().data.sources[sourceId];
+    const changed = record && record.pluginVersion !== this.host.manifest(sourceId)?.version;
+    if (!record || opts?.refresh || (changed && this.allowLiveProbe)) {
+      try {
+        record = await this.probeAndSave(sourceId, opts?.scannedModels);
+      } catch (err) {
+        if (!record) throw err;
+        const catalog = await this.mergeCatalogExtras(record, opts?.scannedModels);
+        return { catalog: { ...catalog, lastError: String(err) }, refreshing: false };
+      }
+    } else if (this.allowLiveProbe && Date.now() - Date.parse(record.catalog.updatedAt) >= this.ttlMs) {
       void this.probeAndSave(sourceId, opts?.scannedModels).catch(() => undefined);
-      return {
-        catalog: mergeCatalogExtras(existing, opts?.scannedModels),
-        refreshing: true,
-      };
     }
-
     return {
-      catalog: mergeCatalogExtras(existing, opts?.scannedModels),
+      catalog: await this.mergeCatalogExtras(record, opts?.scannedModels),
       refreshing: this.inFlight.has(sourceId),
     };
   }
 
   async addCustomModel(sourceId: string, rawModelId: unknown): Promise<PluginModelCatalogResponse> {
     this.assertSupported(sourceId);
-    const cleanId = safeCliToken(rawModelId, "模型名称");
-    if (!cleanId) {
-      throw new Error("请输入有效的模型名称");
+    const id = safeModelId(rawModelId);
+    if (!id) throw new Error("请输入有效的模型名称");
+    let record = this.store.readSync().data.sources[sourceId];
+    if (!record || record.pluginVersion !== this.host.manifest(sourceId)?.version) {
+      record = await this.probeAndSave(sourceId);
     }
-
-    const existing = this.store.readSync().data.sources[sourceId];
-    if (!existing?.catalog) {
-      await this.probeAndSave(sourceId);
-    }
-
-    let updatedRecord!: SourceCatalogRecord;
-    await this.store.update((data) => {
+    const [option] = await this.lookup(record.catalog, [id]);
+    let updated!: SourceCatalogRecord;
+    await this.store.update(data => {
       const prev = data.sources[sourceId];
-      if (!prev) {
-        throw new Error("模型目录尚未初始化");
+      const customModels = prev.customModels.filter(m => m.id !== option.id);
+      const previous = prev.customModels.find(m => m.id === option.id);
+      if (previous?.supportedEfforts?.length && option.supportedEfforts) {
+        option.supportedEfforts = mergeEfforts(previous, option);
       }
-      const display = resolveAliasOrPrettyName(cleanId, prev.catalog.modelAliases);
-      const nextCustom: PluginModelOption[] = [
-        ...prev.customModels.filter((m) => m.id !== cleanId),
-        { id: cleanId, name: display.name, shortName: display.shortName, isCustom: true },
-      ];
-      updatedRecord = {
-        ...prev,
-        customModels: nextCustom,
-      };
-      return {
-        ...data,
-        sources: {
-          ...data.sources,
-          [sourceId]: updatedRecord,
-        },
-      };
+      customModels.push({ ...option, isCustom: true });
+      updated = { ...prev, customModels };
+      return { ...data, sources: { ...data.sources, [sourceId]: updated } };
     });
-
-    return {
-      catalog: mergeCatalogExtras(updatedRecord),
-      refreshing: this.inFlight.has(sourceId),
-    };
+    return { catalog: await this.mergeCatalogExtras(updated), refreshing: this.inFlight.has(sourceId) };
   }
 }

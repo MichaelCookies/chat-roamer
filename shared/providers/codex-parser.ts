@@ -1438,7 +1438,7 @@ export function parseCodexRolloutEvents(
     source: "codex",
     filename: `${seed.id}.jsonl`,
     title: resolvedTitle,
-    model: currentModel || seed.model || "gpt-6-sol",
+    model: currentModel.trim(),
     modelLabel,
     ...((currentEffort || seed.reasoningEffort)
       ? { reasoningEffort: (currentEffort || seed.reasoningEffort)!.trim() }

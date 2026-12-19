@@ -1,3 +1,4 @@
+import { formatGeminiModelName } from "./model-names";
 import { toConversationSummary } from "../../shared/markdown-export";
 import { decodeConversationId, parseAiStudioJson } from "../../shared/providers/aistudio-parser";
 import type { ConversationDetail, ConversationSummary, SearchHit, SearchMatch } from "../../shared/types";
@@ -28,6 +29,7 @@ async function load(ctx: PluginContext, filename: string, stat: { size: number; 
     });
   }
   if (!detail) return null;
+  detail.modelLabel = formatGeminiModelName(detail.model);
   forget(filename);
   details.set(filename, { stamp, detail });
   weight += stat.size;

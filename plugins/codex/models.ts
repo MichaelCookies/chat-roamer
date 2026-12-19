@@ -16,34 +16,24 @@ const EFFORT_LABELS: Record<string, string> = {
   ultra: "究极",
 };
 
-const MODEL_ALIASES: Record<string, { name: string; shortName: string }> = {
-  "gpt-5.2": { name: "5.2", shortName: "5.2" },
-  "gpt-5.4": { name: "5.4", shortName: "5.4" },
-  "gpt-5.6-luna": { name: "5.6 Luna", shortName: "5.6 Luna" },
-  "gpt-5.6-sol": { name: "5.6 Sol", shortName: "5.6 Sol" },
-  "gpt-5.6-terra": { name: "5.6 Terra", shortName: "5.6 Terra" },
-  "gpt-6-sol": { name: "6 Sol", shortName: "6 Sol" },
-  "gpt-6.1-sol": { name: "6.1 Sol", shortName: "6.1 Sol" },
-  "gpt-6-astra": { name: "6 Astra", shortName: "6 Astra" },
-  "gpt-6.2-astra": { name: "6.2 Astra", shortName: "6.2 Astra" },
-  "gpt-6.3-astra": { name: "6.3 Astra", shortName: "6.3 Astra" },
-  "gpt-5.2-codex": { name: "5.2 Codex", shortName: "5.2 Codex" },
-  "gpt-5.3-codex": { name: "5.3 Codex", shortName: "5.3 Codex" },
-  "gpt-5.3-codex-spark": { name: "5.3 Codex Spark", shortName: "5.3 Codex Spark" },
-  "gpt-5.1-codex-max": { name: "5.1 Codex Max", shortName: "5.1 Codex Max" },
-  "gpt-5.1-codex-mini": { name: "5.1 Codex Mini", shortName: "5.1 Codex Mini" },
-};
+// 展示别名包括历史版本。当前可选型号仍以 model/list 为准。
+const MODEL_ALIASES = Object.fromEntries([
+  "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra",
+  "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra",
+  "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.3-codex-spark",
+  "gpt-5.2", "gpt-5.2-codex", "gpt-5.1", "gpt-5.1-codex", "gpt-5.1-codex-max",
+  "gpt-5.1-codex-mini", "gpt-5", "gpt-5-mini", "gpt-5-codex", "codex-mini-latest",
+  "o3", "o4-mini", "gpt-4.1", "gpt-4o",
+].map(id => [id, formatCodexModelName(id)]));
 
-function formatCodexModelName(id: string, rawDisplayName?: string): { name: string; shortName: string } {
+export function formatCodexModelName(id: string, rawDisplayName?: string): { name: string; shortName: string } {
   const cleanId = id.trim();
   const cleanRaw = rawDisplayName?.trim();
   if (cleanRaw && cleanRaw.toLowerCase() !== cleanId.toLowerCase()) {
     return { name: cleanRaw, shortName: cleanRaw };
   }
-  const alias = MODEL_ALIASES[cleanId.toLowerCase()];
-  if (alias) return alias;
 
-  const stripped = cleanId.replace(/^gpt-(?=\d)/i, "");
+  const stripped = cleanId.replace(/^gpt-(?=\d)/i, "").replace(/-\d{4}-\d{2}-\d{2}$/, "");
   const formatted = stripped
     .split("-")
     .filter(Boolean)
@@ -55,7 +45,7 @@ function formatCodexModelName(id: string, rawDisplayName?: string): { name: stri
       return seg.charAt(0).toUpperCase() + seg.slice(1);
     })
     .join(" ");
-  const finalName = formatted || cleanId;
+  const finalName = formatted === cleanId ? (/^o\d+$/i.test(cleanId) ? `OpenAI ${formatted}` : `模型 ${formatted}`) : formatted || cleanId;
   return { name: finalName, shortName: finalName };
 }
 
@@ -260,7 +250,7 @@ function parseCodexAppServerList(stdout: string, source: string, updatedAt: stri
           ...(item.description ? { description: item.description } : {}),
           ...(item.isDefault ? { isDefault: true } : {}),
           ...(item.defaultReasoningEffort ? { defaultEffort: item.defaultReasoningEffort } : {}),
-          ...(supportedEfforts && supportedEfforts.length > 0 ? { supportedEfforts } : {}),
+          supportedEfforts: supportedEfforts ?? [],
         });
       }
 

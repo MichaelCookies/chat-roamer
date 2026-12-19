@@ -1,3 +1,5 @@
+import { CLAUDE_MODEL_ALIASES, formatClaudeModelName } from "../claude/model-names";
+import { formatGeminiModelName } from "../aistudio/model-names";
 import type {
   PluginModelCatalog,
   PluginModelEffortOption,
@@ -17,16 +19,12 @@ const MODEL_ALIASES: Record<string, { name: string; shortName: string }> = {
   "gemini-pro-orchestrator-neon": { name: "Orchestrator (4 Neon)", shortName: "Orchestrator" },
   "gemini-pro-orchestrator": { name: "Orchestrator (4 Carbon)", shortName: "Orchestrator" },
   "gemini-pro-orchestrator-argon": { name: "Orchestrator (4 Argon)", shortName: "Orchestrator" },
-  "gemini-4-neon": { name: "4 Neon", shortName: "4 Neon" },
-  "gemini-4-carbon": { name: "4 Carbon", shortName: "4 Carbon" },
-  "gemini-4-hydrogen": { name: "4 Hydrogen", shortName: "4 Hydrogen" },
-  "gemini-4-argon": { name: "4 Argon", shortName: "4 Argon" },
-  "claude-opus-5-5": { name: "Claude Opus 5.5", shortName: "Opus 5.5" },
-  "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", shortName: "Sonnet 5.5" },
-  "claude-opus-4-6": { name: "Claude Opus 4.6", shortName: "Opus 4.6" },
-  "claude-sonnet-4-6": { name: "Claude Sonnet 4.6", shortName: "Sonnet 4.6" },
-  "claude-opus-4-5": { name: "Claude Opus 4.5", shortName: "Opus 4.5" },
-  "claude-sonnet-4-5": { name: "Claude Sonnet 4.5", shortName: "Sonnet 4.5" },
+  ...Object.fromEntries(Object.entries(CLAUDE_MODEL_ALIASES).filter(([key]) => key.startsWith("claude-"))),
+  ...Object.fromEntries([
+    "gemini-helium", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen",
+    "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-pro",
+    "gemini-3-pro", "gemini-3-flash", "gemini-2.5-pro", "gemini-2.5-flash",
+  ].map(id => [id, geminiName(id)])),
 };
 
 const KNOWN_PLANNER_LABELS: Record<string, string> = {
@@ -57,59 +55,60 @@ const BUILTIN_ANTIGRAVITY_MODELS: PluginModelOption[] = [
   },
   {
     id: "gemini-4-neon",
-    name: "4 Neon",
-    shortName: "4 Neon",
+    ...MODEL_ALIASES["gemini-4-neon"],
+    defaultEffort: "high",
+    supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high"), makeEffort("xhigh")],
+  },
+  {
+    id: "gemini-helium",
+    ...MODEL_ALIASES["gemini-helium"],
     defaultEffort: "high",
     supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high"), makeEffort("xhigh")],
   },
   {
     id: "gemini-4-carbon",
-    name: "4 Carbon",
-    shortName: "4 Carbon",
+    ...MODEL_ALIASES["gemini-4-carbon"],
     defaultEffort: "medium",
     supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high")],
   },
   {
     id: "gemini-4-hydrogen",
-    name: "4 Hydrogen",
-    shortName: "4 Hydrogen",
+    ...MODEL_ALIASES["gemini-4-hydrogen"],
     defaultEffort: "medium",
     supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high"), makeEffort("xhigh")],
   },
   {
     id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
-    shortName: "Opus 5.5",
+    ...MODEL_ALIASES["claude-opus-5-5"],
     defaultEffort: "high",
     supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high")],
   },
   {
     id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
-    shortName: "Sonnet 5.5",
+    ...MODEL_ALIASES["claude-sonnet-5-5"],
     defaultEffort: "medium",
     supportedEfforts: [makeEffort("low"), makeEffort("medium"), makeEffort("high")],
   },
 ];
 
-function prettyBaseName(baseId: string): { name: string; shortName: string } {
-  const known = MODEL_ALIASES[baseId.toLowerCase()];
-  if (known) return known;
-  const parts = baseId.replace(/^gemini-(?=\d)/i, "").split("-").filter(Boolean);
-  const pretty: string[] = [];
-  for (let i = 0; i < parts.length; i += 1) {
-    const cur = parts[i];
-    const next = parts[i + 1];
-    if (/^\d+$/.test(cur) && next && /^\d+$/.test(next)) {
-      pretty.push(`${cur}.${next}`);
-      i += 1;
-    } else {
-      pretty.push(cur[0].toUpperCase() + cur.slice(1));
-    }
-  }
-  const formatted = pretty.join(" ");
-  const shortName = /^Claude /i.test(formatted) ? formatted.replace(/^Claude /i, "") : formatted;
-  return { name: formatted, shortName };
+function geminiName(id: string) {
+  const name = formatGeminiModelName(id).replace(/^Gemini (?=\d)/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return { name: name === id ? `模型 ${name}` : name, shortName: name };
+}
+
+function prettyBaseName(id: string) {
+  const key = id.toLowerCase();
+  if (Object.hasOwn(MODEL_ALIASES, key)) return MODEL_ALIASES[key];
+  if (/^claude-/i.test(id)) return formatClaudeModelName(id);
+  return geminiName(id);
+}
+
+const COMPOUND_ID = /^(.+)-(low|medium|high|xhigh)$/i;
+
+export function resolveAgyModelOption(rawId: string): PluginModelOption {
+  const match = rawId.startsWith("gemini-pro-orchestrator") ? null : rawId.match(COMPOUND_ID);
+  const id = match?.[1] ?? rawId;
+  return { id, ...prettyBaseName(id), supportedEfforts: match ? [makeEffort(match[2])] : [] };
 }
 
 export async function discoverAntigravityModels(ctx: PluginContext): Promise<PluginModelCatalog> {
@@ -185,7 +184,7 @@ function parseAgyModelsOutput(stdout: string, source: string, updatedAt: string)
       continue;
     }
 
-    const match = token.match(/^(.+)-(low|medium|high|xhigh)$/i);
+    const match = token.match(COMPOUND_ID);
     const baseId = match ? match[1] : token;
     const effort = match ? match[2].toLowerCase() : "";
     let set = grouped.get(baseId);
@@ -222,9 +221,9 @@ function parseAgyModelsOutput(stdout: string, source: string, updatedAt: string)
       name: names.name,
       shortName: names.shortName,
       ...(models.length === 0 ? { isDefault: true } : {}),
+      supportedEfforts: orderedEfforts,
       ...(orderedEfforts.length > 0 ? {
         defaultEffort: efforts.has("medium") ? "medium" : orderedEfforts[0].value,
-        supportedEfforts: orderedEfforts,
       } : {}),
     });
   }
@@ -252,7 +251,7 @@ export function resolveAgyModelArg(targetModel?: string, targetEffort?: string):
   if (model.startsWith("gemini-pro-orchestrator")) {
     return model;
   }
-  if (/-(?:low|medium|high|xhigh)$/i.test(model)) {
+  if (COMPOUND_ID.test(model)) {
     return model;
   }
   return effort ? `${model}-${effort}` : model;

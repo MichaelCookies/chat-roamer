@@ -51,11 +51,6 @@ async function buildPluginWorker(targetDistDir = "dist") {
 
 // 插件构建期不再特权 inject 任何内部辅助库；公共模块须由各插件显式 import 后内联进 main.js。
 async function buildPlugins(targetDistDir = "dist", options = {}) {
-  if (options.clean) {
-    fs.rmSync(path.join(targetDistDir, "plugins"), { recursive: true, force: true });
-  }
-  fs.mkdirSync(path.join(targetDistDir, "plugins"), { recursive: true });
-  await buildPluginWorker(targetDistDir);
   const dirs = fs.readdirSync("plugins", { withFileTypes: true })
     .filter((dir) => dir.isDirectory() && fs.existsSync(path.join("plugins", dir.name, "manifest.json")));
 
@@ -72,11 +67,21 @@ async function buildPlugins(targetDistDir = "dist", options = {}) {
     }
   }
 
+  // 只重建本次输出目录中的插件。切换到精简或空清单时也不能留下旧包。
+  fs.mkdirSync(targetDistDir, { recursive: true });
+  const pluginDir = path.join(fs.realpathSync(targetDistDir), "plugins");
+  const rel = path.relative(fs.realpathSync(root), pluginDir);
+  if (rel.startsWith("..") || path.isAbsolute(rel) || path.basename(path.dirname(pluginDir)) !== "dist") {
+    throw new Error("插件产物目录必须位于仓库内的 dist/plugins");
+  }
+  fs.rmSync(pluginDir, { recursive: true, force: true });
+  fs.mkdirSync(pluginDir, { recursive: true });
+  await buildPluginWorker(targetDistDir);
   const stampedVersion = options.version || readPackageVersion(root);
   for (const dir of dirs) {
     if (filterSet && !filterSet.has(dir.name)) continue;
     const source = path.join("plugins", dir.name);
-    const out = path.join(targetDistDir, "plugins", dir.name);
+    const out = path.join(pluginDir, dir.name);
     fs.mkdirSync(out, { recursive: true });
     const result = await build({
       entryPoints: [path.join(source, "index.ts")],
@@ -142,7 +147,7 @@ async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeC
 
 const task = process.argv[2] || "";
 const cliOpts = parseProductCliArgs(process.argv.slice(3));
-const needsProduct = ["build", "build:core", "build:client", "build:server", "build:themes", "desktop", "desktop:build"].includes(task);
+const needsProduct = ["build:plugins", "build", "build:core", "build:client", "build:server", "build:themes", "desktop", "desktop:build"].includes(task);
 const resolvedProduct = needsProduct
   ? await promptInteractiveProductConfig({
       rootDir: root,
@@ -172,14 +177,11 @@ const buildEnv = product && buildPaths
 const roamerDefine = product ? { __ROAMER_PRODUCT__: JSON.stringify(product) } : undefined;
 
 if (task === "build:plugins") {
-  const targetDistDir =
-    cliOpts.profile || cliOpts.outDir
-      ? resolveBuildPaths(root, cliOpts.profile || "default", cliOpts.outDir).distDir
-      : "dist";
+  const targetDistDir = cliOpts.profile || cliOpts.configPath || cliOpts.outDir ? buildPaths.distDir : "dist";
   if (cliOpts.cleanAll) {
     applyBuildCleanup(root, resolveBuildPaths(root), { cleanAll: true });
   }
-  await buildPlugins(targetDistDir, { clean: cliOpts.clean });
+  await buildPlugins(targetDistDir, { version: product.version, bundledPlugins: product.bundledPlugins });
   console.log(`Built ${targetDistDir}/plugins`);
 } else if (task === "build:themes") {
   const hasTargetProfile = Boolean(cliOpts.profile || cliOpts.outDir);

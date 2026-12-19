@@ -1,3 +1,4 @@
+import { formatClaudeModelName } from "./model-names";
 import { configHooks } from "../lib/config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";
@@ -18,8 +19,9 @@ export function searchConversations(ctx: PluginContext, query: string, options?:
 
 export const { planHooks, planClientConnect, inspectClient } = configHooks({ typed: true });
 
-export function discoverModels(ctx: PluginContext) {
-  return discoverClaudeModels(ctx);
+export async function discoverModels(ctx: PluginContext, lookup?: { modelIds: string[] }) {
+  if (lookup) return lookup.modelIds.map(id => ({ id, ...formatClaudeModelName(id) }));
+  return { ...await discoverClaudeModels(ctx), resolvesModelIds: true };
 }
 
 function buildClaudeModelArgs(input: { targetModel?: string; targetEffort?: string }): string[] {

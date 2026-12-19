@@ -71,8 +71,11 @@ export class ChatRoamerCore {
     const input = await this.registry.withChannel({ ...payload, targetClientChannel: probe?.clientChannel }, true);
     if (!resolveCliCommand(source, undefined, this.host)) throw new Error("目标客户端 CLI 不可用");
     const mail = await this.mailbox.enqueueAndStartRun(input, "web", async item => {
-      const cwd = await resolveMailWorkspaceCwd(this.registry, item);
-      await this.cli.run(item, { cwd, host: this.host });
+      const [cwd, extraEnv] = await Promise.all([
+        resolveMailWorkspaceCwd(this.registry, item),
+        this.registry.resolveConversationResumeEnv(item.targetSource, item.targetConversationId),
+      ]);
+      await this.cli.run(item, { cwd, extraEnv, host: this.host });
     });
     await this.mailbox.drainExecutions();
     return (await this.mailbox.list()).find(item => item.id === mail.id) ?? mail;
