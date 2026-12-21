@@ -16,6 +16,7 @@ export type ThemeComponentErrorCode =
   | "FORBIDDEN_UNSTYLED_ESCAPE_HATCH"
   | "FORBIDDEN_RAW_PRIMITIVE_CLASS"
   | "FORBIDDEN_INLINE_HARDCODED_STYLE"
+  | "FORBIDDEN_INLINE_SURFACE_CHROME"
   | "FORBIDDEN_RAW_CLICKABLE_ELEMENT"
   | "UNDEFINED_UI_CSS_CLASS"
   | "UNKNOWN_THEME_TOKEN"
@@ -655,7 +656,34 @@ const REGISTERED_UI_COMPONENT_NAMES = new Set<string>(
 );
 
 const HARDCODED_INLINE_STYLE_RE =
-  /(#[0-9a-fA-F]{3,8}\b|rgba?\s*\(|hsla?\s*\(|box-shadow\s*:|backdrop-filter\s*:)/i;
+  /(#[0-9a-fA-F]{3,8}\b|rgba?\s*\(|hsla?\s*\(|box-shadow\s*:|boxShadow\s*:|backdrop-filter\s*:|backdropFilter\s*:)/i;
+
+const INLINE_SURFACE_CHROME_RE =
+  /(?<![A-Za-z0-9_-])(background(?:-color|-image|-clip)?|backgroundColor|backgroundImage|backgroundClip|border(?:-(?:radius|top|bottom|left|right|color|width|style|inline|block|start|end))?|borderRadius|borderTop|borderBottom|borderLeft|borderRight|borderColor|borderWidth|borderStyle|outline(?:-(?:color|width|style|offset))?|outlineColor|outlineWidth|outlineStyle|outlineOffset)\s*:/i;
+
+function stripJsCommentsPreserveLines(src: string): string {
+  return src.replace(
+    /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+    (match, strLiteral: string | undefined) =>
+      strLiteral !== undefined ? strLiteral : match.replace(/[^\r\n]/g, " "),
+  );
+}
+
+function extractVueScriptsWithOffset(vueSource: string): Array<{ content: string; offset: number }> {
+  const scripts: Array<{ content: string; offset: number }> = [];
+  const re = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+  for (const match of vueSource.matchAll(re)) {
+    const full = match[0];
+    const body = match[1] ?? "";
+    const openEnd = full.indexOf(">");
+    if (openEnd === -1) continue;
+    scripts.push({
+      content: stripJsCommentsPreserveLines(body),
+      offset: (match.index ?? 0) + openEnd + 1,
+    });
+  }
+  return scripts;
+}
 
 const PRIMITIVE_CLASS_RE = new RegExp(
   `(?<![A-Za-z0-9_-])(${FORBIDDEN_BUSINESS_PRIMITIVE_CLASSES.join("|")})(?![A-Za-z0-9_-])`,
@@ -841,15 +869,25 @@ export function collectVueTemplateViolations(
       }
     }
 
-    // 6. 禁止模板内联硬编码颜色、阴影或毛玻璃
+    // 6. 禁止模板内联硬编码颜色/阴影，以及禁止在业务层用内联 style/:style 手搓卡片/边框/底色/圆角外壳
     for (const stMatch of attrs.matchAll(/(?:^|\s)(?::|v-bind:)?style\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
       const stValue = stMatch[1] ?? stMatch[2] ?? "";
-      const hit = HARDCODED_INLINE_STYLE_RE.exec(stValue);
-      if (hit) {
+      const hardcodedHit = HARDCODED_INLINE_STYLE_RE.exec(stValue);
+      if (hardcodedHit) {
         violations.push(
           new ThemeComponentContractError(
             "FORBIDDEN_INLINE_HARDCODED_STYLE",
-            `${normalizedPath}:${line} <${tagName}> 内联样式包含硬编码视觉值 "${hit[1]}"，必须通过主题契约令牌驱动`,
+            `${normalizedPath}:${line} <${tagName}> 内联样式包含硬编码视觉值 "${hardcodedHit[1]}"，必须通过主题契约令牌驱动`,
+          ),
+        );
+        break;
+      }
+      const surfaceHit = INLINE_SURFACE_CHROME_RE.exec(stValue);
+      if (surfaceHit) {
+        violations.push(
+          new ThemeComponentContractError(
+            "FORBIDDEN_INLINE_SURFACE_CHROME",
+            `${normalizedPath}:${line} <${tagName}> 禁止通过内联 style 手搓表面外壳属性 "${surfaceHit[1]}"，请改用已注册 Ui* 组件（如 UiCard / UiAlert / UiCodeBlock）或 src/styles/*.css 语义类`,
           ),
         );
         break;
@@ -887,6 +925,32 @@ export function collectVueTemplateViolations(
           new ThemeComponentContractError(
             "UNDEFINED_UI_CSS_CLASS",
             `${normalizedPath}:${line} <${tagName} variant="bare"> 引用的主类名 ".${firstToken}" 未在 src/styles/*.css 中定义`,
+          ),
+        );
+      }
+    }
+  }
+
+  // 9. 禁止在 <script> 中拼装表面外壳或硬编码阴影样式再通过 :style 绕过模板门禁
+  if (/(?:^|\s)(?::|v-bind:)style\s*=/.test(template)) {
+    for (const script of extractVueScriptsWithOffset(vueSource)) {
+      const hardcodedHit = HARDCODED_INLINE_STYLE_RE.exec(script.content);
+      if (hardcodedHit) {
+        const line = lineNumberAt(vueSource, script.offset + hardcodedHit.index);
+        violations.push(
+          new ThemeComponentContractError(
+            "FORBIDDEN_INLINE_HARDCODED_STYLE",
+            `${normalizedPath}:${line} 检测到 <script> 拼装硬编码视觉样式 "${hardcodedHit[1]}" 并配合 :style 注入，禁止绕过主题令牌`,
+          ),
+        );
+      }
+      const surfaceHit = INLINE_SURFACE_CHROME_RE.exec(script.content);
+      if (surfaceHit) {
+        const line = lineNumberAt(vueSource, script.offset + surfaceHit.index);
+        violations.push(
+          new ThemeComponentContractError(
+            "FORBIDDEN_INLINE_SURFACE_CHROME",
+            `${normalizedPath}:${line} 检测到 <script> 拼装内联表面外壳属性 "${surfaceHit[1]}" 并配合 :style 注入，禁止绕过 Ui* 组件与样式表`,
           ),
         );
       }

@@ -249,4 +249,27 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "UNDEFINED_UI_CSS_CLASS",
   );
+
+  // 11. 禁止业务组件用 var(--m3-...) 内联 style/:style 或 <script> 拼字符串手搓卡片/提示条外壳
+  for (const wildSurfaceSnippet of [
+    '<template><div role="status" style="padding: 8px 12px; border-radius: var(--m3-shape-md); background-color: var(--m3-error-container); border: 1px solid var(--m3-error)">手搓警告条</div></template>',
+    `<template><div :style="{ borderColor: 'var(--m3-outline-variant)' }">手搓动态边框</div></template>`,
+    '<template><UiCard selectable style="border-radius: var(--m3-shape-md)">覆盖圆角</UiCard></template>',
+    `<script setup lang="ts">\nconst boxStyle = "padding: 14px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant)";\n</script>\n<template><article :style="boxStyle">绕过门禁卡片</article></template>`,
+  ]) {
+    assert.throws(
+      () => validateVueTemplateGovernance("src/components/WildSurfaceBox.vue", wildSurfaceSnippet),
+      (err: unknown) =>
+        err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_INLINE_SURFACE_CHROME",
+    );
+  }
+  assert.throws(
+    () =>
+      validateVueTemplateGovernance(
+        "src/components/WildScriptShadow.vue",
+        `<script setup lang="ts">\nconst s = "box-shadow: 0 4px 12px rgba(0,0,0,0.2)";\n</script>\n<template><div :style="s">绕过阴影</div></template>`,
+      ),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_INLINE_HARDCODED_STYLE",
+  );
 });
