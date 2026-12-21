@@ -1,0 +1,126 @@
+name: Release Windows Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build & Publish Windows NSIS
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Verify version and tag
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = [string]$pkg.version
+          if (-not $ver) { throw "package.json version is empty" }
+          "PKG_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME
+            $expected = "v$ver"
+            if ($tag -ne $expected) {
+              throw "Tag '$tag' does not match package.json version '$expected'"
+            }
+            $isPrerelease = if ($tag -match "-") { "true" } else { "false" }
+            "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "IS_PRERELEASE=$isPrerelease" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run check
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build Windows NSIS installer (default profile)
+        run: node scripts/tasks.mjs desktop:build --profile default --no-prompt --clean --release
+
+      - name: Prepare checksums and release notes
+        run: |
+          $releaseDir = "build/default/release"
+          $exeName = "ChatRoamer-Setup-$($env:PKG_VERSION).exe"
+          $exePath = Join-Path $releaseDir $exeName
+          if (-not (Test-Path $exePath)) {
+            throw "Expected installer not found: $exePath"
+          }
+
+          $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $exeName" | Set-Content -Path (Join-Path $releaseDir "SHA256SUMS.txt") -Encoding ascii
+
+          node scripts/extract-release-notes.mjs $env:PKG_VERSION (Join-Path $releaseDir "RELEASE_NOTES.md")
+          Get-Content (Join-Path $releaseDir "RELEASE_NOTES.md")
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-roamer-win-x64-${{ env.PKG_VERSION }}
+          path: |
+            build/default/release/ChatRoamer-Setup-*.exe
+            build/default/release/ChatRoamer-Setup-*.exe.blockmap
+            build/default/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $releaseDir = "build/default/release"
+          $tag = $env:RELEASE_TAG
+          $notesFile = Join-Path $releaseDir "RELEASE_NOTES.md"
+          $assets = @(
+            (Join-Path $releaseDir "ChatRoamer-Setup-$($env:PKG_VERSION).exe"),
+            (Join-Path $releaseDir "SHA256SUMS.txt")
+          )
+          $blockmap = Join-Path $releaseDir "ChatRoamer-Setup-$($env:PKG_VERSION).exe.blockmap"
+          if (Test-Path $blockmap) {
+            $assets += $blockmap
+          }
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title "会话漫游机 (ChatRoamer) $tag" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $createArgs = @(
+              "release", "create", $tag
+            ) + $assets + @(
+              "--title", "会话漫游机 (ChatRoamer) $tag",
+              "--notes-file", $notesFile
+            )
+            if ($env:IS_PRERELEASE -eq "true") {
+              $createArgs += "--prerelease"
+            }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
