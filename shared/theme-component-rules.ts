@@ -189,9 +189,11 @@ export const THEME_COMPONENT_REGISTRY = {
     variants: {
       state: ["idle", "selected"],
       variant: ["standard", "bare"],
+      tone: ["default", "danger"],
     },
     tokens: [
       "--m3-primary",
+      "--m3-error",
       "--m3-on-surface",
       "--m3-on-surface-variant",
       "--m3-control-radius",

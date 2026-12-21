@@ -613,8 +613,12 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "McpConsoleDialog.vue / McpClientConnectSection.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器",
   );
   assert.ok(
-    mcpConnectSrc.includes("'is-danger' : 'is-primary'") || mcpConnectSrc.includes("'danger' : 'primary'"),
-    "McpClientConnectSection.vue 客户端连接状态操作须使用主题色「一键连接」与红色「断开连接」文字触发器",
+    mcpConnectSrc.includes('tone="primary"') &&
+      mcpConnectSrc.includes("一键连接") &&
+      mcpConnectSrc.includes('tone="danger"') &&
+      mcpConnectSrc.includes("断开连接") &&
+      mcpConnectSrc.includes("<UiFlyout"),
+    "McpClientConnectSection.vue 未连接行须使用主题色「一键连接」，已连接行须将「重新同步配置」与红色「断开连接」收进末尾 ⋯ 浮层菜单以保持混排右缘对齐",
   );
   assert.ok(
     !mcpCombinedSrc.includes("assistant-status-slot"),

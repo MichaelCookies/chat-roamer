@@ -318,15 +318,16 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
         </UiButton>
 
         <UiButton
+          v-if="!clients?.[item.id]?.connected && clients?.[item.id]?.healthState !== 'drifted'"
           variant="ghost"
-          :tone="clients?.[item.id]?.connected ? 'danger' : 'primary'"
+          tone="primary"
           :disabled="saving"
           @click="handleClientToggle(item.id, item.name)"
         >
-          {{ clients?.[item.id]?.connected ? "断开连接" : "一键连接" }}
+          一键连接
         </UiButton>
 
-        <!-- 已连接时的低频逃生门：⋯ 折叠菜单（保留手动重新同步配置） -->
+        <!-- 已连接时的行末折叠菜单：统一收纳「重新同步配置」与红色「断开连接」，保证混排右缘贴齐且防误触断开 -->
         <UiFlyout
           v-if="clients?.[item.id]?.connected"
           :open="openMenuId === item.id"
@@ -349,11 +350,20 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
             </UiIconButton>
           </template>
           <UiMenuItem
-            icon="refresh"
             :disabled="saving"
             @click="handleClientResync(item.id, item.name)"
           >
-            重新同步配置
+            <UiIcon name="refresh" :size="15" />
+            <span>重新同步配置</span>
+          </UiMenuItem>
+          <div class="md3e-menu-divider" />
+          <UiMenuItem
+            tone="danger"
+            :disabled="saving"
+            @click="handleClientToggle(item.id, item.name)"
+          >
+            <UiIcon name="link-off" :size="15" />
+            <span>断开连接</span>
           </UiMenuItem>
         </UiFlyout>
       </div>

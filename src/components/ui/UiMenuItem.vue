@@ -12,6 +12,7 @@ const props = withDefaults(
     showCheck?: boolean;
     type?: "button" | "submit" | "reset";
     variant?: "standard" | "bare";
+    tone?: "default" | "danger";
   }>(),
   {
     selected: false,
@@ -22,6 +23,7 @@ const props = withDefaults(
     showCheck: false,
     type: "button",
     variant: "standard",
+    tone: "default",
   },
 );
 
@@ -30,6 +32,7 @@ const isCheckboxItem = () => props.role === "menuitemcheckbox" && props.checked 
 const uiAttrs = useUiComponent("menu-item", () => ({
   state: isHighlighted() ? "selected" : "idle",
   variant: props.variant,
+  tone: props.tone,
 }));
 </script>
 
@@ -42,6 +45,7 @@ const uiAttrs = useUiComponent("menu-item", () => ({
       {
         'is-selected': selected,
         'is-active': active,
+        'is-danger': tone === 'danger',
         'is-unchecked': isCheckboxItem() && !checked,
       },
     ]"
