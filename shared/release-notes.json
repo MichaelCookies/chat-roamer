@@ -1,6 +1,39 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.5": {
+      "noticeId": "1.3.5",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "重做分组协作队列与智能空闲超时，补齐 MCP 配置自检与助手一键重启，并修复 Windows 调用 Codex 弹出空白终端窗的问题。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "grouped-queue-and-idle-timeout",
+          "title": "分组协作队列与智能空闲超时",
+          "summary": "全局队列按目标对话归组并展示最近活跃进度，支持一键打开原对话以及将多条待发消息合并一起发送；后台超时调整为连续 15 分钟无新进展暂停、总时长上限 90 分钟，需确认项默认突出安全主操作，减少误触重复执行。",
+          "badge": "改进"
+        },
+        {
+          "id": "mcp-auto-sync-and-restart",
+          "title": "MCP 能力对齐与本地助手一键重启",
+          "summary": "启动时自动检测已连接助手的配置漂移并支持在确认后一键重启生效，精简助手连接行操作层级；同步补齐 MCP 实时模型目录、任务状态查询与新建会话参数支持。",
+          "badge": "新增"
+        },
+        {
+          "id": "codex-windows-no-console-popup",
+          "title": "消除 Windows 调用 Codex 弹出空白终端窗",
+          "summary": "解析全局 npm 安装的 Codex 时自动直连同包原生可执行文件，后台拉取模型列表、修改标题或续跑对话时不再弹出空白终端窗口。",
+          "badge": "修复"
+        },
+        {
+          "id": "reader-markdown-and-cleaning",
+          "title": "优化 Antigravity 记录清洗与 Markdown 排版",
+          "summary": "文档批准提示收敛为轻量状态卡片，清理内嵌标签与引用标记残留，并修复中文标点邻接加粗、数学公式与长文件路径换行显示异常。",
+          "badge": "修复"
+        }
+      ]
+    },
     "1.3.4": {
       "noticeId": "1.3.4",
       "autoPopup": true,
