@@ -186,8 +186,8 @@ watch(
 
 async function syncCodeToolbars() {
   if (props.message.role === "user" && !shouldRenderUserMarkdown.value) return;
-  if (!props.message.text.includes("```")) return;
   await nextTick();
+  if (!proseRef.value?.querySelector(".md-code-block")) return;
   enhanceCodeBlocks(proseRef.value);
 }
 
@@ -472,7 +472,7 @@ function toggleToolBlock(blockKey: string) {
             />
             <AppIcon
               v-else
-              :name="group.sourceUri ? 'link' : 'chat'"
+              :name="group.sourceUri?.startsWith('file://') ? 'document' : group.sourceUri ? 'link' : 'chat'"
               :size="15"
               class="annotation-group-icon"
             />
@@ -483,17 +483,27 @@ function toggleToolBlock(blockKey: string) {
               v-for="(item, aIdx) in group.items"
               :key="`ag-${gIdx}-i-${aIdx}`"
               class="annotation-card"
+              :class="{
+                'annotation-card--approval': item.kind === 'approval',
+                'annotation-card--quote': item.kind === 'quote',
+              }"
             >
-              <div v-if="item.target" class="annotation-target">
-                {{ item.target }}
+              <div v-if="item.kind === 'approval'" class="annotation-approval-row">
+                <AppIcon name="check-circle" :size="15" class="annotation-approval-icon" />
+                <span>{{ item.comment }}</span>
               </div>
-              <div
-                v-else-if="item.hasImage"
-                class="annotation-target annotation-target--image"
-              >
-                含选区截图
-              </div>
-              <div class="annotation-comment">{{ item.comment }}</div>
+              <template v-else>
+                <div v-if="item.target" class="annotation-target">
+                  {{ item.target }}
+                </div>
+                <div
+                  v-else-if="item.hasImage"
+                  class="annotation-target annotation-target--image"
+                >
+                  含选区截图
+                </div>
+                <div v-if="item.comment" class="annotation-comment">{{ item.comment }}</div>
+              </template>
             </div>
           </div>
         </div>

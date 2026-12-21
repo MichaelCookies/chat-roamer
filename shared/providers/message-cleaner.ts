@@ -423,23 +423,61 @@ const ANTIGRAVITY_EXTRA_TAG_PATTERNS = [
   "user_information",
 ];
 
+function extractAntigravityQuotedBlocks(raw: string): string[] {
+  const metaMatch = /<ADDITIONAL_METADATA(?:\s[^>]*)?>([\s\S]*?)<\/ADDITIONAL_METADATA\s*>/i.exec(raw);
+  if (!metaMatch) return [];
+  const metaBody = (metaMatch[1] ?? "").replace(/\r\n/g, "\n");
+  const itemHeaderRe = /(?:^|\n)(@\[[^\]]+\]|\/[a-z][a-z0-9_-]*)\s+is\s+a\s+\[([^\]]+)\]:[ \t]*(?:\n|$)/gi;
+  const headers: Array<{ start: number; bodyStart: number; token: string; kind: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = itemHeaderRe.exec(metaBody)) !== null) {
+    headers.push({
+      start: m.index,
+      bodyStart: m.index + m[0].length,
+      token: (m[1] ?? "").trim(),
+      kind: (m[2] ?? "").trim(),
+    });
+  }
+  const quotes: string[] = [];
+  for (let i = 0; i < headers.length; i += 1) {
+    const h = headers[i];
+    if (h.token !== "@[Quote]" || !/^Text Block$/i.test(h.kind)) continue;
+    const end = headers[i + 1]?.start ?? metaBody.length;
+    const block = metaBody.slice(h.bodyStart, end).trim();
+    if (block) quotes.push(block);
+  }
+  return quotes;
+}
+
 /**
  * 清洗 Antigravity 用户输入中的外围元数据与系统消息包装，提取真实请求正文。
+ * 当 `<USER_REQUEST>` 与前置 `Comments on artifact URI:` 同时存在时，一并保留前置批注块供后续结构化解析。
  */
 export function cleanAntigravityUserText(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
 
   const userReqMatches: string[] = [];
+  let firstReqIndex = -1;
   const reqRegex = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/gi;
   let match: RegExpExecArray | null = reqRegex.exec(trimmed);
   while (match) {
+    if (firstReqIndex < 0) firstReqIndex = match.index;
     const body = match[1]?.trim();
     if (body) userReqMatches.push(body);
     match = reqRegex.exec(trimmed);
   }
   if (userReqMatches.length > 0) {
-    let joined = userReqMatches.join("\n\n");
+    let prefixAnnotations = "";
+    if (firstReqIndex > 0) {
+      let lead = trimmed.slice(0, firstReqIndex);
+      lead = stripPairedTagsOutsideFences(lead, [...ANTIGRAVITY_EXTRA_TAG_PATTERNS, "CONTEXT_SUMMARY"]);
+      lead = lead.replace(/<RULE\[[^\]]*\]>[\s\S]*?<\/RULE\[[^\]]*\]>/gi, "");
+      if (lead.includes("Comments on artifact URI:")) {
+        prefixAnnotations = lead.trim();
+      }
+    }
+    let joined = [prefixAnnotations, ...userReqMatches].filter(Boolean).join("\n\n");
     joined = joined.replace(/<\/?USER_REQUEST>/gi, (full, offset: number) =>
       isInsideFencedCodeBlock(joined, offset) ? full : "",
     );
@@ -460,6 +498,65 @@ export function cleanAntigravityUserText(raw: string): string {
   );
 
   return normalizeSpacing(withoutMeta);
+}
+
+/**
+ * 综合清洗 Antigravity 用户输入：提取文档选区批注、文档批准动作与 `@[Quote]` 引用原句。
+ */
+export function cleanAntigravityUserMessage(raw: string): {
+  text: string;
+  annotations: UserAnnotationItem[];
+} {
+  const quotes = extractAntigravityQuotedBlocks(raw);
+  const cleaned = cleanAntigravityUserText(raw);
+  const parsed = parseAntigravityAnnotations(cleaned);
+  if (quotes.length === 0 || !parsed.text.includes("@[Quote]")) {
+    return parsed;
+  }
+
+  const quoteAnnotations: UserAnnotationItem[] = [];
+  const normalized = parsed.text.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const keptLines: string[] = [];
+  let quoteIdx = 0;
+
+  if (quotes.length === 1 && /^@\[Quote\](?:[ \t]+|$)/.test(normalized.trimStart())) {
+    const rest = normalized.replace(/^\s*@\[Quote\][ \t]*/, "").trim();
+    quoteAnnotations.push({
+      kind: "quote",
+      sourceLabel: "引用内容",
+      target: annotationTarget(quotes[0]),
+      comment: "",
+    });
+    return {
+      text: rest,
+      annotations: [...parsed.annotations, ...quoteAnnotations],
+    };
+  }
+
+  for (const line of lines) {
+    const lineMatch = /^\s*@\[Quote\](?:[ \t]+(.*))?$/.exec(line);
+    if (lineMatch && quoteIdx < quotes.length) {
+      quoteAnnotations.push({
+        kind: "quote",
+        sourceLabel: "引用内容",
+        target: annotationTarget(quotes[quoteIdx]),
+        comment: (lineMatch[1] ?? "").trim(),
+      });
+      quoteIdx += 1;
+    } else {
+      keptLines.push(line);
+    }
+  }
+
+  if (quoteAnnotations.length === 0) {
+    return parsed;
+  }
+
+  return {
+    text: normalizeSpacing(keptLines.join("\n")),
+    annotations: [...parsed.annotations, ...quoteAnnotations],
+  };
 }
 
 function escapeRegExp(text: string): string {
@@ -655,6 +752,8 @@ export function parseAntigravityAnnotations(rawText: string): {
     let lastEndInSlice = 0;
     let parsedInGroup = 0;
     let pMatch: RegExpExecArray | null;
+    const sourceLabel = formatAnnotationSourceLabel(hdr.uri, hdr.pageTitle);
+
     while ((pMatch = pairRe.exec(slice)) !== null) {
       const preText = slice.slice(lastEndInSlice, pMatch.index).trim();
       if (preText && parsedInGroup === 0) {
@@ -672,7 +771,6 @@ export function parseAntigravityAnnotations(rawText: string): {
       if (!comment) continue;
 
       const { target, hasImage } = cleanAnnotationSelection(rawSel);
-      const sourceLabel = formatAnnotationSourceLabel(hdr.uri, hdr.pageTitle);
 
       annotations.push({
         ...(sourceLabel ? { sourceLabel } : {}),
@@ -683,11 +781,31 @@ export function parseAntigravityAnnotations(rawText: string): {
       });
     }
 
+    const tailRaw = parsedInGroup > 0 ? slice.slice(lastEndInSlice) : slice;
+    const approvalRe = /(?:^|\n)[ \t]*The user has approved this document\.[ \t]*(?=\n|$)/gi;
+    let hasApproval = false;
+    const tailWithoutApproval = tailRaw
+      .replace(approvalRe, (full, offset: number) => {
+        if (isInsideFencedCodeBlock(tailRaw, offset)) return full;
+        hasApproval = true;
+        return "\n";
+      })
+      .trim();
+
+    if (hasApproval) {
+      parsedInGroup += 1;
+      annotations.push({
+        kind: "approval",
+        ...(sourceLabel ? { sourceLabel } : {}),
+        ...(hdr.uri ? { sourceUri: hdr.uri } : {}),
+        comment: "已批准该文档",
+      });
+    }
+
     if (parsedInGroup === 0) {
       textParts.push(`${hdr.rawHeader}${slice}`.trim());
-    } else {
-      const tail = slice.slice(lastEndInSlice).trim();
-      if (tail) textParts.push(tail);
+    } else if (tailWithoutApproval) {
+      textParts.push(tailWithoutApproval);
     }
   }
 

@@ -78,10 +78,16 @@ const blockMathExtension: TokenizerAndRendererExtension = {
   name: "blockMath",
   level: "block",
   start(src: string) {
-    return src.indexOf("$$");
+    const idxDollar = src.indexOf("$$");
+    const idxBracket = src.indexOf("\\[");
+    if (idxDollar < 0) return idxBracket;
+    if (idxBracket < 0) return idxDollar;
+    return Math.min(idxDollar, idxBracket);
   },
   tokenizer(src: string) {
-    const match = src.match(/^\$\$([\s\S]+?)\$\$(?:\s*(?:\n|$))/);
+    const match =
+      src.match(/^\$\$([\s\S]+?)\$\$(?:\s*(?:\n|$))/) ??
+      src.match(/^\\\[([\s\S]+?)\\\](?:\s*(?:\n|$))/);
     if (!match) return undefined;
     return {
       type: "blockMath",
@@ -98,9 +104,22 @@ const inlineMathExtension: TokenizerAndRendererExtension = {
   name: "inlineMath",
   level: "inline",
   start(src: string) {
-    return src.indexOf("$");
+    const idxDollar = src.indexOf("$");
+    const idxParen = src.indexOf("\\(");
+    if (idxDollar < 0) return idxParen;
+    if (idxParen < 0) return idxDollar;
+    return Math.min(idxDollar, idxParen);
   },
   tokenizer(src: string) {
+    if (src.startsWith("\\(")) {
+      const parenMatch = src.match(/^\\\((?!\s)([\s\S]+?)(?<!\s)\\\)/);
+      if (!parenMatch) return undefined;
+      return {
+        type: "inlineMath",
+        raw: parenMatch[0],
+        text: parenMatch[1],
+      };
+    }
     if (src.startsWith("$$")) return undefined;
     // 排除价格写法如 $100 或前后带空格的独立 $
     const match = src.match(/^\$(?!\s)((?:\\.|[^$\n\\])+?)(?<!\s)\$/);
@@ -186,20 +205,97 @@ markedInstance.use({
   },
 });
 
+const SAFE_INLINE_HTML_TAGS = new Set([
+  "a", "abbr", "b", "blockquote", "br", "caption", "cite", "code", "col", "colgroup",
+  "dd", "del", "details", "div", "dl", "dt", "em", "figcaption", "figure",
+  "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins", "kbd", "li",
+  "mark", "ol", "p", "pre", "q", "rp", "rt", "ruby", "s", "samp", "small",
+  "span", "strong", "sub", "summary", "sup", "table", "tbody", "td", "tfoot",
+  "th", "thead", "tr", "u", "ul", "var", "wbr",
+  "math", "semantics", "mrow", "mi", "mo", "mn", "msup", "msub", "msubsup",
+  "mfrac", "msqrt", "mroot", "mtable", "mtr", "mtd", "mtext", "mspace", "annotation",
+  "svg", "path", "line",
+]);
+
+function splitOutsideCodeFences(markdown: string): string[] {
+  return markdown.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+}
+
+function mapOutsideCodeAndInlineBackticks(
+  markdown: string,
+  fn: (plainSegment: string) => string,
+): string {
+  const segments = markdown.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`\n]+`+)/g);
+  return segments
+    .map((seg, idx) => (idx % 2 === 1 ? seg : fn(seg)))
+    .join("");
+}
+
+function basenameFromUriOrPath(raw: string): string {
+  const cleaned = raw.trim().replace(/^file:\/\/\/?/i, "");
+  try {
+    const decoded = decodeURIComponent(cleaned);
+    const parts = decoded.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || decoded;
+  } catch {
+    const parts = cleaned.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] || cleaned;
+  }
+}
+
+/**
+ * 将内嵌自定义组件标签转为可读卡片占位，并转义非白名单尖括号（如 `<当前对话标题>`、`Array<string>`、`<UiTextarea>`），
+ * 防止 DOMPurify 将占位符、泛型或自定义标签静默吞掉变空白。
+ */
+function sanitizeNonHtmlAngleBrackets(markdown: string): string {
+  return mapOutsideCodeAndInlineBackticks(markdown, (seg) => {
+    let out = seg.replace(
+      /<agent-embed\b[^>]*\bsrc="([^"]+)"[^>]*>(?:\s*<\/agent-embed\s*>)?/gi,
+      (_m, src: string) =>
+        `\n<div class="md-embed-chip"><span>内嵌交互草图</span><code>${escapeHtml(basenameFromUriOrPath(src))}</code></div>\n`,
+    );
+    out = out.replace(
+      /<plugin-card\b[^>]*\bcatalog-id="([^"]+)"[^>]*>(?:\s*<\/plugin-card\s*>)?/gi,
+      (_m, id: string) =>
+        `\n<div class="md-embed-chip"><span>推荐插件</span><code>${escapeHtml(id.trim())}</code></div>\n`,
+    );
+    // 匹配形如 <TagName ...> / </TagName> / <当前对话标题> / <T extends Foo> 的尖括号片段，放行合法 HTML、URL 自动链接和注释
+    return out.replace(
+      /<(\/?)([A-Za-z\u4e00-\u9fff_][A-Za-z0-9\u4e00-\u9fff_.:-]*)([^<>\n]*?)>/g,
+      (full, slash: string, tagName: string, rest: string) => {
+        // 放行 http(s)/mailto 自动链接（如 <https://example.com>）
+        if (!slash && /^https?:|^mailto:|^file:/i.test(`${tagName}${rest}`)) {
+          return full;
+        }
+        // 仅放行严格小写的合法 HTML 白名单标签（如 <strong>、<details>），避免误吞 <UiTextarea> / <T> / <string> 等组件名与泛型
+        const isLowerTag = tagName === tagName.toLowerCase();
+        if (isLowerTag && SAFE_INLINE_HTML_TAGS.has(tagName)) {
+          return full;
+        }
+        return escapeHtml(full);
+      },
+    );
+  });
+}
+
 /**
  * CommonMark 规范中，`**` 紧邻中文全角括号/引号且内侧带空格或标点时会被判定为非左右翼分隔符导致原样输出。
- * 在代码块之外将该类中文标点加粗安全规范化为 <strong>...</strong>。
+ * 仅跳过围栏代码块与外层完整行内代码，内部仍通过 parseInline 解析嵌套的链接与行内代码。
  */
 function normalizeCjkBold(markdown: string): string {
-  const segments = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  const segments = splitOutsideCodeFences(markdown);
   return segments
     .map((seg, idx) => {
       if (idx % 2 === 1) return seg;
+      // 按行处理：先保护独立的行内代码，但允许 **...`code`...** 跨越行内反引号成对匹配
       return seg.replace(
-        /\*\*(?:\s*([「『【（《“‘][^*\n]{1,160}?)|([^* \n][^*\n]{0,159}?[」』】）》”’])\s*)\*\*/g,
-        (_m, startMatch?: string, endMatch?: string) => {
+        /`[^`\n]+`|\*\*(?:\s*([「『【（《“‘][^*\n]{1,220}?)|([^* \n][^*\n]{0,219}?[」』】）》”’])\s*)\*\*/g,
+        (full, startMatch?: string, endMatch?: string) => {
+          if (full.startsWith("`")) return full;
           const inner = (startMatch ?? endMatch ?? "").trim();
-          return `<strong>${escapeHtml(inner)}</strong>`;
+          if (!inner) return full;
+          const renderedInner = markedInstance.parseInline(inner) as string;
+          return `<strong>${renderedInner}</strong>`;
         },
       );
     })
@@ -207,17 +303,13 @@ function normalizeCjkBold(markdown: string): string {
 }
 
 function highlightUserSlashCommandsInMarkdown(markdown: string): string {
-  const segments = markdown.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
-  return segments
-    .map((seg, idx) => {
-      if (idx % 2 === 1) return seg;
-      return seg.replace(
-        /(^|\n)(\/[a-z][a-z0-9_-]{1,31})(?=[ \t\r\n]|$)/gi,
-        (_m, prefix: string, cmd: string) =>
-          `${prefix}<span class="user-slash-cmd">${escapeHtml(cmd)}</span>`,
-      );
-    })
-    .join("");
+  return mapOutsideCodeAndInlineBackticks(markdown, (seg) =>
+    seg.replace(
+      /(^|\n)(\/[a-z][a-z0-9_-]{1,31})(?=[ \t\r\n]|$)/gi,
+      (_m, prefix: string, cmd: string) =>
+        `${prefix}<span class="user-slash-cmd">${escapeHtml(cmd)}</span>`,
+    ),
+  );
 }
 
 const MAX_MARKDOWN_CACHE = 500;
@@ -238,7 +330,8 @@ export function renderMarkdownHtml(
     return cached;
   }
 
-  let prepared = normalizeCjkBold(markdownText);
+  let prepared = sanitizeNonHtmlAngleBrackets(markdownText);
+  prepared = normalizeCjkBold(prepared);
   if (options?.highlightSlashCommands) {
     prepared = highlightUserSlashCommandsInMarkdown(prepared);
   }

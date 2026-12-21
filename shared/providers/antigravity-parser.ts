@@ -5,8 +5,8 @@ import {
 } from "../markdown-export";
 import { stripVerbatimPrefix, truncateText } from "../text-utils";
 import {
+  cleanAntigravityUserMessage,
   cleanAntigravityUserText,
-  parseAntigravityAnnotations,
 } from "./message-cleaner";
 import type {
   ChatMessage,
@@ -378,11 +378,11 @@ function buildAntigravityDetail(
       ? firstUserMsg!.annotations!.map((a) => a.comment).join(" ")
       : seed.preview ?? "";
   let cleanedSeedPreview = seed.preview ?? "";
-  if (cleanedSeedPreview.includes("Comments on artifact URI:")) {
-    const parsedSeed = parseAntigravityAnnotations(cleanedSeedPreview);
+  if (cleanedSeedPreview.includes("Comments on artifact URI:") || cleanedSeedPreview.includes("@[Quote]")) {
+    const parsedSeed = cleanAntigravityUserMessage(cleanedSeedPreview);
     cleanedSeedPreview =
       parsedSeed.text ||
-      parsedSeed.annotations.map((a) => a.comment).join(" ");
+      parsedSeed.annotations.map((a) => a.comment || a.target || "").filter(Boolean).join(" ");
   }
   const previewFlat = (cleanedSeedPreview || firstPrompt)
     .replace(/\s+/g, " ")
@@ -588,8 +588,7 @@ export function parseAntigravityTranscript(
     if (evType === "USER_INPUT") {
       flushPendingModel();
       const rawContent = typeof obj.content === "string" ? obj.content : "";
-      const cleaned = extractAntigravityUserText(rawContent);
-      const { text: userText, annotations } = parseAntigravityAnnotations(cleaned);
+      const { text: userText, annotations } = cleanAntigravityUserMessage(rawContent);
       if (!userText && annotations.length === 0) continue;
 
       turnNumber += 1;
@@ -781,8 +780,7 @@ export function parseAntigravityFtsFallback(
   let turnNumber = 0;
 
   for (const chunk of seed.ftsChunks ?? []) {
-    const rawUserText = extractAntigravityUserText(chunk.userBody || "");
-    const { text: userText, annotations } = parseAntigravityAnnotations(rawUserText);
+    const { text: userText, annotations } = cleanAntigravityUserMessage(chunk.userBody || "");
     const agentText = chunk.agentBody?.trim() || "";
     if (!userText && annotations.length === 0 && !agentText) continue;
     turnNumber += 1;

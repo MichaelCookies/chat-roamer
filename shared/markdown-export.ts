@@ -165,6 +165,16 @@ export function exportConversationToMarkdown(
       if (msg.annotations && msg.annotations.length > 0) {
         for (const item of msg.annotations) {
           const scope = item.sourceLabel ? `（${item.sourceLabel}）` : "";
+          if (item.kind === "approval") {
+            lines.push(`- **文档批准${scope}**：${item.comment || "已批准该文档"}`);
+            continue;
+          }
+          if (item.kind === "quote") {
+            const quoted = item.target ? `「${item.target}」` : "";
+            const reply = item.comment ? ` ${item.comment}` : "";
+            lines.push(`- **引用**：${quoted}${reply}`);
+            continue;
+          }
           const quote = item.target ? `「${item.target}」 ` : "";
           lines.push(`- **批注${scope}**：${quote}${item.comment}`);
         }

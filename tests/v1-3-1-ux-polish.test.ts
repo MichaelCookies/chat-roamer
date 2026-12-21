@@ -156,4 +156,27 @@ test("PDF 导出默认文件名清洗与桌面端原生直出/外部协议白名
       layoutCss.includes("min-width: 0 !important;"),
     "layout.css 窄屏保护须限定为 @media screen，避免 A4 打印视口 (<768px) 将 .app-shell 隐藏导致 PDF 全空白",
   );
+
+  const mdSrc = fs.readFileSync(path.join(ROOT, "src/lib/markdown.ts"), "utf-8");
+  assert.ok(
+    mdSrc.includes("sanitizeNonHtmlAngleBrackets") &&
+      mdSrc.includes("agent-embed") &&
+      mdSrc.includes("plugin-card") &&
+      mdSrc.includes("markedInstance.parseInline(inner)") &&
+      mdSrc.includes('src.indexOf("\\\\(")'),
+    "markdown.ts 须转义非白名单尖括号防吃字、将内嵌草图/插件卡转为可读占位、支持中文标点加粗嵌套解析及 \\(...\\)/\\[...\\] 公式",
+  );
+
+  const proseCss = fs.readFileSync(path.join(ROOT, "src/styles/prose.css"), "utf-8");
+  assert.ok(
+    proseCss.includes("overflow-wrap: anywhere;") && proseCss.includes(".md-embed-chip"),
+    "prose.css 须允许长文件引用换行并提供 .md-embed-chip 占位样式",
+  );
+
+  const msgVue = fs.readFileSync(path.join(ROOT, "src/components/ConversationMessage.vue"), "utf-8");
+  assert.ok(
+    !msgVue.includes('!props.message.text.includes("```")') &&
+      msgVue.includes("annotation-approval-row"),
+    "ConversationMessage.vue 须不限于反引号围栏挂载代码工具栏，并渲染文档批准卡片样式",
+  );
 });

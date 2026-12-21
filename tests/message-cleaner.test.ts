@@ -20,6 +20,7 @@ import {
 import { parseClaudeJsonl } from "../shared/providers/claude-parser";
 import { parseCodexRolloutEvents } from "../shared/providers/codex-parser";
 import {
+  cleanAntigravityUserMessage,
   cleanClaudeUserText,
   cleanCodexModelText,
   cleanCodexPreviewText,
@@ -1182,4 +1183,120 @@ test("parseCodexRolloutEvents 保留第 1 轮纯附件消息，避免后续轮�
   );
   assert.equal(userMsgs[0].attachments?.[0]?.label, "design-notes.md");
   assert.equal(userMsgs[1].text, "继续下一步");
+});
+
+test("Antigravity 文档批准、批注与正文同发、@[Quote] 引用还原及 Markdown 导出校验", () => {
+  // 1. 纯文档批准（截图第 21 轮场景）
+  const approvalOnlyRaw = [
+    "Comments on artifact URI: file:///c%3A/Users/micky/.gemini/antigravity/brain/85383d0c-317f-4b23-aa9a-7e3c719d4af4/learning_proposal.md",
+    "",
+    "The user has approved this document.",
+    "",
+    "<USER_REQUEST>",
+    "",
+    "</USER_REQUEST>",
+    "<ADDITIONAL_METADATA>",
+    "The current local time is: 2026-12-21T13:25:53+08:00.",
+    "</ADDITIONAL_METADATA>",
+  ].join("\n");
+  const approved = cleanAntigravityUserMessage(approvalOnlyRaw);
+  assert.equal(approved.text, "");
+  assert.equal(approved.annotations.length, 1);
+  assert.deepEqual(approved.annotations[0], {
+    kind: "approval",
+    sourceLabel: "learning_proposal.md",
+    sourceUri:
+      "file:///c%3A/Users/micky/.gemini/antigravity/brain/85383d0c-317f-4b23-aa9a-7e3c719d4af4/learning_proposal.md",
+    comment: "已批准该文档",
+  });
+
+  // 2. 批注 + 批准 + 非空 USER_REQUEST 同发时不吞批注
+  const mixedRaw = [
+    "Comments on artifact URI: file:///c%3A/Users/demo/plan.md",
+    "",
+    "Selection:",
+    ">导出按钮文案",
+    "",
+    'Comment: "改成导出 PDF"',
+    "",
+    "The user has approved this document.",
+    "",
+    "<USER_REQUEST>",
+    "顺便把测试补一下",
+    "</USER_REQUEST>",
+  ].join("\n");
+  const mixed = cleanAntigravityUserMessage(mixedRaw);
+  assert.equal(mixed.text, "顺便把测试补一下");
+  assert.equal(mixed.annotations.length, 2);
+  assert.equal(mixed.annotations[0].comment, "改成导出 PDF");
+  assert.equal(mixed.annotations[1].kind, "approval");
+  assert.equal(mixed.annotations[1].comment, "已批准该文档");
+
+  // 3. @[Quote] 单句与多句引用从 ADDITIONAL_METADATA 还原
+  const quoteRaw = [
+    "<USER_REQUEST>",
+    "@[Quote] 对啊，这不才是对的吗",
+    "</USER_REQUEST>",
+    "<ADDITIONAL_METADATA>",
+    "The user has mentioned some items in the form @[ITEM].",
+    "",
+    "@[Quote] is a [Text Block]:",
+    "后台纯文档离屏导出：完全不碰主窗口",
+    "</ADDITIONAL_METADATA>",
+  ].join("\n");
+  const quoted = cleanAntigravityUserMessage(quoteRaw);
+  assert.equal(quoted.text, "对啊，这不才是对的吗");
+  assert.equal(quoted.annotations.length, 1);
+  assert.equal(quoted.annotations[0].kind, "quote");
+  assert.equal(quoted.annotations[0].target, "后台纯文档离屏导出：完全不碰主窗口");
+
+  // 4. 负向用例：缺少 ADDITIONAL_METADATA 对应引用块时保留原文不误删
+  const bareQuote = cleanAntigravityUserMessage("<USER_REQUEST>\n@[Quote] 原样保留\n</USER_REQUEST>");
+  assert.equal(bareQuote.text, "@[Quote] 原样保留");
+  assert.equal(bareQuote.annotations.length, 0);
+
+  // 5. Markdown 导出正确格式化批准与引用
+  const exportedMd = exportConversationToMarkdown({
+    id: "ag-test-approve",
+    source: "antigravity",
+    filename: "transcript.jsonl",
+    title: "文档批准导出测试",
+    model: "gemini-3-pro",
+    modelLabel: "Gemini 3 Pro",
+    sizeBytes: 100,
+    updatedAt: "2026-12-21T05:00:00.000Z",
+    preview: "",
+    hasSystemInstruction: false,
+    searchEnabled: false,
+    stats: {
+      turnCount: 1,
+      userMessageCount: 1,
+      modelMessageCount: 0,
+      thoughtCount: 0,
+      groundingCount: 0,
+      attachmentCount: 0,
+      totalTokens: 0,
+      userTokens: 0,
+      modelTokens: 0,
+      thoughtTokens: 0,
+      charCount: 0,
+    },
+    meta: { starred: false, tags: [], note: "" },
+    systemInstruction: "",
+    citations: [],
+    pendingInputs: [],
+    environmentInfo: [],
+    messages: [
+      {
+        id: "m1",
+        turnNumber: 1,
+        role: "user",
+        text: quoted.text,
+        annotations: [...approved.annotations, ...quoted.annotations],
+      },
+    ],
+  });
+  assert.ok(exportedMd.includes("**文档批准（learning_proposal.md）**：已批准该文档"));
+  assert.ok(exportedMd.includes("**引用**：「后台纯文档离屏导出：完全不碰主窗口」"));
+  assert.ok(!exportedMd.includes("Comments on artifact URI:"));
 });

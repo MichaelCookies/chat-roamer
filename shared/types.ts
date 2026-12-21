@@ -63,6 +63,13 @@ export interface ExternalOpenSpec {
   allowedChannels?: string[];
 }
 
+export interface ClientProcessSpec {
+  windowsNames?: string[];
+  macosNames?: string[];
+  linuxNames?: string[];
+  displayName?: string;
+}
+
 export interface McpSnippetSpec {
   key: string;
   label: string;
@@ -211,7 +218,8 @@ export type McpToolName =
   | "archive_rename_project"
   | "archive_enqueue_context"
   | "archive_pull_context"
-  | "archive_wait_for_context";
+  | "archive_wait_for_context"
+  | "archive_task_status";
 
 export interface McpToolSpec {
   name: McpToolName;
@@ -401,6 +409,7 @@ export interface QuestionPromptItem {
 }
 
 export interface UserAnnotationItem {
+  kind?: "comment" | "approval" | "quote";
   sourceLabel?: string;
   sourceUri?: string;
   target?: string;
@@ -554,7 +563,41 @@ export interface MailReference {
   summary?: string;
 }
 
-export type ClientHealthState = "unconfigured" | "active" | "waiting_handshake" | "drifted";
+export type ClientHealthState =
+  | "unconfigured"
+  | "active"
+  | "waiting_handshake"
+  | "needs_reload"
+  | "drifted";
+
+export interface ClientProcessInfo {
+  pid: number;
+  name: string;
+  executablePath?: string;
+}
+
+export interface ClientFileLockDetails {
+  code: "CLIENT_FILE_LOCKED";
+  harness: Harness;
+  lockedFile?: string;
+  runningProcesses: ClientProcessInfo[];
+  canRestartClient: boolean;
+  message: string;
+}
+
+export interface ClientRestartResult {
+  ok: boolean;
+  harness: Harness;
+  closedPids: number[];
+  forcedPids: number[];
+  stillRunningPids: number[];
+  resynced: boolean;
+  relaunched: boolean;
+  relaunchMethod?: "executable" | "protocol" | "none";
+  message: string;
+  clients: Record<Harness, ClientConnectionStatus>;
+  backups?: string[];
+}
 
 export interface ClientConnectionStatus {
   harness: Harness;
@@ -563,9 +606,15 @@ export interface ClientConnectionStatus {
   connected: boolean;
   healthState?: ClientHealthState;
   driftReason?: string;
+  reloadReason?: string;
   configuredEndpoint?: string;
   configuredHookCommand?: string;
   hasLiveSession?: boolean;
+  autoSyncedOnStartup?: boolean;
+  runningProcessCount?: number;
+  runningProcessNames?: string[];
+  canRestartClient?: boolean;
+  lockError?: ClientFileLockDetails;
 }
 
 export interface ClientConnectionsResponse {

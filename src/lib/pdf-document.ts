@@ -93,9 +93,15 @@ function renderUserSection(msg: PdfMessage, options: PdfExportOptions): string {
   if (msg.annotations && msg.annotations.length > 0) {
     const items = msg.annotations
       .map((item) => {
+        if (item.kind === "approval") {
+          const scope = item.sourceLabel ? `（${escapeHtml(item.sourceLabel)}）` : "";
+          return `<div class="pdf-anno-item"><div class="pdf-anno-label">文档批准${scope}</div><div>✓ ${escapeHtml(item.comment || "已批准该文档")}</div></div>`;
+        }
         const scope = item.sourceLabel ? `（${escapeHtml(item.sourceLabel)}）` : "";
         const quote = item.target ? `<blockquote class="pdf-anno-quote">${escapeHtml(item.target)}</blockquote>` : "";
-        return `<div class="pdf-anno-item"><div class="pdf-anno-label">批注${scope}</div>${quote}<div>${escapeHtml(item.comment)}</div></div>`;
+        const commentHtml = item.comment ? `<div>${escapeHtml(item.comment)}</div>` : "";
+        const heading = item.kind === "quote" ? "引用内容" : `批注${scope}`;
+        return `<div class="pdf-anno-item"><div class="pdf-anno-label">${heading}</div>${quote}${commentHtml}</div>`;
       })
       .join("");
     blocks.push(`<div class="pdf-anno-list">${items}</div>`);
