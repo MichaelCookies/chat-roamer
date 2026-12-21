@@ -872,8 +872,21 @@ test("v1.3.0 第 4 批守卫：阅读页双栏对称居中、双模式追问面�
     fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderComposerPopover.vue"), "utf8"),
   );
   assert.ok(
-    composerVue.includes("直接对话") && composerVue.includes("跨助手协作"),
-    "ReaderComposerPopover.vue 须提供「直接对话 | 跨助手协作」二段切换",
+    composerVue.includes('v-if="supportsDirectWake"') &&
+      composerVue.includes("直接对话") &&
+      composerVue.includes("跨助手协作") &&
+      composerVue.includes("reader-composer-single-title"),
+    "ReaderComposerPopover.vue 须按插件静态唤醒能力（supportsDirectWake）自动切换「直接对话 | 跨助手协作」二段与单面板模式",
+  );
+
+  const autoCollabVue = fs.readFileSync(
+    path.join(ROOT, "src/components/AutoCollabDialog.vue"),
+    "utf8",
+  );
+  assert.ok(
+    autoCollabVue.includes("首轮协作任务（可选）") &&
+      autoCollabVue.includes("initialTask:"),
+    "AutoCollabDialog.vue 结对模式须提供可选首轮协作任务输入框并透传至主控结对配置",
   );
 
   const headerCardVue = extractTemplate(

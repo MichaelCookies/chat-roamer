@@ -990,6 +990,15 @@
     align-items: center;
     gap: 8px;
   }
+  .reader-composer-single-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--m3-on-surface);
+  }
   .reader-composer-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1076,6 +1085,10 @@
   .reader-collab-queue-block {
     display: grid;
     gap: 8px;
+  }
+  .reader-composer-inline-queue {
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 65%, transparent);
   }
   .reader-collab-queue-head {
     display: flex;

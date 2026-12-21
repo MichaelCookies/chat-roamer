@@ -111,15 +111,19 @@ export function buildMasterPairingMailContent(opts: {
   maxHops: number;
   idleMinutes: number;
   autoWakeTarget?: boolean;
+  initialTask?: string;
 }): string {
   const pollMaxCount = Math.max(1, Math.ceil((opts.idleMinutes * 60) / 50));
   const masterLabel = opts.masterSourceLabel || opts.masterSource;
   const standbyLabel = opts.standbySourceLabel || opts.standbySource;
+  const trimmedTask = opts.initialTask?.trim() ?? "";
   const dispatchStep = opts.autoWakeTarget
     ? `1. 派活：需要伙伴执行或协查时，调用 archive_enqueue_context（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}", deliveryMode="run_now", chainId="${opts.chainId}", maxHops=${opts.maxHops}）。若伙伴空闲将由主程序在后台自动拉起，若已待命会直接认领，若正在生成则在本轮结束后自动接力。`
     : `1. 派活：需要伙伴执行或协查时，调用 archive_enqueue_context（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}", deliveryMode="wake_on_stop", chainId="${opts.chainId}", maxHops=${opts.maxHops}）。返回字段 standbyWaiting、autoWoke 与 targetActivityStatus 会反映伙伴是否已待命或已拉起；必要时也可调用 archive_read_conversation 查看 collaborationStatus。`;
-  return [
-    "【会话漫游机 / 双端结对协作配置】当前会话担任主控派活方，请结合用户接下来的真实任务使用下列伙伴信息：",
+  const lines = [
+    trimmedTask
+      ? "【会话漫游机 / 双端结对协作配置】当前会话担任主控派活方，请按下方首轮任务与伙伴信息立即推进协作："
+      : "【会话漫游机 / 双端结对协作配置】当前会话担任主控派活方，请结合用户接下来的真实任务使用下列伙伴信息：",
     `当前主控会话：${masterLabel}《${opts.masterTitle}》（targetSource="${opts.masterSource}", targetConversationId="${opts.masterId}"）`,
     `待命伙伴会话：${standbyLabel}《${opts.standbyTitle}》（targetSource="${opts.standbySource}", targetConversationId="${opts.standbyId}"）`,
     `共用参数：chainId="${opts.chainId}"，maxHops=${opts.maxHops}。`,
@@ -128,5 +132,9 @@ export function buildMasterPairingMailContent(opts: {
     dispatchStep,
     `2. 接回传：仅当返回 standbyWaiting=true、autoWoke=true 或 targetActivityStatus 为 "writing" / "waiting_tool"（确认伙伴确实已动起来）时，才调用 archive_wait_for_context（targetSource="${opts.masterSource}", targetConversationId="${opts.masterId}", timeoutSec=50），单轮无新回传可在 ${pollMaxCount} 次内继续轮询；若返回 stopped=true 则立即停止等待。若 autoWoke=false、standbyWaiting=false 且 targetActivityStatus="idle"，严禁进入等待循环，请立即告知用户伙伴尚未启动。`,
     `3. 收尾：全部任务验收通过或需要终止协作时，可在最后一条发往伙伴的消息里附上 [协作结束] 或直接向用户汇报结果。`,
-  ].join("\n");
+  ];
+  if (trimmedTask) {
+    lines.push("", "首轮任务指令：", trimmedTask);
+  }
+  return lines.join("\n");
 }

@@ -639,6 +639,7 @@ onBeforeUnmount(() => {
             :external-open-action="externalOpenAction"
             :is-current-standby="collab.isCurrentStandby.value"
             :client-connected="collab.clientConnected.value"
+            :supports-direct-wake="collab.supportsDirectWake.value"
             :can-cli-run-now="collab.canCliRunNow.value"
             :can-select-model="collab.canSelectModel.value"
             :model-id="collab.selectedModelId.value"

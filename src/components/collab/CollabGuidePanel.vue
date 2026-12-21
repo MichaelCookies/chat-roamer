@@ -15,6 +15,7 @@ const props = defineProps<{
   guideLaunchPrompt: string;
   copiedFlag: boolean;
   masterCopiedFlag: boolean;
+  hasInitialTask?: boolean;
   showPermissionWaitHint: boolean;
   busy: boolean;
 }>();
@@ -143,7 +144,11 @@ const masterExternalAction = computed(() =>
       主控派活方：{{ sources.getPluginLabel(guideMasterSide.source) }} 《{{ guideMasterSide.title }}》
     </strong>
     <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
-      待命方就绪后，直接切到主控窗口输入你的真实需求并回车即可，对方伙伴的地址和协作规则会自动附带进上下文。
+      {{
+        hasInitialTask
+          ? "已将你填写的首轮协作任务写入主控端结对配置；待命方就绪后，复制下方启动指令粘贴到主控窗口发送即可直接推进，无需再手动补输任务。"
+          : "待命方就绪后，直接切到主控窗口输入你的真实需求并回车即可，对方伙伴的地址和协作规则会自动附带进上下文。"
+      }}
     </p>
     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
       <UiButton
@@ -155,9 +160,9 @@ const masterExternalAction = computed(() =>
         <UiIcon name="external-link" :size="14" />
         <span>{{ masterExternalAction.label }}</span>
       </UiButton>
-      <UiButton variant="ghost" @click="emit('copyMasterPull')">
+      <UiButton :variant="hasInitialTask ? 'tonal' : 'ghost'" :tone="hasInitialTask ? 'primary' : 'neutral'" @click="emit('copyMasterPull')">
         <UiIcon :name="masterCopiedFlag ? 'check' : 'copy'" :size="14" />
-        <span>{{ masterCopiedFlag ? "已复制主控拉取指令" : "复制主控拉取指令（备用）" }}</span>
+        <span>{{ masterCopiedFlag ? "已复制主控启动指令" : (hasInitialTask ? "复制主控启动指令" : "复制主控拉取指令（备用）") }}</span>
       </UiButton>
     </div>
   </div>

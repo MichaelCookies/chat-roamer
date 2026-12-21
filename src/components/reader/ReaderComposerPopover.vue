@@ -25,6 +25,7 @@ const props = defineProps<{
   externalOpenAction?: ResolvedExternalOpenAction | null;
   isCurrentStandby: boolean;
   clientConnected: boolean;
+  supportsDirectWake: boolean;
   canCliRunNow: boolean;
   canSelectModel: boolean;
   modelId: string;
@@ -81,6 +82,7 @@ const leaveNoteHint = computed(
 const submitLabel = computed(() =>
   props.canCliRunNow ? props.activeSendOption.label : "存入留言",
 );
+const isInputVisible = computed(() => !props.supportsDirectWake || modeTab.value === "direct");
 const collabActiveCount = computed(
   () =>
     (props.isCurrentStandby ? 1 : 0) +
@@ -116,19 +118,19 @@ defineExpose({
 watch(
   () => props.composerInput,
   () => {
-    if (modeTab.value === "direct") void nextTick(syncComposerTextareaHeight);
+    if (isInputVisible.value) void nextTick(syncComposerTextareaHeight);
   },
 );
 
 watch(
-  () => [props.sourceId, props.title],
+  () => [props.sourceId, props.title, props.supportsDirectWake],
   () => {
     modeTab.value = "direct";
   },
 );
 
 watch(modeTab, async (nextTab) => {
-  if (nextTab !== "direct" || !props.open) return;
+  if (!props.supportsDirectWake || nextTab !== "direct" || !props.open) return;
   await nextTick();
   syncComposerTextareaHeight();
   composerTextareaRef.value?.focus({ preventScroll: true });
@@ -152,7 +154,7 @@ watch(
       <div class="md3e-seg-composer md3e-seg-single reader-composer-inner">
         <div class="reader-composer-top">
           <div class="reader-composer-top-left">
-            <UiSegmented size="sm" label="对话模式切换">
+            <UiSegmented v-if="supportsDirectWake" size="sm" label="对话模式切换">
               <UiButton
                 variant="segment"
                 size="sm"
@@ -162,7 +164,7 @@ watch(
                 @click="modeTab = 'direct'"
               >
                 <UiAvatar kind="plugin" :plugin-id="sourceId" :size="14" />
-                <span>{{ canCliRunNow ? "直接对话" : "窗口留言" }}</span>
+                <span>直接对话</span>
               </UiButton>
               <UiButton
                 variant="segment"
@@ -177,11 +179,15 @@ watch(
                 <span>跨助手协作{{ collabActiveCount > 0 ? ` (${collabActiveCount})` : "" }}</span>
               </UiButton>
             </UiSegmented>
+            <div v-else class="reader-composer-single-title">
+              <UiAvatar kind="plugin" :plugin-id="sourceId" :size="16" />
+              <strong>{{ pluginTitle }} 窗口留言与跨助手协作</strong>
+            </div>
           </div>
 
           <div class="reader-composer-top-right">
             <UiButton
-              v-if="modeTab === 'direct' && (composerInput.trim() || composerRefs.length > 0)"
+              v-if="isInputVisible && (composerInput.trim() || composerRefs.length > 0)"
               variant="ghost"
               @click="
                 emit(
@@ -196,6 +202,15 @@ watch(
               <UiIcon name="eye" :size="15" />
               <span>预览全文</span>
             </UiButton>
+            <UiButton
+              v-if="!supportsDirectWake"
+              variant="ghost"
+              class="md3e-tabular"
+              @click="emit('close'); emit('openGlobalQueue')"
+            >
+              <UiIcon name="tasks" :size="15" />
+              <span>全局队列 ({{ sources.activeCollabCount.value }})</span>
+            </UiButton>
             <UiIconButton aria-label="收起续聊面板" @click="emit('close')">
               <UiIcon name="close" :size="17" />
             </UiIconButton>
@@ -203,7 +218,7 @@ watch(
         </div>
 
         <Transition name="md3e-tab-panel" mode="out-in">
-          <div v-if="modeTab === 'direct'" key="direct" class="reader-composer-panel">
+          <div v-if="isInputVisible" key="direct" class="reader-composer-panel">
             <UiAlert v-if="composerError" tone="error">{{ composerError }}</UiAlert>
             <UiAlert v-else-if="composerNotice" tone="info">{{ composerNotice }}</UiAlert>
             <UiAlert v-else-if="!canCliRunNow && !clientConnected" tone="info">
@@ -274,7 +289,7 @@ watch(
                   <span>{{ submitLabel }}</span>
                 </UiButton>
 
-                <template v-if="canSelectModel">
+                <template v-if="supportsDirectWake && canSelectModel">
                   <span class="reader-meta-divider" />
                   <ModelConfigPicker
                     ref="modelPickerRef"
@@ -291,13 +306,108 @@ watch(
                     @update:service-tier="emit('update:serviceTier', $event)"
                   />
                 </template>
+
+                <template v-if="!supportsDirectWake">
+                  <span class="reader-meta-divider" />
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    :disabled="composerBusy"
+                    @click="emit('openRefPicker')"
+                  >
+                    <UiIcon name="plus" :size="15" />
+                    <span>引用对话</span>
+                  </UiButton>
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    :tone="isCurrentStandby ? 'primary' : 'neutral'"
+                    :disabled="composerBusy"
+                    @click="emit('openAutoCollab')"
+                  >
+                    <UiIcon name="sparkles" :size="15" />
+                    <span>{{ isCurrentStandby ? "管理待命 / 结对" : "待命 / 结对" }}</span>
+                  </UiButton>
+                  <UiButton
+                    v-if="canCreateAny"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="composerBusy"
+                    @click="emit('close'); emit('openCreateFromRef')"
+                  >
+                    <span>引用新建</span>
+                  </UiButton>
+                </template>
               </div>
 
-              <div v-if="!canCliRunNow && externalOpenAction" class="reader-composer-bottom-right">
-                <UiButton variant="ghost" tone="primary" @click="emit('openExternal')">
+              <div
+                v-if="supportsDirectWake || (!canCliRunNow && externalOpenAction)"
+                class="reader-composer-bottom-right"
+              >
+                <UiButton
+                  v-if="supportsDirectWake"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="composerBusy"
+                  @click="emit('openRefPicker')"
+                >
+                  <UiIcon name="plus" :size="15" />
+                  <span>引用对话</span>
+                </UiButton>
+                <UiButton
+                  v-if="!canCliRunNow && externalOpenAction"
+                  variant="ghost"
+                  size="sm"
+                  tone="primary"
+                  @click="emit('openExternal')"
+                >
                   <UiIcon name="external-link" :size="15" />
                   <span>{{ externalOpenAction.label }}</span>
                 </UiButton>
+              </div>
+            </div>
+
+            <div
+              v-if="!supportsDirectWake && visibleTailPendingItems.length > 0"
+              class="reader-collab-queue-block reader-composer-inline-queue"
+            >
+              <div class="reader-collab-queue-head">
+                <strong class="md3e-tabular">
+                  当前会话任务 ({{ tailPendingItems.length }})
+                  <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
+                </strong>
+              </div>
+              <div class="reader-collab-queue-items">
+                <PendingMailCard
+                  v-for="item in visibleTailPendingItems"
+                  :key="item.id"
+                  :item="item"
+                  scope="current"
+                  :running="isTailItemRunning(item)"
+                  :can-run-now="canCliRunNow"
+                  :busy="composerBusy"
+                  :hint-text="tailHintFor(item)"
+                  :source-uri="sourceUri"
+                  @preview="
+                    emit(
+                      'preview',
+                      '待发送任务全文',
+                      `${item.originLabel || '手动追加'} → ${title}`,
+                      item.content,
+                      item.references ?? [],
+                    )
+                  "
+                  @preview-ref="
+                    (refItem) =>
+                      emit('preview', '参考对话内容预览', '以下内容附带 MCP 索引供目标助手按需读取', '', [refItem])
+                  "
+                  @run="emit('runTail', item)"
+                  @retry-review="emit('runTail', item, true)"
+                  @resolve-review="(action) => emit('resolveReview', item, action)"
+                  @cancel="emit('cancelTail', item)"
+                  @copy="emit('copyTail', item)"
+                  @copy-pull="emit('copyPull', item)"
+                />
               </div>
             </div>
           </div>

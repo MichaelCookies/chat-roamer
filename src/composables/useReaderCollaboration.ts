@@ -126,10 +126,15 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     return Boolean(sources.state.clientConnections?.clients?.[sourceId.value as Harness]?.connected);
   });
 
-  const canCliRunNow = computed(() => {
+  const supportsDirectWake = computed(() => {
     if (!isLocalAssistant.value) return false;
+    return sources.canPluginWakeChannel(sourceId.value as Harness, detail.value?.clientChannel);
+  });
+
+  const canCliRunNow = computed(() => {
+    if (!supportsDirectWake.value) return false;
     const h = sourceId.value as Harness;
-    return sources.canPluginWakeChannel(h, detail.value?.clientChannel) && Boolean(sources.state.mailboxView?.cli?.[h]);
+    return Boolean(sources.state.mailboxView?.cli?.[h]);
   });
 
   const canSelectModel = computed(
@@ -618,7 +623,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     composerOpen, liveStandbyWaiting, splitMenuOpen, openTailMenuId, composerInput, composerRefs,
     composerBusy, composerError, composerNotice, selectedSendMode, userPickedSendMode, restartConfirm,
     selectedModelId, selectedPlanner, selectedEffort, selectedServiceTier, canSelectModel, updateModelSelection,
-    isConversationRunning, queuedStandbyItem, isCurrentStandby, statusLabel, clientConnected, canCliRunNow,
+    isConversationRunning, queuedStandbyItem, isCurrentStandby, statusLabel, clientConnected, supportsDirectWake, canCliRunNow,
     tailPendingItems, visibleTailPendingItems, hiddenTailPendingCount, sendOptions, activeSendOption,
     stopCurrentStandby, removeComposerRef, connectCurrentClient, confirmRestartAction, submitComposer,
     isTailItemRunning, tailHintFor, copyTailItem, copyTailPullPrompt, runTailItem, resolveTailReview, cancelTailItem,

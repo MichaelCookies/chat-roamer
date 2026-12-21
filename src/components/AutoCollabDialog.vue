@@ -5,7 +5,7 @@ import { fetchActiveTasks, fetchLiveUpdate, pairMailboxCollab, updateMailbox } f
 import { buildMasterPairingMailContent, buildPullPromptText, buildStandbyLaunchPromptText, buildStandbyProtocolMailContent } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import { UiAlert, UiButton, UiCard, UiDialog, UiStepper } from "./ui";
+import { UiAlert, UiButton, UiCard, UiDialog, UiStepper, UiTextarea } from "./ui";
 import CollabGuidePanel from "./collab/CollabGuidePanel.vue";
 import CollabPartnerPicker from "./collab/CollabPartnerPicker.vue";
 import type { CollabSide } from "./collab/types";
@@ -32,6 +32,8 @@ const currentIsStandby = ref(true);
 const selectedPartnerKey = ref("");
 const maxHops = ref(6);
 const idleMinutes = ref(10);
+const initialTask = ref("");
+const guideInitialTask = ref("");
 
 const viewMode = ref<"setup" | "guide">("setup");
 const busy = ref(false);
@@ -239,6 +241,8 @@ watch(() => props.open, async (isOpen) => {
   protocolClaimedSinceMs.value = 0;
   showPermissionWaitHint.value = false;
   guideZeroSwitchMode.value = false;
+  initialTask.value = "";
+  guideInitialTask.value = "";
   if (!isOpen) return;
 
   await sources.loadStatus();
@@ -323,6 +327,8 @@ async function startAutoCollab() {
   const zeroSwitch =
     preferZeroSwitch.value && Boolean(master) && !standby.running && !sources.isConversationStandby(standby.source, standby.id, standby.cwd);
 
+  const trimmedInitialTask = initialTask.value.trim();
+
   busy.value = true;
   errorMsg.value = "";
   noticeMsg.value = "";
@@ -334,6 +340,7 @@ async function startAutoCollab() {
         masterId: master.id, masterTitle: master.title,
         standbySource: standby.source, standbySourceLabel: sources.getPluginLabel(standby.source),
         standbyId: standby.id, standbyTitle: standby.title, chainId, maxHops: maxHops.value, idleMinutes: idleMinutes.value, autoWakeTarget: true,
+        initialTask: trimmedInitialTask || undefined,
       });
       await updateMailbox("enqueue", {
         targetSource: master.source, targetConversationId: master.id, targetTitle: master.title,
@@ -360,6 +367,7 @@ async function startAutoCollab() {
               masterId: master.id, masterTitle: master.title, standbySource: standby.source,
               standbySourceLabel: sources.getPluginLabel(standby.source), standbyId: standby.id, standbyTitle: standby.title,
               chainId, maxHops: maxHops.value, idleMinutes: idleMinutes.value,
+              initialTask: trimmedInitialTask || undefined,
             }),
           },
         });
@@ -373,6 +381,7 @@ async function startAutoCollab() {
     guideLaunchPrompt.value = launchText;
     guideStandbyRunning.value = standby.running;
     guideZeroSwitchMode.value = zeroSwitch;
+    guideInitialTask.value = trimmedInitialTask;
     protocolClaimedSinceMs.value = 0;
     showPermissionWaitHint.value = false;
 
@@ -505,6 +514,21 @@ async function handleStopStandby() {
           @swap-roles="currentIsStandby = !currentIsStandby"
         />
 
+        <section v-if="mode === 'paired'" style="display: grid; gap: 6px">
+          <div style="display: grid; gap: 2px">
+            <strong style="font-size: 13.5px">首轮协作任务（可选）</strong>
+            <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
+              填写后将一并写入主控端结对配置，粘贴主控拉取指令即可直接开始执行，无需手动补输任务
+            </span>
+          </div>
+          <UiTextarea
+            v-model="initialTask"
+            rows="3"
+            placeholder="例如：先与伙伴排查当前改动的影响范围，确认方案后再拆分实现…"
+            :disabled="busy"
+          />
+        </section>
+
         <section style="display: grid; gap: 10px">
           <div class="assistant-connect-row" style="flex-wrap: wrap">
             <div style="display: grid; gap: 2px">
@@ -553,6 +577,7 @@ async function handleStopStandby() {
         :guide-launch-prompt="guideLaunchPrompt"
         :copied-flag="copiedFlag"
         :master-copied-flag="masterCopiedFlag"
+        :has-initial-task="Boolean(guideInitialTask)"
         :show-permission-wait-hint="showPermissionWaitHint"
         :busy="busy"
         @switch-to-window-standby="switchGuideToWindowStandby"
