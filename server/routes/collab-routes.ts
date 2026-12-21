@@ -1,12 +1,20 @@
 import type http from "node:http";
+import { ConfigFileLockError } from "../../core/config-patcher";
 import { isPendingMail } from "../../shared/mail-status";
-import type { ActiveTaskProbe, ContextMail, Harness } from "../../shared/types";
+import type { ActiveTaskProbe, ClientFileLockDetails, ContextMail, Harness } from "../../shared/types";
+import {
+  probeAllClientProcesses,
+  probeClientProcesses,
+  restartClientSafely,
+  type ClientProcessDriver,
+} from "../client-process";
 import { availableCli, resolveMailWorkspaceCwd, type CliRunOptions } from "../context-cli";
 import {
   configureHooks,
   connectClientGlobal,
   inspectClientConnections,
   type BridgeLaunch,
+  type StartupAutoSyncResult,
 } from "../hook-config";
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
@@ -32,19 +40,55 @@ export interface CollabRouteContext {
   mailbox: ContextMailbox;
   launch: BridgeLaunch;
   executeCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
+  clientProcessDriver: ClientProcessDriver;
+  startupSyncState: StartupAutoSyncResult;
+  waitStartupSync: () => Promise<void>;
+}
+
+async function inspectLiveClients(ctx: CollabRouteContext) {
+  await ctx.waitStartupSync();
+  const runningProcessesByClient = await probeAllClientProcesses(
+    ctx.registry.pluginHost,
+    ctx.clientProcessDriver,
+  );
+  return inspectClientConnections(ctx.userHome, ctx.registry.pluginHost, {
+    expectedEndpoint: `${ctx.baseUrl}/mcp`,
+    expectedLaunch: ctx.launch,
+    activeClientIds: ctx.mcpGateway.getActiveClientHarnesses(),
+    staleSessionClientIds: ctx.mcpGateway.getStaleSessionClientHarnesses(),
+    runningProcessesByClient,
+    autoSyncedClients: ctx.startupSyncState.syncedClients,
+    startupLockErrors: ctx.startupSyncState.lockErrors,
+  });
+}
+
+async function buildLockErrorPayload(
+  ctx: CollabRouteContext,
+  client: Harness,
+  err: ConfigFileLockError,
+): Promise<ClientFileLockDetails> {
+  const probe = await probeClientProcesses(
+    ctx.registry.pluginHost,
+    client,
+    ctx.clientProcessDriver,
+  );
+  return {
+    code: "CLIENT_FILE_LOCKED",
+    harness: client,
+    lockedFile: err.filePath,
+    runningProcesses: probe.processes,
+    canRestartClient: probe.canRestartClient,
+    message: err.message,
+  };
 }
 
 async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
-  const { pathname, server, port, baseUrl, userHome, registry, mcpGateway, mailbox, launch, url, res } = ctx;
+  const { pathname, server, port, baseUrl, registry, mcpGateway, mailbox, url, res } = ctx;
   if (pathname === "/api/clients/status") {
     const address = server.address();
     const cfg = mcpGateway.getStatus(baseUrl).config;
     sendJson(res, 200, {
-      clients: await inspectClientConnections(userHome, registry.pluginHost, {
-        expectedEndpoint: `${baseUrl}/mcp`,
-        expectedLaunch: launch,
-        activeClientIds: mcpGateway.getActiveClientHarnesses(),
-      }),
+      clients: await inspectLiveClients(ctx),
       activePort: address && typeof address === "object" ? address.port : port,
       preferredPort: cfg.preferredPort,
     });
@@ -188,10 +232,8 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const action = body.action;
       if (action !== "install" && action !== "uninstall") throw new Error("请选择连接或断开");
       const endpoint = `${baseUrl}/mcp`;
-      sendJson(
-        res,
-        200,
-        await connectClientGlobal(
+      try {
+        const result = await connectClientGlobal(
           client,
           launch,
           endpoint,
@@ -199,8 +241,71 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           userHome,
           registry.pluginHost,
           ctx.mcpGateway.getActiveClientHarnesses(),
-        ),
-      );
+        );
+        ctx.startupSyncState.lockErrors.delete(client);
+        sendJson(res, 200, {
+          clients: await inspectLiveClients(ctx),
+          backups: result.backups,
+        });
+      } catch (err) {
+        if (err instanceof ConfigFileLockError) {
+          const lockError = await buildLockErrorPayload(ctx, client, err);
+          sendJson(res, 409, {
+            error: lockError.message,
+            code: lockError.code,
+            lockError,
+          });
+          return true;
+        }
+        throw err;
+      }
+    } else if (pathname === "/api/clients/restart") {
+      const client = harness(body.harness, registry.pluginHost);
+      if (body.confirmed !== true) {
+        sendJson(res, 400, { error: "退出并重启目标软件必须先获得用户明确授权确认" });
+        return true;
+      }
+      const forceAfterTimeout = body.forceAfterTimeout === true;
+      const resyncConfig = body.resyncConfig !== false;
+      const relaunch = body.relaunch !== false;
+      const endpoint = `${baseUrl}/mcp`;
+      try {
+        const result = await restartClientSafely({
+          host: registry.pluginHost,
+          harness: client,
+          driver: ctx.clientProcessDriver,
+          confirmed: true,
+          forceAfterTimeout,
+          resyncConfig,
+          relaunch,
+          resyncFn: async () => {
+            const syncOut = await connectClientGlobal(
+              client,
+              launch,
+              endpoint,
+              "install",
+              userHome,
+              registry.pluginHost,
+              ctx.mcpGateway.getActiveClientHarnesses(),
+            );
+            ctx.startupSyncState.lockErrors.delete(client);
+            return { backups: syncOut.backups };
+          },
+          inspectFn: () => inspectLiveClients(ctx),
+        });
+        sendJson(res, 200, result);
+      } catch (err) {
+        if (err instanceof ConfigFileLockError) {
+          const lockError = await buildLockErrorPayload(ctx, client, err);
+          sendJson(res, 409, {
+            error: lockError.message,
+            code: lockError.code,
+            lockError,
+          });
+          return true;
+        }
+        throw err;
+      }
     } else if (pathname === "/api/mailbox/enqueue") {
       const enqueuePayload = await registry.withChannel(body);
       sendJson(res, 200, await mailbox.enqueue(enqueuePayload, "web"));

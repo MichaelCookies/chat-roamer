@@ -5,6 +5,31 @@ import path from "node:path";
 
 type Scope = "global" | "workspace";
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
+const FS_LOCK_CODES = new Set(["EBUSY", "EPERM", "EACCES"]);
+
+export function isFsLockError(err: unknown): string | null {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as NodeJS.ErrnoException).code ?? "")
+      : "";
+  return FS_LOCK_CODES.has(code) ? code : null;
+}
+
+export class ConfigFileLockError extends Error {
+  readonly code = "CLIENT_FILE_LOCKED" as const;
+  readonly filePath: string;
+  readonly fsCode: string;
+
+  constructor(filePath: string, fsCode: string, message?: string) {
+    super(
+      message ||
+        `无法写入配置文件 ${path.basename(filePath)}：文件正被目标软件占用，请关闭对应软件后重试`,
+    );
+    this.name = "ConfigFileLockError";
+    this.filePath = filePath;
+    this.fsCode = fsCode;
+  }
+}
 
 export interface ConfigPlan {
   root: string;
@@ -81,7 +106,14 @@ function readUtf8File(filePath: string, relative: string): string {
 }
 
 function overwriteInPlace(filePath: string, text: string) {
-  const fd = fs.openSync(filePath, "r+");
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, "r+");
+  } catch (err) {
+    const lockCode = isFsLockError(err);
+    if (lockCode) throw new ConfigFileLockError(filePath, lockCode);
+    throw err;
+  }
   try {
     const bytes = Buffer.from(text, "utf8");
     let offset = 0;
@@ -92,6 +124,10 @@ function overwriteInPlace(filePath: string, text: string) {
     }
     fs.ftruncateSync(fd, bytes.length);
     fs.fsyncSync(fd);
+  } catch (err) {
+    const lockCode = isFsLockError(err);
+    if (lockCode) throw new ConfigFileLockError(filePath, lockCode);
+    throw err;
   } finally {
     fs.closeSync(fd);
   }
@@ -102,6 +138,10 @@ function writeAtomic(filePath: string, text: string) {
   try {
     fs.writeFileSync(tmp, text, { flag: "wx", mode: 0o600, encoding: "utf8" });
     fs.renameSync(tmp, filePath);
+  } catch (err) {
+    const lockCode = isFsLockError(err);
+    if (lockCode) throw new ConfigFileLockError(filePath, lockCode);
+    throw err;
   } finally {
     fs.rmSync(tmp, { force: true });
   }

@@ -455,6 +455,7 @@ export interface CliRunOptions {
 export class CliSupervisor {
   private readonly controller = new AbortController();
   private readonly active = new Set<Promise<void>>();
+  private readonly activeIds = new Set<string>();
 
   constructor(private readonly runner: typeof runCli = runCli) {}
 
@@ -462,12 +463,20 @@ export class CliSupervisor {
     return this.active.size;
   }
 
+  isRunning(mailId: string): boolean {
+    return this.activeIds.has(mailId);
+  }
+
   async run(item: ContextMail, options: CliRunOptions = {}) {
     if (this.controller.signal.aborted) throw new Error("服务正在退出，任务已保留");
     const task = this.runner(item, { ...options, signal: this.controller.signal });
     this.active.add(task);
+    this.activeIds.add(item.id);
     try { await task; }
-    finally { this.active.delete(task); }
+    finally {
+      this.active.delete(task);
+      this.activeIds.delete(item.id);
+    }
   }
 
   async shutdown() {

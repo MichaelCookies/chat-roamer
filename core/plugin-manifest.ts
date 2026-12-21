@@ -1,5 +1,5 @@
-import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageManifest } from "../shared/types";
-export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule } from "../shared/types";
+import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageManifest, ClientProcessSpec } from "../shared/types";
+export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule, ClientProcessSpec } from "../shared/types";
 
 export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
 export interface CliSpec { errors?: Array<{ contains: string; message: string }>; commandKey: string; appxPrefix?: string; localBin?: string }
@@ -26,6 +26,7 @@ export interface PluginManifest {
   storage?: PluginStorageManifest;
   cli?: CliSpec;
   configFiles?: ConfigFiles;
+  clientProcess?: ClientProcessSpec;
   sourceCapabilities?: SourceCapabilitiesManifest;
   exporterSpec?: ExporterSpecManifest;
 }
@@ -76,6 +77,74 @@ const BANNED_URI_SCHEMES = new Set([
   "ms-msdt",
   "search-ms",
 ]);
+
+export const BANNED_CLIENT_PROCESS_NAMES = new Set([
+  "system",
+  "idle",
+  "smss",
+  "csrss",
+  "wininit",
+  "services",
+  "lsass",
+  "winlogon",
+  "explorer",
+  "dwm",
+  "svchost",
+  "taskmgr",
+  "conhost",
+  "cmd",
+  "powershell",
+  "pwsh",
+  "bash",
+  "sh",
+  "zsh",
+  "wsl",
+  "node",
+  "electron",
+  "python",
+  "python3",
+  "systemd",
+  "init",
+  "launchd",
+  "finder",
+  "loginwindow",
+  "windowserver",
+  "chatroamer",
+  "chat-roamer",
+  "liaonima",
+]);
+
+function normalizeProcessStem(name: string): string {
+  return name.trim().toLowerCase().replace(/\.exe$/i, "");
+}
+
+function validateClientProcess(value: unknown) {
+  const spec = record(value, ["windowsNames", "macosNames", "linuxNames", "displayName"], "clientProcess");
+  let totalNames = 0;
+  if ("windowsNames" in spec) {
+    strings(spec.windowsNames, "clientProcess.windowsNames");
+    check(spec.windowsNames.length > 0 && spec.windowsNames.length <= 8, "clientProcess.windowsNames");
+    for (const item of spec.windowsNames) {
+      check(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\.exe$/i.test(item), "clientProcess.windowsNames");
+      check(!BANNED_CLIENT_PROCESS_NAMES.has(normalizeProcessStem(item)), "clientProcess.windowsNames");
+    }
+    totalNames += spec.windowsNames.length;
+  }
+  for (const key of ["macosNames", "linuxNames"] as const) {
+    if (key in spec) {
+      strings(spec[key], `clientProcess.${key}`);
+      const list = spec[key] as string[];
+      check(list.length > 0 && list.length <= 8, `clientProcess.${key}`);
+      for (const item of list) {
+        check(/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,63}$/.test(item), `clientProcess.${key}`);
+        check(!BANNED_CLIENT_PROCESS_NAMES.has(normalizeProcessStem(item)), `clientProcess.${key}`);
+      }
+      totalNames += list.length;
+    }
+  }
+  if ("displayName" in spec) text(spec.displayName, "clientProcess.displayName");
+  check(totalNames > 0, "clientProcess");
+}
 
 function safeExternalSchemeTemplate(value: unknown, key: string) {
   text(value, key);
@@ -269,7 +338,7 @@ function validateStorage(value: unknown) {
 /** 仅校验静态 JSON。所有路径、授权和启用状态仍由宿主决定。 */
 export function validatePluginManifest(value: unknown): PluginManifest {
   const m = record(value, ["schemaVersion", "id", "name", "title", "version", "description", "author", "homepage",
-    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "storage", "configFiles", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
+    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "storage", "configFiles", "clientProcess", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
   check(m.schemaVersion === 1, "schemaVersion");
   identifier(m.id, "id");
   for (const key of ["name", "title", "description"]) text(m[key], key);
@@ -314,12 +383,16 @@ export function validatePluginManifest(value: unknown): PluginManifest {
       if ("featureFile" in config) relative(config.featureFile, "featureFile");
       check(m.permissions.includes("edit_client_config"), "edit_client_config");
     }
+    if ("clientProcess" in m) {
+      validateClientProcess(m.clientProcess);
+      check(m.permissions.includes("edit_client_config"), "edit_client_config");
+    }
     if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
     if ("storage" in m) validateStorage(m.storage);
     if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
   } else {
     check(!("sourceCapabilities" in m) && !("defaultDirHint" in m), "sourceCapabilities");
-    check(!("cli" in m || "configFiles" in m || "rootEnv" in m || "storage" in m), "exporter");
+    check(!("cli" in m || "configFiles" in m || "clientProcess" in m || "rootEnv" in m || "storage" in m), "exporter");
     validateExporter(m.exporterSpec);
   }
   return value as PluginManifest;

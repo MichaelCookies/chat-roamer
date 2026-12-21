@@ -62,10 +62,16 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "archive_list_sources",
     description:
-      "List archive source plugins authorized and currently active for MCP access, along with their capabilities and directory availability.",
+      "List archive source plugins authorized and currently active for MCP access, along with runtime CLI readiness, capabilities, model catalogs (models/efforts/serviceTiers), and host MCP permission flags.",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        includeModels: {
+          type: "boolean",
+          default: true,
+          description: "Include selectable model catalogs and effort/service-tier options per source (default true).",
+        },
+      },
     },
   },
   {
@@ -153,7 +159,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "archive_create_conversation",
     description:
-      "Start a new CLI conversation in an authorized source. Provide an absolute targetCwd or use scratch mode. Returns item and, once committed, conversationId. An ID does not imply completion. If still running, do not resubmit the task.",
+      "Start a new CLI conversation in an authorized source. Provide an absolute targetCwd or use scratch mode. Optionally pass `title` (applied when source supports native rename), `chainId`, and `maxHops` to bind onto an existing collaboration chain. Returns item and, once committed, conversationId. Use `archive_task_status` to track progress if still running.",
     inputSchema: {
       type: "object", required: ["targetSource", "content"], additionalProperties: false,
       properties: {
@@ -161,11 +167,14 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         targetCwd: targetProperties.targetCwd,
         workspaceMode: { type: "string", enum: ["bound", "scratch"], default: "bound" },
         targetStorageProfileId: { type: "string", description: "Optional active storage profile ID." },
+        title: { type: "string", minLength: 1, maxLength: 120, description: "Optional initial conversation title (applied automatically when native rename is supported)." },
         content: { type: "string", minLength: 1, maxLength: 24000 },
         targetModel: { type: "string" },
         targetEffort: { type: "string" },
         targetServiceTier: { type: "string" },
         references: referencesSchema,
+        chainId: { type: "string", description: "Optional collaboration chain ID to share with paired sessions." },
+        maxHops: { type: "integer", minimum: 1, maximum: 10 },
       },
       anyOf: [{ required: ["targetCwd"] }, { required: ["workspaceMode"], properties: { workspaceMode: { const: "scratch" } } }],
     },
@@ -227,6 +236,23 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         },
       },
       anyOf: [{ required: ["targetConversationId"] }, { required: ["targetCwd"] }],
+    },
+  },
+  {
+    name: "archive_task_status",
+    description:
+      "Read-only status lookup for mailbox and conversation-creation tasks across authorized sources. Filter by `taskId`, `targetSource`, `targetConversationId`, `targetCwd`, or `chainId` to inspect queued/running/delivered/failed state, committed conversationId, and lastError.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string", description: "Exact task/mail ID returned by archive_create_conversation or archive_enqueue_context." },
+        targetSource: targetProperties.targetSource,
+        targetConversationId: targetProperties.targetConversationId,
+        targetCwd: targetProperties.targetCwd,
+        chainId: { type: "string", description: "Optional collaboration chain ID filter." },
+        includeCompleted: { type: "boolean", default: false, description: "Include delivered/failed/canceled/expired tasks (always true when taskId is set)." },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+      },
     },
   },
   {
@@ -308,7 +334,12 @@ export function buildEffectiveMcpTools(
     if (name === "archive_create_conversation") return creators.length > 0;
     if (name === "archive_rename_conversation") return targets.some(id => policy?.renameSources?.includes(id));
     if (name === "archive_rename_project") return targets.length > 0;
-    if (name === "archive_enqueue_context" || name === "archive_pull_context" || name === "archive_wait_for_context") {
+    if (
+      name === "archive_enqueue_context" ||
+      name === "archive_pull_context" ||
+      name === "archive_wait_for_context" ||
+      name === "archive_task_status"
+    ) {
       return targets.length > 0;
     }
     return true;

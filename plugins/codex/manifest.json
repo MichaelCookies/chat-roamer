@@ -111,5 +111,17 @@
     "mcp": ".codex/config.toml",
     "featureFile": ".codex/config.toml"
   },
+  "clientProcess": {
+    "windowsNames": [
+      "Codex.exe"
+    ],
+    "macosNames": [
+      "Codex"
+    ],
+    "linuxNames": [
+      "codex"
+    ],
+    "displayName": "Codex"
+  },
   "order": 1
 }

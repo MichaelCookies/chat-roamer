@@ -601,19 +601,24 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   );
 
   const mcpConsoleSrc = fs.readFileSync(path.join(ROOT, "src/components/McpConsoleDialog.vue"), "utf8");
+  const mcpConnectSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/McpClientConnectSection.vue"),
+    "utf8",
+  );
+  const mcpCombinedSrc = `${mcpConsoleSrc}\n${mcpConnectSrc}`;
   assert.ok(
-    !mcpConsoleSrc.includes("md3e-btn--outlined") &&
-      !mcpConsoleSrc.includes("md3e-btn--filled") &&
-      !mcpConsoleSrc.includes("md3e-btn--tonal"),
-    "McpConsoleDialog.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器 .reader-text-trigger",
+    !mcpCombinedSrc.includes("md3e-btn--outlined") &&
+      !mcpCombinedSrc.includes("md3e-btn--filled") &&
+      !mcpCombinedSrc.includes("md3e-btn--tonal"),
+    "McpConsoleDialog.vue / McpClientConnectSection.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器",
   );
   assert.ok(
-    mcpConsoleSrc.includes("'is-danger' : 'is-primary'") || mcpConsoleSrc.includes("'danger' : 'primary'"),
-    "McpConsoleDialog.vue 客户端连接状态操作须使用主题色「一键连接」与红色「断开连接」文字触发器",
+    mcpConnectSrc.includes("'is-danger' : 'is-primary'") || mcpConnectSrc.includes("'danger' : 'primary'"),
+    "McpClientConnectSection.vue 客户端连接状态操作须使用主题色「一键连接」与红色「断开连接」文字触发器",
   );
   assert.ok(
-    !mcpConsoleSrc.includes("assistant-status-slot"),
-    "McpConsoleDialog.vue 不得在操作按钮前叠加冗余状态槽 assistant-status-slot",
+    !mcpCombinedSrc.includes("assistant-status-slot"),
+    "McpConsoleDialog.vue / McpClientConnectSection.vue 不得在操作按钮前叠加冗余状态槽 assistant-status-slot",
   );
 
   const pluginCardSrc = fs.readFileSync(

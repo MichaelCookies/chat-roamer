@@ -2,10 +2,29 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ClientConnectionStatus, Harness, HookPreview } from "../shared/types";
+import type {
+  ClientConnectionStatus,
+  ClientFileLockDetails,
+  ClientProcessInfo,
+  Harness,
+  HookPreview,
+} from "../shared/types";
 import { builtinHost, type PluginHost } from "../core/plugin-host";
-import { configRoot, configRevision, planConfig, commitPlans, type ConfigPlan } from "../core/config-patcher";
+import {
+  ConfigFileLockError,
+  configRoot,
+  configRevision,
+  isFsLockError,
+  planConfig,
+  commitPlans,
+  type ConfigPlan,
+} from "../core/config-patcher";
 import type { ConfigPatchIntent } from "../core/plugin-toolbox";
+import {
+  probeClientProcesses,
+  resolvePluginProcessNames,
+  type ClientProcessDriver,
+} from "./client-process";
 
 const marker = "chat-roamer-mailbox";
 type Action = "install" | "uninstall";
@@ -23,8 +42,7 @@ function assertSafeBridgeArgs(args: string[]) {
   }
 }
 
-export function writeWindowsHookWrapper(launch: BridgeLaunch): string {
-  if (process.platform !== "win32") return "";
+export function buildWindowsHookWrapperContent(launch: BridgeLaunch): string {
   const wrapper = windowsHookWrapperPath(launch.dataDir);
   const exe = path.win32.resolve(launch.executable);
   const entry = path.win32.resolve(launch.entry);
@@ -33,13 +51,38 @@ export function writeWindowsHookWrapper(launch: BridgeLaunch): string {
   const lines = ["@echo off", "chcp 65001 >nul"];
   if (launch.electron) lines.push('set "ELECTRON_RUN_AS_NODE=1"');
   lines.push(`"${exe}" "${entry}" "--data-dir=${dataDir}" %*`, "");
+  return lines.join("\r\n");
+}
+
+export function writeWindowsHookWrapper(launch: BridgeLaunch): string {
+  if (process.platform !== "win32") return "";
+  const wrapper = windowsHookWrapperPath(launch.dataDir);
+  const expectedContent = buildWindowsHookWrapperContent(launch);
   fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+  try {
+    if (fs.existsSync(wrapper)) {
+      const existing = fs.readFileSync(wrapper, "utf8");
+      if (existing.replace(/\r\n/g, "\n") === expectedContent.replace(/\r\n/g, "\n")) {
+        return wrapper;
+      }
+    }
+  } catch {
+    // 读取失败时尝试重写
+  }
   const tmp = `${wrapper}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(tmp, lines.join("\r\n"), "utf8");
+    fs.writeFileSync(tmp, expectedContent, "utf8");
     fs.renameSync(tmp, wrapper);
   } catch (err) {
     fs.rmSync(tmp, { force: true });
+    const lockCode = isFsLockError(err);
+    if (lockCode) {
+      throw new ConfigFileLockError(
+        wrapper,
+        lockCode,
+        "无法更新桥接启动脚本 hook-bridge.cmd：文件正被目标软件占用，请关闭对应软件后重试",
+      );
+    }
     throw err;
   }
   return wrapper;
@@ -97,6 +140,10 @@ export interface InspectClientRuntimeContext {
   expectedEndpoint?: string;
   expectedLaunch?: BridgeLaunch;
   activeClientIds?: ReadonlySet<string>;
+  staleSessionClientIds?: ReadonlySet<string>;
+  runningProcessesByClient?: ReadonlyMap<string, ClientProcessInfo[]>;
+  autoSyncedClients?: ReadonlySet<string>;
+  startupLockErrors?: ReadonlyMap<string, ClientFileLockDetails>;
 }
 
 function normalizePathKey(target: string): string {
@@ -134,7 +181,17 @@ function hookCommandMatches(configuredCommand: string, launch: BridgeLaunch): bo
     return normalized === normalizePathKey(launch.entry);
   }
   const expectedWrapper = windowsHookWrapperPath(launch.dataDir);
-  return normalized === normalizePathKey(expectedWrapper);
+  if (normalized !== normalizePathKey(expectedWrapper)) return false;
+  if (process.platform === "win32") {
+    try {
+      const actual = fs.readFileSync(expectedWrapper, "utf8").replace(/\r\n/g, "\n");
+      const expected = buildWindowsHookWrapperContent(launch).replace(/\r\n/g, "\n");
+      return actual === expected;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 export async function inspectClientConnections(
@@ -159,10 +216,21 @@ export async function inspectClientConnections(
         try { return [rel, planConfig(root, rel, "global").before]; } catch { return [rel, ""]; }
       }));
       const status = await host.invoke<ClientConnectionStatus>(id, "inspectClient", files);
+      const manifest = host.manifest(id);
+      const canRestartClient =
+        Boolean(manifest) &&
+        host.hasPermission(id, "edit_client_config") &&
+        resolvePluginProcessNames(manifest).length > 0;
+      const runningProcesses = runtimeContext?.runningProcessesByClient?.get(id) ?? [];
+      const runningProcessNames = Array.from(new Set(runningProcesses.map((p) => p.name)));
+      const autoSyncedOnStartup = Boolean(runtimeContext?.autoSyncedClients?.has(id));
+      const lockError = runtimeContext?.startupLockErrors?.get(id);
       const mcpConnected = status.mcpConnected === true, hookConnected = status.hookConnected === true;
       const connected = mcpConnected && hookConnected;
       const hasLiveSession = Boolean(runtimeContext?.activeClientIds?.has(id));
+      const sessionStale = Boolean(runtimeContext?.staleSessionClientIds?.has(id));
       let driftReason: string | undefined;
+      let reloadReason: string | undefined;
       let healthState: ClientConnectionStatus["healthState"];
 
       if (!mcpConnected && !hookConnected) {
@@ -171,7 +239,9 @@ export async function inspectClientConnections(
         healthState = "drifted";
         driftReason = mcpConnected ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
       } else {
-        if (
+        if (lockError) {
+          driftReason = lockError.message;
+        } else if (
           runtimeContext?.expectedEndpoint &&
           status.configuredEndpoint &&
           !endpointsMatch(status.configuredEndpoint, runtimeContext.expectedEndpoint)
@@ -184,11 +254,21 @@ export async function inspectClientConnections(
         ) {
           driftReason = "Hook 桥接脚本路径失效或指向旧版本";
         }
-        healthState = driftReason
-          ? "drifted"
-          : hasLiveSession
-            ? "active"
-            : "waiting_handshake";
+        if (driftReason) {
+          healthState = "drifted";
+        } else if (hasLiveSession && sessionStale) {
+          healthState = "needs_reload";
+          reloadReason = "MCP 工具或权限已变更，对应软件尚未刷新工具列表，重启客户端即可生效";
+        } else if (hasLiveSession) {
+          healthState = "active";
+        } else if (runningProcesses.length > 0) {
+          healthState = "needs_reload";
+          reloadReason = autoSyncedOnStartup
+            ? "配置与桥接脚本已随新版自动对齐，重启对应软件即可建立新版 MCP 会话"
+            : "检测到对应软件正在运行但未连接当前 MCP 会话，重启客户端即可生效";
+        } else {
+          healthState = "waiting_handshake";
+        }
       }
 
       clients[id] = {
@@ -198,17 +278,31 @@ export async function inspectClientConnections(
         hookConnected,
         healthState,
         driftReason,
+        reloadReason,
         configuredEndpoint: status.configuredEndpoint,
         configuredHookCommand: status.configuredHookCommand,
         hasLiveSession,
+        autoSyncedOnStartup: autoSyncedOnStartup || undefined,
+        runningProcessCount: runningProcesses.length,
+        runningProcessNames: runningProcessNames.length > 0 ? runningProcessNames : undefined,
+        canRestartClient,
+        lockError,
       };
     } catch { /* 单个客户端未授权或配置损坏时保留未连接状态 */ }
   }));
   return clients;
 }
 
-export async function connectClientGlobal(client: Harness, launch: BridgeLaunch, endpoint: string, action: Action,
-  home = os.homedir(), host = builtinHost, activeClientIds?: ReadonlySet<string>) {
+export async function connectClientGlobal(
+  client: Harness,
+  launch: BridgeLaunch,
+  endpoint: string,
+  action: Action,
+  home = os.homedir(),
+  host = builtinHost,
+  activeClientIds?: ReadonlySet<string>,
+  runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
+) {
   const root = configRoot("global", undefined, home);
   const plans = await planEdits(host, client, root, "global", action, launch, endpoint);
   checkBridge(launch, action);
@@ -216,12 +310,64 @@ export async function connectClientGlobal(client: Harness, launch: BridgeLaunch,
   const backups = Array.from(commitPlans(plans).values());
   return {
     clients: await inspectClientConnections(root, host, {
+      ...runtimeContext,
       expectedEndpoint: endpoint,
       expectedLaunch: launch,
       activeClientIds,
     }),
     backups,
   };
+}
+
+export interface StartupAutoSyncResult {
+  syncedClients: Set<string>;
+  lockErrors: Map<string, ClientFileLockDetails>;
+}
+
+/**
+ * 启动自动对齐：仅针对已接入且发生版本/路径/端点漂移的客户端静默刷新配置与 Windows 桥接脚本，
+ * 避免 APP 升级后必须手动「断开再连接」；若配置文件被目标软件占锁则记录结构化锁信息供前端引导。
+ */
+export async function autoSyncConnectedClientsOnStartup(
+  launch: BridgeLaunch,
+  endpoint: string,
+  home = os.homedir(),
+  host = builtinHost,
+  driver?: ClientProcessDriver,
+): Promise<StartupAutoSyncResult> {
+  const syncedClients = new Set<string>();
+  const lockErrors = new Map<string, ClientFileLockDetails>();
+  if (!fs.existsSync(home) || !fs.existsSync(launch.entry)) {
+    return { syncedClients, lockErrors };
+  }
+  const root = configRoot("global", undefined, home);
+  const initial = await inspectClientConnections(root, host, {
+    expectedEndpoint: endpoint,
+    expectedLaunch: launch,
+  });
+  for (const [id, info] of Object.entries(initial)) {
+    if (!info.mcpConnected && !info.hookConnected) continue;
+    if (info.healthState !== "drifted") continue;
+    try {
+      await connectClientGlobal(id, launch, endpoint, "install", root, host);
+      syncedClients.add(id);
+    } catch (err) {
+      if (err instanceof ConfigFileLockError) {
+        const probe = driver
+          ? await probeClientProcesses(host, id, driver)
+          : { canRestartClient: false, displayName: id, processes: [] };
+        lockErrors.set(id, {
+          code: "CLIENT_FILE_LOCKED",
+          harness: id,
+          lockedFile: err.filePath,
+          runningProcesses: probe.processes,
+          canRestartClient: probe.canRestartClient,
+          message: err.message,
+        });
+      }
+    }
+  }
+  return { syncedClients, lockErrors };
 }
 
 export async function syncConnectedMcpEndpoint(endpoint: string, home = os.homedir(), host = builtinHost) {

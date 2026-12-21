@@ -15,9 +15,18 @@ import { UserPreferencesStore } from "../core/user-preferences";
 import { UsageStatsStore } from "../core/usage-stats";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 import type { ContextMail } from "../shared/types";
+import {
+  createNoopClientProcessDriver,
+  createSystemClientProcessDriver,
+  type ClientProcessDriver,
+} from "./client-process";
 import { CliSupervisor, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
-import { writeWindowsHookWrapper } from "./hook-config";
+import {
+  autoSyncConnectedClientsOnStartup,
+  writeWindowsHookWrapper,
+  type StartupAutoSyncResult,
+} from "./hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
 import { ContextMailbox } from "./mailbox";
 import { readPreferredPort, type McpConfigStore } from "./mcp-config";
@@ -57,6 +66,8 @@ export interface ArchiveHttpServerOptions {
   appLogger?: AppLogger;
   releaseFeedUrl?: string;
   releaseFeedFetcher?: ReleaseFeedFetcher;
+  clientProcessDriver?: ClientProcessDriver;
+  autoSyncClients?: boolean;
 }
 
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
@@ -138,6 +149,7 @@ export function createArchiveHttpServerWithContext(
     options.mcpGateway ??
     new McpGateway({
       registry,
+      modelCatalog,
       cli: cliRunner ? new CliSupervisor((mail, opts) => cliRunner(mail, opts ?? {})) : undefined,
       configStore: options.mcpConfigStore,
       mailbox: options.mailbox ?? new ContextMailbox(options.dataDir, registry.pluginHost),
@@ -154,6 +166,16 @@ export function createArchiveHttpServerWithContext(
   const executeCli = mcpGateway.cli.run.bind(mcpGateway.cli);
   const createSupervisor = mcpGateway.createCli;
   const launch = resolveBridgeLaunch(options);
+  const isIsolatedUserHome =
+    path.resolve(userHome).toLowerCase() !== path.resolve(os.homedir()).toLowerCase();
+  const clientProcessDriver =
+    options.clientProcessDriver ??
+    (isIsolatedUserHome ? createNoopClientProcessDriver() : createSystemClientProcessDriver());
+  const startupSyncState: StartupAutoSyncResult = {
+    syncedClients: new Set<string>(),
+    lockErrors: new Map(),
+  };
+  let startupSyncPromise: Promise<void> = Promise.resolve();
 
   const server = http.createServer(async (req, res) => {
     const method = req.method || "GET";
@@ -184,6 +206,9 @@ export function createArchiveHttpServerWithContext(
         await handleCollabRoutes({
           req, res, server, method, pathname, url, port, baseUrl, userHome,
           guard, registry, mcpGateway, mailbox, launch, executeCli,
+          clientProcessDriver,
+          startupSyncState,
+          waitStartupSync: () => startupSyncPromise,
         })
       ) {
         return;
@@ -227,6 +252,39 @@ export function createArchiveHttpServerWithContext(
   });
 
   server.once("listening", () => {
+    if (options.autoSyncClients !== false) {
+      const addr = server.address();
+      const activePort = addr && typeof addr === "object" ? addr.port : port;
+      const endpoint = `http://${bindAddress}:${activePort}/mcp`;
+      startupSyncPromise = autoSyncConnectedClientsOnStartup(
+        launch,
+        endpoint,
+        userHome,
+        registry.pluginHost,
+        clientProcessDriver,
+      )
+        .then((res) => {
+          for (const id of res.syncedClients) startupSyncState.syncedClients.add(id);
+          for (const [id, lockErr] of res.lockErrors) {
+            startupSyncState.lockErrors.set(id, lockErr);
+          }
+          if (res.syncedClients.size > 0) {
+            appLogger.info("mcp", "启动时已自动对齐已连接客户端配置", {
+              clients: [...res.syncedClients],
+            });
+          }
+          if (res.lockErrors.size > 0) {
+            appLogger.warn("mcp", "启动自动对齐遇到目标软件配置文件占用", {
+              clients: [...res.lockErrors.keys()],
+            });
+          }
+        })
+        .catch((err) => {
+          appLogger.warn("mcp", "启动自动对齐客户端配置失败", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+    }
     // CLI 修改共享注册表后，即使没有新的 HTTP 查询，也要通知正在等待的 MCP 客户端。
     const dataDir = registry.pluginHost.dataDir;
     const registryFile = dataDir && path.join(dataDir, "plugins-registry.json");

@@ -5,6 +5,7 @@ import { parseClientImportFile } from "../../shared/providers/client-importers";
 import type {
   ArchiveListResponse,
   ClientConnectionsResponse,
+  ClientRestartResult,
   ConversationDetail,
   ConversationMeta,
   ConversationSummary,
@@ -41,6 +42,7 @@ import {
   removePluginPackage,
   renameSourceConversation,
   renameSourceWorkspace,
+  restartClientApp,
   stopMailboxStandby,
   updateClientConnection,
   updateSourcePlugin,
@@ -504,6 +506,33 @@ export function useSourcesStore() {
     return state.clientConnections;
   }
 
+  async function restartClient(
+    harness: Harness,
+    options: {
+      confirmed: boolean;
+      forceAfterTimeout?: boolean;
+      resyncConfig?: boolean;
+      relaunch?: boolean;
+    },
+  ): Promise<ClientRestartResult> {
+    const result = await restartClientApp({
+      harness,
+      confirmed: options.confirmed,
+      forceAfterTimeout: options.forceAfterTimeout,
+      resyncConfig: options.resyncConfig,
+      relaunch: options.relaunch,
+    });
+    if (state.clientConnections && result.clients) {
+      state.clientConnections = {
+        ...state.clientConnections,
+        clients: result.clients,
+      };
+    } else {
+      await loadClientConnections();
+    }
+    return result;
+  }
+
   async function loadMcpStatus(force = false): Promise<void> {
     if (inFlightMcpPromise) {
       await inFlightMcpPromise;
@@ -910,6 +939,7 @@ export function useSourcesStore() {
     stopStandby,
     loadClientConnections,
     connectClient,
+    restartClient,
     updateMcpConfig,
     loadList,
     loadDetail,

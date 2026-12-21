@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type {
   ActiveTaskProbe,
-  ClientConnectionStatus,
   Harness,
   McpToolName,
   SendModePreference,
@@ -31,6 +30,7 @@ import {
   UiSwitch,
 } from "./ui";
 import HookManager from "./HookManager.vue";
+import McpClientConnectSection from "./McpClientConnectSection.vue";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
 const props = defineProps<{
@@ -206,6 +206,7 @@ async function applyPatch(patch: Parameters<typeof sources.updateMcpConfig>[0]) 
   noticeMsg.value = "";
   try {
     await sources.updateMcpConfig(patch);
+    void sources.loadClientConnections();
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : "更新设置失败";
   } finally {
@@ -280,63 +281,6 @@ async function runWithTaskProbe(actionLabel: string, task: () => Promise<void>) 
   }
 }
 
-async function handleClientToggle(harness: Harness, label: string) {
-  const isConnected = Boolean(clients.value?.[harness]?.connected);
-  const action: "install" | "uninstall" = isConnected ? "uninstall" : "install";
-  const execute = async () => {
-    saving.value = true;
-    errorMsg.value = "";
-    noticeMsg.value = "";
-    try {
-      await sources.connectClient(harness, action);
-      noticeMsg.value =
-        action === "install"
-          ? `已按 ${label} 官方格式写入接入与自动接收配置，请在客户端中重载生效。`
-          : `已断开 ${label} 自动连接配置。`;
-    } catch (err) {
-      errorMsg.value = err instanceof Error ? err.message : String(err);
-    } finally {
-      saving.value = false;
-    }
-  };
-
-  if (action === "install") {
-    await runWithTaskProbe(`连接并写入 ${label} 配置`, execute);
-  } else {
-    await execute();
-  }
-}
-
-async function handleClientResync(harness: Harness, label: string) {
-  await runWithTaskProbe(`重新同步 ${label} 配置`, async () => {
-    saving.value = true;
-    errorMsg.value = "";
-    noticeMsg.value = "";
-    try {
-      await sources.connectClient(harness, "install");
-      noticeMsg.value = `已将 ${label} 的配置同步至当前端口与脚本路径。`;
-    } catch (err) {
-      errorMsg.value = err instanceof Error ? err.message : String(err);
-    } finally {
-      saving.value = false;
-    }
-  });
-}
-
-function clientStatusSummary(info?: ClientConnectionStatus): string {
-  if (!info) return "未配置自动接入";
-  if (info.healthState === "drifted") {
-    return info.driftReason || "配置与当前运行实例不一致，需重新同步";
-  }
-  if (!info.connected || info.healthState === "unconfigured") {
-    return "未配置自动接入";
-  }
-  if (info.healthState === "active") {
-    return "已连接且会话在线";
-  }
-  return "配置就绪，启动对应软件后自动握手";
-}
-
 async function applyPortAndRestart() {
   const nextPort = Number(portDraft.value);
   if (!Number.isInteger(nextPort) || nextPort < 1024 || nextPort > 65535) {
@@ -392,6 +336,7 @@ const TOOL_LABELS: Record<McpToolName, { title: string; desc: string }> = {
   archive_enqueue_context: { title: "发送跨助手后续消息", desc: "向目标对话排队派发追问任务或唤醒空闲会话" },
   archive_pull_context: { title: "拉取待处理消息", desc: "供外部助手主动检查并认领发往该会话的任务" },
   archive_wait_for_context: { title: "原地待命实时接收", desc: "挂起等待新任务到来后立即唤醒继续协作" },
+  archive_task_status: { title: "查询异步任务与队列状态", desc: "查看新建对话、后台运行或排队任务的最新状态、已绑定会话 ID 与报错信息" },
 };
 
 function formatDurationMs(ms: number): string {
@@ -586,46 +531,15 @@ function formatShortTime(iso: string): string {
           </div>
         </UiSettingGroup>
 
-        <UiSettingGroup v-if="assistantList.length > 0">
-          <div v-for="item in assistantList" :key="item.id" class="settings-row">
-            <div class="assistant-connect-name">
-              <UiAvatar kind="plugin" :plugin-id="item.id" :size="16" />
-              <div style="display: grid; gap: 2px; min-width: 0">
-                <span>{{ item.name }}</span>
-                <span
-                  style="font-size: 11.5px; font-weight: 400"
-                  :style="{
-                    color:
-                      clients?.[item.id]?.healthState === 'drifted'
-                        ? 'var(--m3-error)'
-                        : 'var(--m3-on-surface-variant)',
-                  }"
-                >
-                  {{ clientStatusSummary(clients?.[item.id]) }}
-                </span>
-              </div>
-            </div>
-            <div class="assistant-connect-actions">
-              <UiButton
-                v-if="clients?.[item.id]?.healthState === 'drifted'"
-                variant="ghost"
-                tone="primary"
-                :disabled="saving"
-                @click="handleClientResync(item.id, item.name)"
-              >
-                重新同步
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                :tone="clients?.[item.id]?.connected ? 'danger' : 'primary'"
-                :disabled="saving"
-                @click="handleClientToggle(item.id, item.name)"
-              >
-                {{ clients?.[item.id]?.connected ? "断开连接" : "一键连接" }}
-              </UiButton>
-            </div>
-          </div>
-        </UiSettingGroup>
+        <McpClientConnectSection
+          :assistant-list="assistantList"
+          :clients="clients"
+          :saving="saving"
+          :run-with-task-probe="runWithTaskProbe"
+          @update:saving="saving = $event"
+          @notice="noticeMsg = $event"
+          @error="errorMsg = $event"
+        />
       </section>
 
       <!-- 4. 高级设置（默认收起） -->

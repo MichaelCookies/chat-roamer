@@ -150,5 +150,17 @@
     "workspace": ".agents/hooks.json",
     "mcp": ".gemini/config/mcp_config.json"
   },
+  "clientProcess": {
+    "windowsNames": [
+      "Antigravity.exe"
+    ],
+    "macosNames": [
+      "Antigravity"
+    ],
+    "linuxNames": [
+      "antigravity"
+    ],
+    "displayName": "Antigravity"
+  },
   "order": 3
 }

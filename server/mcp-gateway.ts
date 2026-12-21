@@ -25,6 +25,7 @@ import {
   CliSupervisor,
 } from "./context-cli";
 import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "./env";
+import type { ModelCatalogStore } from "../core/model-catalog";
 import { McpConfigStore } from "./mcp-config";
 import { formatProductDisplayVersion } from "../shared/product";
 import {
@@ -65,6 +66,7 @@ function summarizeArgs(args: Record<string, unknown>): string {
 export interface McpGatewayOptions {
   mailbox?: ContextMailbox;
   registry: SourcePluginRegistry;
+  modelCatalog?: ModelCatalogStore;
   configStore?: McpConfigStore;
   stdioEntryPath?: string;
   stdioCommand?: string;
@@ -88,6 +90,7 @@ export class McpGateway {
   cliCreateRunner?: McpGatewayOptions["cliCreateRunner"];
   readonly createCli = new CliSupervisor((mail, opts) => (this.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
   private readonly registry: SourcePluginRegistry;
+  private readonly modelCatalog?: ModelCatalogStore;
   private readonly configStore: McpConfigStore;
   private readonly stdioEntryPath: string;
   private readonly stdioCommand?: string;
@@ -97,6 +100,7 @@ export class McpGateway {
   private readonly canWakeSource: (source: Harness) => boolean;
 
   private readonly sessions = new Map<string, McpClientSessionSummary>();
+  private readonly sessionToolFingerprints = new Map<string, string>();
   private readonly sseClients = new Map<string, Set<http.ServerResponse>>();
   private readonly streamCleanup = new Map<http.ServerResponse, () => void>();
   private readonly recentCalls: McpCallLogEntry[] = [];
@@ -108,6 +112,7 @@ export class McpGateway {
     this.cliCreateRunner = options.cliCreateRunner;
     this.mailbox = options.mailbox ?? new ContextMailbox(undefined, options.registry.pluginHost);
     this.registry = options.registry;
+    this.modelCatalog = options.modelCatalog;
     this.configStore = options.configStore ?? new McpConfigStore();
     this.stdioEntryPath =
       options.stdioEntryPath ?? resolveDefaultStdioEntryPath();
@@ -148,21 +153,70 @@ export class McpGateway {
     };
   }
 
+  getToolsetFingerprint(): string {
+    const config = this.configStore.getConfig();
+    const effectiveSources = this.getEffectiveSources(config);
+    const tools = this.buildToolSpecs(config, effectiveSources);
+    return crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify({
+          version: formatProductDisplayVersion(),
+          tools: tools.map((t) => ({ name: t.name, inputSchema: t.inputSchema })),
+        }),
+      )
+      .digest("hex")
+      .slice(0, 16);
+  }
+
+  private matchSessionHarnesses(clientName: string): string[] {
+    const client = clientName.trim().toLowerCase();
+    if (!client) return [];
+    const matched: string[] = [];
+    for (const plugin of this.registry.listPlugins()) {
+      const id = plugin.id.toLowerCase();
+      const name = plugin.name.toLowerCase();
+      if (client === id || client.includes(id) || (name && client.includes(name))) {
+        matched.push(plugin.id);
+      }
+    }
+    return matched;
+  }
+
   getActiveClientHarnesses(): Set<string> {
     const active = new Set<string>();
-    const plugins = this.registry.listPlugins();
     for (const session of this.sessions.values()) {
-      const client = session.clientName.trim().toLowerCase();
-      if (!client) continue;
-      for (const plugin of plugins) {
-        const id = plugin.id.toLowerCase();
-        const name = plugin.name.toLowerCase();
-        if (client === id || client.includes(id) || (name && client.includes(name))) {
-          active.add(plugin.id);
-        }
+      for (const id of this.matchSessionHarnesses(session.clientName)) {
+        active.add(id);
       }
     }
     return active;
+  }
+
+  /**
+   * 仅当某助手已有活跃 MCP 会话、且所有匹配会话记录的工具指纹都落后于当前工具集时，
+   * 才认为客户端尚未响应工具/权限更新，需要重载或重启客户端。
+   */
+  getStaleSessionClientHarnesses(): Set<string> {
+    const current = this.getToolsetFingerprint();
+    const seen = new Set<string>();
+    const fresh = new Set<string>();
+    for (const [sid, session] of this.sessions.entries()) {
+      const harnesses = this.matchSessionHarnesses(session.clientName);
+      if (harnesses.length === 0) continue;
+      const recorded = this.sessionToolFingerprints.get(sid);
+      for (const id of harnesses) {
+        seen.add(id);
+        if (!recorded || recorded === current) {
+          fresh.add(id);
+        }
+      }
+    }
+    const stale = new Set<string>();
+    for (const id of seen) {
+      if (!fresh.has(id)) stale.add(id);
+    }
+    return stale;
   }
 
   private countActiveStreams(): number {
@@ -359,7 +413,10 @@ export class McpGateway {
             oldestKey = k;
           }
         }
-        if (oldestKey) this.sessions.delete(oldestKey);
+        if (oldestKey) {
+          this.sessions.delete(oldestKey);
+          this.sessionToolFingerprints.delete(oldestKey);
+        }
       }
       existing = {
         sessionId,
@@ -456,6 +513,7 @@ export class McpGateway {
         clientName,
         clientVersion,
       });
+      this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -489,6 +547,7 @@ export class McpGateway {
 
     if (method === "tools/list") {
       const tools = this.buildToolSpecs(config, effectiveSources);
+      this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -572,7 +631,34 @@ export class McpGateway {
           createConversation: input => this.createConversation(input, "mcp"),
           renameConversation: (source, id, title) => this.registry.renameConversation(source, id, title),
           updateWorkspaceAlias: (source, cwd, name) => this.registry.updateWorkspaceAlias(source, cwd, name),
-          wakeRunner: this.wakeRunner, canWakeSource: this.canWakeSource,
+          wakeRunner: this.wakeRunner,
+          canWakeSource: this.canWakeSource,
+          canCreateSource: (source) =>
+            supportsCliCreate(this.registry.capabilities(source)) &&
+            this.registry.pluginHost.hasPermission(source, "spawn_cli"),
+          canRenameSource: (source) =>
+            Boolean(this.registry.capabilities(source).supportsConversationRename) &&
+            this.registry.pluginHost.hasPermission(source, "spawn_cli"),
+          isTaskRunning: (mailId) => this.cli.isRunning(mailId) || this.createCli.isRunning(mailId),
+          getModelCatalogSummary: this.modelCatalog
+            ? async (source) => {
+                const res = await this.modelCatalog!.getCatalog(source);
+                const cat = res.catalog;
+                return {
+                  ...(cat.defaultModel ? { defaultModel: cat.defaultModel } : {}),
+                  models: cat.models.map((m) => ({
+                    id: m.id,
+                    label: m.name,
+                    ...(m.supportedEfforts?.length
+                      ? { efforts: m.supportedEfforts.map((e) => e.value) }
+                      : {}),
+                  })),
+                  ...(cat.serviceTiers?.length
+                    ? { serviceTiers: cat.serviceTiers.map((t) => t.value) }
+                    : {}),
+                };
+              }
+            : undefined,
         }, scope, config, toolName, args, session.clientName, isMail, signal);
 
         this.recordCall({
@@ -644,6 +730,7 @@ export class McpGateway {
         closeSession: (sid) => {
           this.closeSessionStreams(sid);
           this.sessions.delete(sid);
+          this.sessionToolFingerprints.delete(sid);
         },
         getLatestSseClient: (sid) => {
           const set = this.sseClients.get(sid);

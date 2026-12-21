@@ -23,6 +23,7 @@ export const ALL_MCP_TOOL_NAMES: McpToolName[] = [
   "archive_enqueue_context",
   "archive_pull_context",
   "archive_wait_for_context",
+  "archive_task_status",
 ];
 
 const TOOL_NAME_SET = new Set<string>(ALL_MCP_TOOL_NAMES);
@@ -140,7 +141,7 @@ interface McpConfigFile extends McpConfig {
   schemaRevision?: number;
 }
 
-const CURRENT_SCHEMA_REVISION = 2;
+const CURRENT_SCHEMA_REVISION = 3;
 
 function createDefaultMcpConfigFile(): McpConfigFile {
   return { version: 1, schemaRevision: CURRENT_SCHEMA_REVISION, ...createDefaultMcpConfig() };
@@ -159,11 +160,20 @@ function parseMcpConfigFile(
       : defaultsFile.enabledTools;
   const rev = typeof parsed.schemaRevision === "number" ? parsed.schemaRevision : 1;
   if (
-    rev < CURRENT_SCHEMA_REVISION &&
+    rev < 2 &&
     enabledTools.includes("archive_pull_context") &&
     !enabledTools.includes("archive_wait_for_context")
   ) {
     enabledTools = [...enabledTools, "archive_wait_for_context"];
+  }
+  if (
+    rev < 3 &&
+    (enabledTools.includes("archive_enqueue_context") ||
+      enabledTools.includes("archive_pull_context") ||
+      enabledTools.includes("archive_list_sources")) &&
+    !enabledTools.includes("archive_task_status")
+  ) {
+    enabledTools = [...enabledTools, "archive_task_status"];
   }
   return {
     version: 1,

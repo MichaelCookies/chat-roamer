@@ -97,5 +97,17 @@
     "workspace": ".claude/settings.local.json",
     "mcp": ".claude.json"
   },
+  "clientProcess": {
+    "windowsNames": [
+      "Claude.exe"
+    ],
+    "macosNames": [
+      "Claude"
+    ],
+    "linuxNames": [
+      "claude"
+    ],
+    "displayName": "Claude"
+  },
   "order": 2
 }

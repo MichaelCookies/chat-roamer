@@ -2,6 +2,8 @@ import type {
   ActiveTaskProbe,
   ArchiveListResponse,
   ClientConnectionsResponse,
+  ClientFileLockDetails,
+  ClientRestartResult,
   ContextMail,
   ConversationDetail,
   ConversationMeta,
@@ -26,6 +28,24 @@ import type {
   StandbySessionInfo,
 } from "../../shared/types";
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly lockError?: ClientFileLockDetails;
+
+  constructor(
+    message: string,
+    status: number,
+    options?: { code?: string; lockError?: ClientFileLockDetails },
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = options?.code;
+    this.lockError = options?.lockError;
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -36,9 +56,19 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new Error("本地服务暂时无法连接，请确认服务运行后重试");
   }
-  let data: (T & { error?: string }) | null = null;
+  let data:
+    | (T & {
+        error?: string;
+        code?: string;
+        lockError?: ClientFileLockDetails;
+      })
+    | null = null;
   try {
-    data = (await res.json()) as T & { error?: string };
+    data = (await res.json()) as T & {
+      error?: string;
+      code?: string;
+      lockError?: ClientFileLockDetails;
+    };
   } catch {
     data = null;
   }
@@ -47,19 +77,23 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       data && typeof data.error === "string" && data.error.trim()
         ? data.error.trim()
         : "";
+    const meta = {
+      code: typeof data?.code === "string" ? data.code : undefined,
+      lockError: data?.lockError,
+    };
     if (serverMsg) {
-      throw new Error(serverMsg);
+      throw new ApiError(serverMsg, res.status, meta);
     }
     if (res.status === 404) {
-      throw new Error("未找到该对话记录，可能已被移动或删除");
+      throw new ApiError("未找到该对话记录，可能已被移动或删除", res.status, meta);
     }
     if (res.status === 403) {
-      throw new Error("当前请求未被授权");
+      throw new ApiError("当前请求未被授权", res.status, meta);
     }
     if (res.status >= 500) {
-      throw new Error("本地服务处理异常，请稍后重试");
+      throw new ApiError("本地服务处理异常，请稍后重试", res.status, meta);
     }
-    throw new Error("请求未能完成，请稍后重试");
+    throw new ApiError("请求未能完成，请稍后重试", res.status, meta);
   }
   return (data ?? {}) as T;
 }
@@ -218,6 +252,13 @@ export const fetchClientConnections = () =>
   requestJson<ClientConnectionsResponse>("/api/clients/status");
 export const updateClientConnection = (harness: Harness, action: "install" | "uninstall") =>
   post<{ clients: ClientConnectionsResponse["clients"]; backups: string[] }>("/api/clients/connect", { harness, action });
+export const restartClientApp = (payload: {
+  harness: Harness;
+  confirmed: boolean;
+  forceAfterTimeout?: boolean;
+  resyncConfig?: boolean;
+  relaunch?: boolean;
+}) => post<ClientRestartResult>("/api/clients/restart", payload);
 export function fetchActiveTasks() {
   return requestJson<ActiveTaskProbe>("/api/system/active-tasks");
 }
