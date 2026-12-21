@@ -1,6 +1,33 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.4": {
+      "noticeId": "1.3.4",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "重做离屏纯净文档 PDF 导出与共享导出选项，按插件能力重构续聊协作浮层，并修复外部窗口跳转协议截胡问题。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "offscreen-pdf-export-and-shared-options",
+          "title": "独立纯文档白底 PDF 导出与共享导出选项",
+          "summary": "桌面端点击「导出 PDF (.pdf)」直接弹出保存文件框并自动填入当前对话标题，在后台无脚本离屏窗口渲染纯白 A4 文档并附带页码，不干扰主界面也不受深色模式或浮层影响；「导出选项」同步作用于 Markdown 与 PDF。",
+          "badge": "新增"
+        },
+        {
+          "id": "capability-driven-composer-and-pairing-task",
+          "title": "按插件能力适配续聊浮层并补齐结对首轮任务框",
+          "summary": "非命令行直连助手取消无意义双标签割裂，改为单面板常驻留言输入框与协作操作栏；支持直连的助手保留双标签并在直接对话底栏补上快捷「引用对话」；双对话结对新增可选首轮协作任务输入框，粘贴启动指令即可直接开始。",
+          "badge": "改进"
+        },
+        {
+          "id": "external-open-protocol-fix",
+          "title": "修复外部助手窗口跳转协议截胡",
+          "summary": "外部打开链接优先采用插件清单声明的应用协议模板（如 antigravity://、claude://、codex://threads/{id}），不再被会话逻辑 URI（如 conversation://）覆盖导致系统无法识别协议。",
+          "badge": "修复"
+        }
+      ]
+    },
     "1.3.3": {
       "noticeId": "1.3.3",
       "autoPopup": true,
