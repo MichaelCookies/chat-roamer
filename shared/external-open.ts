@@ -29,27 +29,26 @@ export function resolveExternalOpenAction(
     plugin.capabilities.externalOpenLabel ||
     `打开 ${plugin.title} 窗口`;
 
-  if (detail?.sourceUri) {
-    return { url: detail.sourceUri, label };
-  }
-
-  if (!spec?.schemeTemplate) {
-    return null;
-  }
-
-  if (spec.schemeTemplate.includes("{id}")) {
-    const id = detail?.id?.trim();
-    if (!id) return null;
+  if (spec?.schemeTemplate) {
+    if (spec.schemeTemplate.includes("{id}")) {
+      const id = detail?.id?.trim();
+      if (!id) return null;
+      return {
+        url: spec.schemeTemplate.replace(/\{id\}/g, encodeURIComponent(id)),
+        label,
+      };
+    }
     return {
-      url: spec.schemeTemplate.replace(/\{id\}/g, encodeURIComponent(id)),
+      url: spec.schemeTemplate,
       label,
     };
   }
 
-  return {
-    url: spec.schemeTemplate,
-    label,
-  };
+  if (detail?.sourceUri) {
+    return { url: detail.sourceUri, label };
+  }
+
+  return null;
 }
 
 /**

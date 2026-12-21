@@ -155,13 +155,44 @@ test("resolveExternalOpenAction 与 buildExternalCreateUrl 按通道精确解析
   };
 
   assert.deepEqual(
-    resolveExternalOpenAction(mockIsolatedPlugin, { id: "conv-ide", clientChannel: "desktop" }),
+    resolveExternalOpenAction(mockIsolatedPlugin, {
+      id: "conv-ide",
+      sourceUri: "conversation://conv-ide",
+      clientChannel: "desktop",
+    }),
     { url: "antigravity://", label: "切到 Antigravity 窗口" },
   );
   // agy CLI 独立会话不在 IDE 左侧列表显示，必须隐藏切回窗口按钮
   assert.equal(
-    resolveExternalOpenAction(mockIsolatedPlugin, { id: "conv-cli", clientChannel: "cli" }),
+    resolveExternalOpenAction(mockIsolatedPlugin, {
+      id: "conv-cli",
+      sourceUri: "conversation://conv-cli",
+      clientChannel: "cli",
+    }),
     null,
+  );
+
+  const mockWindowOnlyPlugin: SourcePluginSummary = {
+    ...mockIsolatedPlugin,
+    id: "claude",
+    title: "Claude",
+    capabilities: {
+      supportsCollaboration: true,
+      channelInterop: "shared",
+      externalOpen: {
+        actionLabel: "打开 Claude 窗口",
+        schemeTemplate: "claude://",
+        supportsForegroundFocus: false,
+      },
+    },
+  };
+  assert.deepEqual(
+    resolveExternalOpenAction(mockWindowOnlyPlugin, {
+      id: "sess-123",
+      sourceUri: "claude://sessions/sess-123",
+      clientChannel: "desktop",
+    }),
+    { url: "claude://", label: "打开 Claude 窗口" },
   );
 
   const mockThreadPlugin: SourcePluginSummary = {
@@ -179,7 +210,10 @@ test("resolveExternalOpenAction 与 buildExternalCreateUrl 按通道精确解析
     },
   };
   assert.deepEqual(
-    resolveExternalOpenAction(mockThreadPlugin, { id: "019d2043-90e5" }),
+    resolveExternalOpenAction(mockThreadPlugin, {
+      id: "019d2043-90e5",
+      sourceUri: "codex://threads/019d2043-90e5",
+    }),
     { url: "codex://threads/019d2043-90e5", label: "在 Codex 中打开" },
   );
 

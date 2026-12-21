@@ -304,9 +304,6 @@ function collectDeclaredExternalProtocols() {
             if (scheme && !BANNED_EXTERNAL_PROTOCOLS.has(scheme)) allowed.add(scheme);
           };
           add(caps.externalOpen?.schemeTemplate);
-          if (Array.isArray(caps.deepLinkPrefixes)) {
-            for (const prefix of caps.deepLinkPrefixes) add(prefix);
-          }
           if (Array.isArray(caps.channels)) {
             for (const ch of caps.channels) add(ch?.externalCreateSchemeTemplate);
           }
