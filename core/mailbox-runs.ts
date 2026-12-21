@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { isMailNeedsReview } from "../shared/mail-status";
-import type { ContextMail } from "../shared/types";
+import type { ContextMail, MailReference, MailTimeoutKind } from "../shared/types";
 import { MailboxStorage, type MutableMailboxState } from "./mailbox-storage";
 
 export const DAY = 86_400_000;
-export const RUN_LEASE_MS = 35 * 60_000;
+export const RUN_LEASE_MS = 95 * 60_000;
 
 export function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -28,7 +28,15 @@ export function isRunRecordStillActive(
   return Number.isFinite(leaseEnd) && leaseEnd > now;
 }
 
-export class ExecutionInterrupted extends Error {}
+export class ExecutionInterrupted extends Error {
+  readonly timeoutKind?: MailTimeoutKind;
+
+  constructor(message: string, timeoutKind?: MailTimeoutKind) {
+    super(message);
+    this.name = "ExecutionInterrupted";
+    this.timeoutKind = timeoutKind;
+  }
+}
 
 /** CLI 任务互斥、内存活跃态追踪、异常结算和启动崩溃恢复。 */
 export abstract class MailboxRuns extends MailboxStorage {
@@ -80,6 +88,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       const {
         interruptedAt: _ia,
         interruptedReason: _ir,
+        timeoutKind: _tk,
         lastError: _le,
         ...rest
       } = current;
@@ -99,7 +108,7 @@ export abstract class MailboxRuns extends MailboxStorage {
     id: string,
     attemptId: string,
     to: "delivered" | "queued" | "needs_review",
-    extra?: { lastError?: string; interruptedReason?: string },
+    extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
   ) {
     return this.transaction(({ items }) => {
       const i = items.findIndex((m) => m.id === id);
@@ -139,7 +148,8 @@ export abstract class MailboxRuns extends MailboxStorage {
               interruptedAt: nowIso,
               interruptedReason:
                 extra?.interruptedReason?.slice(0, 600) ||
-                "上次运行被中断，请先核对原会话后再决定是否重新运行",
+                "上次运行被中断，请先打开原对话确认结果再决定是否重新发送",
+              ...(extra?.timeoutKind ? { timeoutKind: extra.timeoutKind } : {}),
             }
           : {}),
       });
@@ -150,7 +160,7 @@ export abstract class MailboxRuns extends MailboxStorage {
     id: string,
     attemptId: string,
     to: "delivered" | "queued" | "needs_review",
-    extra?: { lastError?: string; interruptedReason?: string },
+    extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
   ) {
     const delays = [25, 60, 140, 280, 500];
     let lastErr: unknown;
@@ -197,10 +207,14 @@ export abstract class MailboxRuns extends MailboxStorage {
       this.activeAttempts.delete(attemptId);
     }
     const message = failure instanceof Error ? failure.message : String(failure);
+    const timeoutKind =
+      failure instanceof ExecutionInterrupted ? failure.timeoutKind : undefined;
     let settled;
     try {
       settled = await this.finishRunWithRetry(id, attemptId, outcome, {
-        lastError: message, interruptedReason: message,
+        lastError: message,
+        interruptedReason: message,
+        timeoutKind,
       });
     } catch (error) {
       await this.finishRun(id, attemptId, "needs_review", {
@@ -233,6 +247,99 @@ export abstract class MailboxRuns extends MailboxStorage {
     const mail = await this.acquireRun(id, options);
     this.spawnManagedExecution(mail, execute);
     return mail;
+  }
+
+  /**
+   * 将发往同一目标会话的多条 queued 消息按入队顺序合并为一条并立即在后台运行，
+   * 其余原消息原子标记为已取消，避免逐条发送遗漏补充约束。
+   */
+  async mergeAndStartRun(
+    ids: string[],
+    execute: (item: ContextMail) => Promise<void>,
+  ): Promise<{ item: ContextMail; mergedIds: string[] }> {
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length < 2) {
+      throw new Error("合并发送至少需要选择 2 条等待发送的任务");
+    }
+    const { running, mergedIds } = await this.transaction(({ items }) => {
+      const selected: Array<{ index: number; item: ContextMail }> = [];
+      for (const id of uniqueIds) {
+        const index = items.findIndex((m) => m.id === id);
+        if (index < 0) throw new Error("部分待合并任务不存在或已过期，请刷新后重试");
+        const item = items[index];
+        if (item.status !== "queued") {
+          throw new Error("只能合并处于等待发送状态的任务，请刷新后重试");
+        }
+        selected.push({ index, item });
+      }
+      selected.sort((a, b) => a.item.createdAt.localeCompare(b.item.createdAt));
+      const first = selected[0].item;
+      if (!first.targetConversationId) {
+        throw new Error("合并发送需要明确的目标对话");
+      }
+      for (const entry of selected.slice(1)) {
+        if (
+          entry.item.targetSource !== first.targetSource ||
+          entry.item.targetConversationId !== first.targetConversationId
+        ) {
+          throw new Error("只能合并发往同一对话的待发送任务");
+        }
+      }
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      this.assertNoActiveSibling(items, first, now);
+
+      const mergedContent = [
+        `请按顺序一并处理以下 ${selected.length} 条补充消息：`,
+        ...selected.map((entry, idx) => `${idx + 1}. ${entry.item.content.trim()}`),
+      ].join("\n\n");
+
+      const refSeen = new Set<string>();
+      const mergedRefs: MailReference[] = [];
+      for (const entry of selected) {
+        for (const ref of entry.item.references ?? []) {
+          const key = `${ref.source}:${ref.conversationId}:${ref.turns.join(",")}`;
+          if (refSeen.has(key)) continue;
+          refSeen.add(key);
+          mergedRefs.push(ref);
+        }
+      }
+
+      const attemptId = randomUUID();
+      const {
+        interruptedAt: _ia,
+        interruptedReason: _ir,
+        timeoutKind: _tk,
+        lastError: _le,
+        ...restFirst
+      } = first;
+      const combined: ContextMail = {
+        ...restFirst,
+        content: mergedContent,
+        ...(mergedRefs.length > 0 ? { references: mergedRefs } : {}),
+        mergedCount: selected.length,
+        status: "running",
+        ownerId: this.ownerId,
+        ownerPid: process.pid,
+        attemptId,
+        leaseExpiresAt: new Date(now + RUN_LEASE_MS).toISOString(),
+      };
+      items[selected[0].index] = combined;
+      const subsumed: string[] = [];
+      for (const entry of selected.slice(1)) {
+        subsumed.push(entry.item.id);
+        items[entry.index] = {
+          ...entry.item,
+          status: "cancelled",
+          completedAt: nowIso,
+          lastError: "已合并到同对话任务一并发送",
+        };
+      }
+      return { running: combined, mergedIds: [first.id, ...subsumed] };
+    });
+    this.notifyChanged();
+    this.spawnManagedExecution(running, execute);
+    return { item: running, mergedIds };
   }
 
   async enqueueAndStartRun(

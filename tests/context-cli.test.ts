@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+import { validatePluginManifest } from "../core/plugin-manifest";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { SourceConfigStore } from "../server/source-config";
@@ -94,6 +95,116 @@ test("collectPathEnv 与 resolveCliCommand 兼容 Windows Path 大小写及桌�
     userHome,
   });
   assert.equal(claudeFound?.command, claudeExe);
+});
+
+test("resolveCliCommand 在 Windows 下将 npm .cmd 垫片直接解包为原生 codex.exe（覆盖嵌套与提升布局、安全回退与清单负向拦截）", (t) => {
+  const tmpDir = createTempDir(t, "archive-npm-native-");
+
+  // 1. 嵌套 optionalDependency 布局（与真实全局 npm 安装一致）
+  const nestedNpmDir = path.join(tmpDir, "npm-nested");
+  const nestedCodexPkg = path.join(nestedNpmDir, "node_modules", "@openai", "codex");
+  const nestedJsEntry = path.join(nestedCodexPkg, "bin", "codex.js");
+  const nestedVendorRoot = path.join(nestedCodexPkg, "node_modules", "@openai", "codex-win32-x64");
+  const nestedExe = path.join(nestedVendorRoot, "vendor", "x86_64-pc-windows-msvc", "bin", "codex.exe");
+  const nestedPathDir = path.join(nestedVendorRoot, "vendor", "x86_64-pc-windows-msvc", "path");
+  fs.mkdirSync(path.dirname(nestedJsEntry), { recursive: true });
+  fs.mkdirSync(path.dirname(nestedExe), { recursive: true });
+  fs.mkdirSync(nestedPathDir, { recursive: true });
+  fs.writeFileSync(path.join(nestedCodexPkg, "package.json"), '{"name":"@openai/codex"}', "utf8");
+  fs.writeFileSync(nestedJsEntry, "// shim\n", "utf8");
+  fs.writeFileSync(nestedExe, "stub-exe", "utf8");
+  fs.writeFileSync(
+    path.join(nestedNpmDir, "codex.cmd"),
+    '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    "utf8",
+  );
+
+  const nestedResolved = resolveCliCommand("codex", {
+    env: { Path: nestedNpmDir, SYSTEMROOT: "C:\\Windows" },
+    platform: "win32",
+    arch: "x64",
+    userHome: path.join(tmpDir, "home"),
+  });
+  assert.ok(nestedResolved);
+  assert.equal(nestedResolved.command, nestedExe);
+  assert.deepEqual(nestedResolved.prefixArgs, []);
+  assert.equal(nestedResolved.env?.CODEX_MANAGED_BY_NPM, "1");
+  assert.equal(nestedResolved.env?.ELECTRON_RUN_AS_NODE, undefined);
+  const pathKeys = Object.keys(nestedResolved.env ?? {}).filter((k) => /^path$/i.test(k));
+  assert.deepEqual(pathKeys, ["Path"]);
+  assert.equal(
+    nestedResolved.env?.Path,
+    `${nestedPathDir}${path.delimiter}${nestedNpmDir}`,
+  );
+
+  // 2. 提升式平铺 node_modules 布局 + arm64 架构
+  const hoistedNpmDir = path.join(tmpDir, "npm-hoisted");
+  const hoistedCodexPkg = path.join(hoistedNpmDir, "node_modules", "@openai", "codex");
+  const hoistedJsEntry = path.join(hoistedCodexPkg, "bin", "codex.js");
+  const hoistedExe = path.join(
+    hoistedNpmDir,
+    "node_modules",
+    "@openai",
+    "codex-win32-arm64",
+    "vendor",
+    "aarch64-pc-windows-msvc",
+    "bin",
+    "codex.exe",
+  );
+  fs.mkdirSync(path.dirname(hoistedJsEntry), { recursive: true });
+  fs.mkdirSync(path.dirname(hoistedExe), { recursive: true });
+  fs.writeFileSync(path.join(hoistedCodexPkg, "package.json"), '{"name":"@openai/codex"}', "utf8");
+  fs.writeFileSync(hoistedJsEntry, "// shim\n", "utf8");
+  fs.writeFileSync(hoistedExe, "stub-arm64-exe", "utf8");
+  fs.writeFileSync(
+    path.join(hoistedNpmDir, "codex.cmd"),
+    '@ECHO off\r\n"%_prog%" "%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    "utf8",
+  );
+
+  const hoistedResolved = resolveCliCommand("codex", {
+    env: { PATH: hoistedNpmDir },
+    platform: "win32",
+    arch: "arm64",
+    userHome: path.join(tmpDir, "home"),
+  });
+  assert.ok(hoistedResolved);
+  assert.equal(hoistedResolved.command, hoistedExe);
+  assert.deepEqual(hoistedResolved.prefixArgs, []);
+  assert.equal(hoistedResolved.env?.CODEX_MANAGED_BY_NPM, "1");
+
+  // 3. 缺失原生二进制时平滑回退到 JS 包装脚本
+  const fallbackResolved = resolveCliCommand("codex", {
+    env: { PATH: hoistedNpmDir },
+    platform: "win32",
+    arch: "x64",
+    userHome: path.join(tmpDir, "home"),
+  });
+  assert.ok(fallbackResolved);
+  assert.equal(fallbackResolved.command, process.execPath);
+  assert.deepEqual(fallbackResolved.prefixArgs, [hoistedJsEntry]);
+
+  // 4. 负向清单校验：路径穿越、非 .exe 后缀、非法包名与高危环境变量均必须拦截
+  const baseManifest = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), "plugins", "codex", "manifest.json"), "utf8"),
+  );
+  assert.doesNotThrow(() => validatePluginManifest(baseManifest));
+
+  for (const brokenNative of [
+    { binaryByArch: { x64: "../escape/codex.exe" } },
+    { binaryByArch: { x64: "vendor/bin/codex.cmd" } },
+    { archPackages: { x64: "@openai/../evil" }, binaryByArch: { x64: "bin/codex.exe" } },
+    { binaryByArch: { x64: "bin/codex.exe" }, env: { NODE_OPTIONS: "--require=evil" } },
+    { binaryByArch: { x64: "bin/codex.exe" }, env: { PATH: "C:\\evil" } },
+  ]) {
+    const mutated = structuredClone(baseManifest);
+    mutated.cli.windowsNpmNative = brokenNative;
+    assert.throws(
+      () => validatePluginManifest(mutated),
+      /插件清单字段无效/,
+      `应拒绝非法 windowsNpmNative 配置: ${JSON.stringify(brokenNative)}`,
+    );
+  }
 });
 
 test("ContextMailbox 执行租约、同会话互斥、陈旧回调防护与已确认死亡进程恢复提醒", async (t) => {

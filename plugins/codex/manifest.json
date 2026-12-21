@@ -98,6 +98,23 @@
     "commandKey": "codex",
     "appxPrefix": "OpenAI.Codex_",
     "localBin": "Programs/codex",
+    "windowsNpmNative": {
+      "archPackages": {
+        "x64": "@openai/codex-win32-x64",
+        "arm64": "@openai/codex-win32-arm64"
+      },
+      "binaryByArch": {
+        "x64": "vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+        "arm64": "vendor/aarch64-pc-windows-msvc/bin/codex.exe"
+      },
+      "pathDirByArch": {
+        "x64": "vendor/x86_64-pc-windows-msvc/path",
+        "arm64": "vendor/aarch64-pc-windows-msvc/path"
+      },
+      "env": {
+        "CODEX_MANAGED_BY_NPM": "1"
+      }
+    },
     "errors": [
       {
         "contains": "already has an active writer",

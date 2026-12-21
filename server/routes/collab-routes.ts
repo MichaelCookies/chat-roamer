@@ -19,6 +19,7 @@ import {
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
 import { harness, mailTarget, mailText, type ContextMailbox } from "../mailbox";
+import { buildTargetActivityProbe, enrichMailboxItems } from "../mailbox-view";
 import type { McpGateway } from "../mcp-gateway";
 import { summaryActivity } from "../providers/activity";
 import type { SourcePluginRegistry } from "../providers/registry";
@@ -175,9 +176,17 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
     return true;
   }
   if (pathname === "/api/mailbox") {
+    const rawItems = await mailbox.list();
+    const cli = availableCli(registry.pluginHost);
+    const allowAutoWake = mcpGateway.getStatus(baseUrl).config.allowAutoWake;
+    const items = await enrichMailboxItems(rawItems, {
+      registry,
+      cli,
+      allowAutoWake,
+    });
     sendJson(res, 200, {
-      items: await mailbox.list(),
-      cli: availableCli(registry.pluginHost),
+      items,
+      cli,
       standbySessions: mailbox.listStandbySessions(),
     });
     return true;
@@ -366,10 +375,37 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
             resolveMailWorkspaceCwd(registry, mail),
             registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
           ]);
-          await executeCli(mail, { cwd, extraEnv, host: registry.pluginHost });
+          await executeCli(mail, {
+            cwd,
+            extraEnv,
+            host: registry.pluginHost,
+            probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
+          });
         });
         sendJson(res, 202, { item: started, handedToStandby: false });
       }
+    } else if (pathname === "/api/mailbox/merge-and-run") {
+      if (body.confirmed !== true) throw new Error("请先确认对话未被占用");
+      const rawIds = Array.isArray(body.ids)
+        ? body.ids.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        : [];
+      if (rawIds.length < 2) throw new Error("合并发送至少需要 2 条待发任务");
+      const all = await mailbox.list();
+      const firstItem = all.find((m) => m.id === rawIds[0]);
+      if (firstItem) await registry.withChannel(firstItem, true);
+      const cliRunner = async (mail: ContextMail) => {
+        const [cwd, extraEnv] = await Promise.all([
+          resolveMailWorkspaceCwd(registry, mail),
+          registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+        ]);
+        await executeCli(mail, {
+          cwd,
+          extraEnv,
+          host: registry.pluginHost,
+          probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
+        });
+      };
+      sendJson(res, 202, await mailbox.mergeAndStartRun(rawIds, cliRunner));
     } else if (pathname === "/api/mailbox/resume") {
       if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
       const mailId = String(body.id);
@@ -380,7 +416,12 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           resolveMailWorkspaceCwd(registry, mail),
           registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
         ]);
-        await executeCli(mail, { cwd, extraEnv, host: registry.pluginHost });
+        await executeCli(mail, {
+          cwd,
+          extraEnv,
+          host: registry.pluginHost,
+          probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
+        });
       };
       const runOpts = { allowReviewRetry: body.retryReview === true };
       if (body.wait === true) {

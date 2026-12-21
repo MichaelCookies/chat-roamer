@@ -7,7 +7,7 @@ import path from "node:path";
 import type { ContextMail, Harness } from "../shared/types";
 import { ExecutionInterrupted, mailText } from "./mailbox-engine";
 import { builtinHost, type PluginHost } from "./plugin-host";
-import type { CliSpec } from "./plugin-manifest";
+import type { CliSpec, CliWindowsNpmNativeSpec, WindowsNativeArch } from "./plugin-manifest";
 import type { CliQueryRequest, CliQueryResult, CreateCliPlan, WakeCliPlan } from "./plugin-toolbox";
 
 export interface ResolvedCli {
@@ -19,6 +19,7 @@ export interface ResolvedCli {
 export interface ResolveCliOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  arch?: NodeJS.Architecture;
   userHome?: string;
 }
 
@@ -32,7 +33,126 @@ export function collectPathEnv(env: NodeJS.ProcessEnv = process.env): string {
   return parts.join(path.delimiter);
 }
 
-function resolveWindowsCmdShim(dir: string, cmdFile: string): ResolvedCli | undefined {
+function isWithinRealDir(realBaseDir: string, targetPath: string): boolean {
+  try {
+    const realTarget = fs.realpathSync.native(targetPath);
+    const rel = path.relative(realBaseDir, realTarget);
+    return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
+}
+
+function buildNativeCliEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  prependPathDir: string | undefined,
+  extraEnv: Record<string, string> | undefined,
+): NodeJS.ProcessEnv | undefined {
+  if (!prependPathDir && (!extraEnv || Object.keys(extraEnv).length === 0)) {
+    return undefined;
+  }
+  const merged: NodeJS.ProcessEnv = { ...baseEnv };
+  if (prependPathDir) {
+    const existingPathKey = Object.keys(merged).find((k) => /^path$/i.test(k)) ?? "PATH";
+    const existingPath = collectPathEnv(merged);
+    for (const key of Object.keys(merged)) {
+      if (/^path$/i.test(key) && key !== existingPathKey) {
+        delete merged[key];
+      }
+    }
+    const existingParts = existingPath.split(path.delimiter).filter(Boolean);
+    const alreadyPresent = existingParts.some(
+      (part) => part.toLowerCase() === prependPathDir.toLowerCase(),
+    );
+    merged[existingPathKey] = alreadyPresent
+      ? existingPath
+      : [prependPathDir, existingPath].filter(Boolean).join(path.delimiter);
+  }
+  if (extraEnv) {
+    Object.assign(merged, extraEnv);
+  }
+  return merged;
+}
+
+function resolveWindowsNpmNative(
+  baseDir: string,
+  realBaseDir: string,
+  jsEntry: string,
+  nativeSpec: CliWindowsNpmNativeSpec,
+  env: NodeJS.ProcessEnv,
+  arch: NodeJS.Architecture,
+): ResolvedCli | undefined {
+  if (arch !== "x64" && arch !== "arm64") return undefined;
+  const targetArch: WindowsNativeArch = arch;
+  const binaryRel = nativeSpec.binaryByArch[targetArch];
+  if (!binaryRel) return undefined;
+
+  let pkgRoot = path.dirname(jsEntry);
+  let cursor = pkgRoot;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (!isWithinRealDir(realBaseDir, cursor)) break;
+    try {
+      if (fs.statSync(path.join(cursor, "package.json")).isFile()) {
+        pkgRoot = cursor;
+        break;
+      }
+    } catch {
+      // 继续向上找包根目录
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+
+  const archPkg = nativeSpec.archPackages?.[targetArch];
+  const archPkgParts = archPkg ? archPkg.split("/") : null;
+  const searchRoots: string[] = [];
+  if (archPkgParts) {
+    searchRoots.push(path.join(pkgRoot, "node_modules", ...archPkgParts));
+    searchRoots.push(path.join(baseDir, "node_modules", ...archPkgParts));
+  }
+  searchRoots.push(pkgRoot);
+
+  const pathDirRel = nativeSpec.pathDirByArch?.[targetArch];
+  for (const root of searchRoots) {
+    const candidateExe = path.resolve(root, binaryRel);
+    if (!isWithinRealDir(realBaseDir, candidateExe)) continue;
+    try {
+      if (!fs.statSync(candidateExe).isFile()) continue;
+    } catch {
+      continue;
+    }
+
+    let prependPathDir: string | undefined;
+    if (pathDirRel) {
+      const candidatePathDir = path.resolve(root, pathDirRel);
+      if (isWithinRealDir(realBaseDir, candidatePathDir)) {
+        try {
+          if (fs.statSync(candidatePathDir).isDirectory()) {
+            prependPathDir = candidatePathDir;
+          }
+        } catch {
+          // 附加工具目录不存在时忽略
+        }
+      }
+    }
+
+    return {
+      command: candidateExe,
+      prefixArgs: [],
+      env: buildNativeCliEnv(env, prependPathDir, nativeSpec.env),
+    };
+  }
+  return undefined;
+}
+
+function resolveWindowsCmdShim(
+  dir: string,
+  cmdFile: string,
+  spec: CliSpec,
+  env: NodeJS.ProcessEnv,
+  arch: NodeJS.Architecture,
+): ResolvedCli | undefined {
   try {
     const stat = fs.statSync(cmdFile);
     if (!stat.isFile() || stat.size > 16_384) return undefined;
@@ -43,13 +163,25 @@ function resolveWindowsCmdShim(dir: string, cmdFile: string): ResolvedCli | unde
     const jsEntry = path.resolve(baseDir, match[1]);
     const rel = path.relative(baseDir, jsEntry);
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
-    const actual = path.relative(fs.realpathSync.native(baseDir), fs.realpathSync.native(jsEntry));
+    const realBaseDir = fs.realpathSync.native(baseDir);
+    const actual = path.relative(realBaseDir, fs.realpathSync.native(jsEntry));
     if (!actual || actual.startsWith("..") || path.isAbsolute(actual) || !fs.statSync(jsEntry).isFile()) return undefined;
+    if (spec.windowsNpmNative) {
+      const nativeResolved = resolveWindowsNpmNative(
+        baseDir,
+        realBaseDir,
+        jsEntry,
+        spec.windowsNpmNative,
+        env,
+        arch,
+      );
+      if (nativeResolved) return nativeResolved;
+    }
     return {
       command: process.execPath,
       prefixArgs: [jsEntry],
       env: process.versions.electron
-        ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+        ? { ...env, ELECTRON_RUN_AS_NODE: "1" }
         : undefined,
     };
   } catch {
@@ -152,11 +284,11 @@ function findWindowsAppExecutable(
 
 function findFallbackCli(
   spec: CliSpec,
-  opts: Required<Pick<ResolveCliOptions, "env" | "platform" | "userHome">> & {
+  opts: Required<Pick<ResolveCliOptions, "env" | "platform" | "arch" | "userHome">> & {
     allowRegistryLookup: boolean;
   },
 ): ResolvedCli | undefined {
-  const { env, platform, userHome, allowRegistryLookup } = opts;
+  const { env, platform, arch, userHome, allowRegistryLookup } = opts;
   const baseName = spec.commandKey;
 
   if (platform === "win32") {
@@ -167,7 +299,13 @@ function findFallbackCli(
     const bundled = spec.appxPrefix && findWindowsAppExecutable(spec, env, allowRegistryLookup);
     const local = spec.localBin && tryWindowsExecutable(path.join(localAppData, spec.localBin, `${baseName}.exe`));
     const user = tryWindowsExecutable(path.join(userHome, ".local", "bin", `${baseName}.exe`));
-    const shim = resolveWindowsCmdShim(path.join(appData, "npm"), path.join(appData, "npm", `${baseName}.cmd`));
+    const shim = resolveWindowsCmdShim(
+      path.join(appData, "npm"),
+      path.join(appData, "npm", `${baseName}.cmd`),
+      spec,
+      env,
+      arch,
+    );
     return spec.appxPrefix ? bundled || shim || user || local || undefined : local || user || shim;
   }
 
@@ -193,6 +331,7 @@ export function resolveCliCommand(
     typeof pathOrOpts === "string" ? {} : (pathOrOpts ?? {});
   const env = opts.env ?? process.env;
   const platform = opts.platform ?? process.platform;
+  const arch = opts.arch ?? process.arch;
   const userHome = opts.userHome ?? os.homedir();
   const pathEnv =
     typeof pathOrOpts === "string" ? pathOrOpts : collectPathEnv(env);
@@ -205,7 +344,7 @@ export function resolveCliCommand(
     if (isWin) {
       const exe = tryWindowsExecutable(path.join(dir, `${baseName}.exe`));
       if (exe) return exe;
-      const shim = resolveWindowsCmdShim(dir, path.join(dir, `${baseName}.cmd`));
+      const shim = resolveWindowsCmdShim(dir, path.join(dir, `${baseName}.cmd`), spec, env, arch);
       if (shim) return shim;
       continue;
     }
@@ -220,6 +359,7 @@ export function resolveCliCommand(
   return findFallbackCli(spec, {
     env,
     platform,
+    arch,
     userHome,
     allowRegistryLookup: !opts.env,
   });
@@ -442,11 +582,24 @@ export function formatCliExitError(
   return `${prefix}（退出码 ${code ?? "未知"}）${summary ? `：${summary}` : ""}`;
 }
 
+export const DEFAULT_CLI_IDLE_TIMEOUT_MS = 15 * 60_000;
+export const DEFAULT_CLI_HARD_TIMEOUT_MS = 90 * 60_000;
+export const DEFAULT_CLI_ACTIVITY_POLL_MS = 15_000;
+
 export interface CliRunOptions {
   cwd?: string;
   extraEnv?: Record<string, string>;
   signal?: AbortSignal;
+  /** 兼容旧调用：指定单一超时时间时作为空闲超时 */
   timeoutMs?: number;
+  /** 无新输出且目标会话无新进展时的空闲超时（默认 15 分钟） */
+  idleTimeoutMs?: number;
+  /** 单次后台运行的绝对总时长上限（默认 90 分钟） */
+  hardTimeoutMs?: number;
+  /** 检查外部会话活动的时间间隔（默认 15 秒） */
+  activityPollMs?: number;
+  /** 外部会话活跃时间戳探测（用于静默等待工具/写盘时续命空闲计时器） */
+  probeActivityTimestamp?: () => Promise<number | null>;
   host?: PluginHost;
   onConversationId?: (id: string) => void;
 }
@@ -586,44 +739,63 @@ async function executeCliProcess(params: {
       windowsHide: true,
       stdio: [
         stdinText !== undefined ? "pipe" : "ignore",
-        parseConversationIdMode ? "pipe" : "ignore",
+        "pipe",
         "pipe",
       ],
       ...(cwd ? { cwd } : {}),
       ...(env ? { env } : {}),
     });
+    const idleTimeoutMs = Math.max(
+      100,
+      options.idleTimeoutMs ?? options.timeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS,
+    );
+    const hardTimeoutMs = Math.max(
+      idleTimeoutMs,
+      options.hardTimeoutMs ??
+        (options.timeoutMs !== undefined && options.idleTimeoutMs === undefined
+          ? Math.max(options.timeoutMs * 4, options.timeoutMs)
+          : DEFAULT_CLI_HARD_TIMEOUT_MS),
+    );
+    const activityPollMs = Math.max(
+      50,
+      Math.min(
+        options.activityPollMs ?? DEFAULT_CLI_ACTIVITY_POLL_MS,
+        Math.max(50, Math.floor(idleTimeoutMs / 3)),
+      ),
+    );
+
     let stderrBytes = 0;
     const stderrChunks: Buffer[] = [];
     const preallocated = params.preallocatedConversationId;
     if (preallocated) child.once("spawn", () => options.onConversationId?.(preallocated));
     const output = parseConversationIdMode && new CliOutputReader(parseConversationIdMode, options.onConversationId);
-    if (output) child.stdout?.on("data", (chunk: Buffer) => output.write(chunk));
-    child.stderr?.on("data", (chunk: Buffer) => {
-      if (stderrBytes >= 4096) return;
-      const slice = chunk.subarray(0, 4096 - stderrBytes);
-      stderrBytes += slice.length;
-      stderrChunks.push(slice);
-    });
-    if (stdinText !== undefined && child.stdin) {
-      child.stdin.on("error", () => undefined);
-      child.stdin.end(stdinText, "utf8");
-    }
     let interrupted: ExecutionInterrupted | undefined;
     let forceTimer: ReturnType<typeof setTimeout> | undefined;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let hardTimer: ReturnType<typeof setTimeout> | undefined;
+    let activityTimer: ReturnType<typeof setInterval> | undefined;
+    let lastExternalActivityTs: number | null = null;
+    let probingActivity = false;
     let finished = false;
+
     const finish = (error?: Error) => {
       if (finished) return;
       finished = true;
-      clearTimeout(timer);
+      clearTimeout(idleTimer);
+      clearTimeout(hardTimer);
+      clearInterval(activityTimer);
       clearTimeout(forceTimer);
       options.signal?.removeEventListener("abort", onAbort);
       if (interrupted || error) reject(interrupted ?? error);
       else resolve();
     };
-    const interrupt = (reason: string) => {
+    const interrupt = (reason: string, timeoutKind?: "idle" | "hard_cap") => {
       if (finished || interrupted) return;
-      const target = params.mode === "create" ? "工作区中的新会话" : "原会话";
-      interrupted = new ExecutionInterrupted(`${reason}，请核对${target}后再决定是否重试`);
+      const target = params.mode === "create" ? "工作区中的新对话" : "原对话";
+      interrupted = new ExecutionInterrupted(
+        `${reason}，请先打开${target}确认结果再决定是否重新发送`,
+        timeoutKind,
+      );
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return finish();
       const killChild = () => {
         if (finished) return;
@@ -640,9 +812,79 @@ async function executeCliProcess(params: {
       }, 1000);
       killChildProcessTree(child);
     };
+
+    const resetIdleTimer = () => {
+      if (finished || interrupted) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        const mins = Math.round(idleTimeoutMs / 60_000);
+        const label =
+          mins >= 1
+            ? `超过 ${mins} 分钟没有新进展，已自动暂停`
+            : "长时间没有新进展，已自动暂停";
+        interrupt(label, "idle");
+      }, idleTimeoutMs);
+      idleTimer.unref();
+    };
+
+    resetIdleTimer();
+    hardTimer = setTimeout(() => {
+      const mins = Math.round(hardTimeoutMs / 60_000);
+      const label =
+        mins >= 1
+          ? `连续运行已达 ${mins} 分钟上限，已自动暂停`
+          : "连续运行已达时长上限，已自动暂停";
+      interrupt(label, "hard_cap");
+    }, hardTimeoutMs);
+    hardTimer.unref();
+
+    if (options.probeActivityTimestamp) {
+      const probe = options.probeActivityTimestamp;
+      void probe()
+        .then((ts) => {
+          if (typeof ts === "number" && Number.isFinite(ts)) {
+            lastExternalActivityTs = ts;
+          }
+        })
+        .catch(() => undefined);
+      activityTimer = setInterval(() => {
+        if (finished || interrupted || probingActivity) return;
+        probingActivity = true;
+        void probe()
+          .then((ts) => {
+            if (typeof ts === "number" && Number.isFinite(ts)) {
+              if (lastExternalActivityTs === null) {
+                lastExternalActivityTs = ts;
+              } else if (ts > lastExternalActivityTs) {
+                lastExternalActivityTs = ts;
+                resetIdleTimer();
+              }
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            probingActivity = false;
+          });
+      }, activityPollMs);
+      activityTimer.unref();
+    }
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (chunk.length > 0) resetIdleTimer();
+      if (output) output.write(chunk);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (chunk.length > 0) resetIdleTimer();
+      if (stderrBytes >= 4096) return;
+      const slice = chunk.subarray(0, 4096 - stderrBytes);
+      stderrBytes += slice.length;
+      stderrChunks.push(slice);
+    });
+    if (stdinText !== undefined && child.stdin) {
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(stdinText, "utf8");
+    }
     const onAbort = () => interrupt("服务关闭，后台运行中断");
-    const timer = setTimeout(() => interrupt("后台运行超时"), options.timeoutMs ?? 30 * 60_000);
-    timer.unref();
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.once("error", () => finish(new Error("无法启动 CLI，请检查安装与权限")));
     child.once("close", (code, signal) => {

@@ -10,6 +10,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { CliSupervisor, runCli } from "../server/context-cli";
 import { connectClientGlobal } from "../server/hook-config";
 import { startArchiveServerAsync } from "../server/index";
+import { RUN_LEASE_MS } from "../core/mailbox-runs";
 import { ContextMailbox, ExecutionInterrupted } from "../server/mailbox";
 import { McpConfigStore } from "../server/mcp-config";
 import { McpGateway } from "../server/mcp-gateway";
@@ -136,7 +137,7 @@ test("后台结算重试用尽后进入待核对，同会话已有排队项也�
   await box.resolveReview(first.id, "done");
   const hold = gate();
   await box.startResume(next.id, () => hold.promise);
-  assert.equal(await box.recoverStaleRunning({ now: Date.now() + 40 * 60_000 }), 1);
+  assert.equal(await box.recoverStaleRunning({ now: Date.now() + RUN_LEASE_MS + 5 * 60_000 }), 1);
   hold.release();
   await box.drainExecutions();
   assert.equal((await box.list()).find((m) => m.id === next.id)?.status, "needs_review");

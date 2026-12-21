@@ -650,6 +650,27 @@ export interface MailTarget {
   targetCwd?: string;
 }
 
+export type MailTimeoutKind = "idle" | "hard_cap";
+
+export type MailWaitReasonCode =
+  | "blocked_by_review"
+  | "target_running"
+  | "target_busy"
+  | "next_prompt"
+  | "hop_limit"
+  | "manual_only"
+  | "auto_wake_off"
+  | "ready";
+
+export interface MailTargetProgress {
+  activityState?: ActivityState;
+  updatedAt?: string;
+  turnCount?: number;
+  toolCallCount?: number;
+  workspaceName?: string;
+  conversationTitle?: string;
+}
+
 export interface ContextMail extends MailTarget {
   id: string;
   origin: "web" | "mcp";
@@ -672,6 +693,11 @@ export interface ContextMail extends MailTarget {
   leaseExpiresAt?: string;
   interruptedAt?: string;
   interruptedReason?: string;
+  timeoutKind?: MailTimeoutKind;
+  mergedCount?: number;
+  waitReasonCode?: MailWaitReasonCode;
+  waitReasonText?: string;
+  targetProgress?: MailTargetProgress;
   lastError?: string;
   completedAt?: string;
   deliveredAt?: string;

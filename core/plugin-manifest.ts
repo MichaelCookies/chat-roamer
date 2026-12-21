@@ -2,7 +2,20 @@ import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageM
 export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule, ClientProcessSpec } from "../shared/types";
 
 export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
-export interface CliSpec { errors?: Array<{ contains: string; message: string }>; commandKey: string; appxPrefix?: string; localBin?: string }
+export type WindowsNativeArch = "x64" | "arm64";
+export interface CliWindowsNpmNativeSpec {
+  archPackages?: Partial<Record<WindowsNativeArch, string>>;
+  binaryByArch: Partial<Record<WindowsNativeArch, string>>;
+  pathDirByArch?: Partial<Record<WindowsNativeArch, string>>;
+  env?: Record<string, string>;
+}
+export interface CliSpec {
+  errors?: Array<{ contains: string; message: string }>;
+  commandKey: string;
+  appxPrefix?: string;
+  localBin?: string;
+  windowsNpmNative?: CliWindowsNpmNativeSpec;
+}
 export interface ConfigFiles { global: string; workspace: string; mcp: string; featureFile?: string }
 
 export interface PluginManifest {
@@ -267,6 +280,66 @@ function safeResumeEnvKey(value: unknown, key: string) {
   check(/^[A-Z][A-Z0-9_]{1,63}$/.test(value) && !BANNED_RESUME_ENV_KEYS.has(value), key);
 }
 
+function safeNpmPackageName(value: unknown, key: string) {
+  text(value, key);
+  check(/^(?:@[a-z0-9._-]{1,64}\/)?[a-z0-9._-]{1,128}$/.test(value), key);
+  for (const part of value.split("/")) {
+    const clean = part.startsWith("@") ? part.slice(1) : part;
+    check(safeSegment(clean), key);
+  }
+}
+
+function validateWindowsNpmNative(value: unknown) {
+  const nativeSpec = record(
+    value,
+    ["archPackages", "binaryByArch", "pathDirByArch", "env"],
+    "cli.windowsNpmNative",
+  );
+  const arches: WindowsNativeArch[] = ["x64", "arm64"];
+  const binaryByArch = record(nativeSpec.binaryByArch, arches, "cli.windowsNpmNative.binaryByArch");
+  let binaryCount = 0;
+  for (const arch of arches) {
+    if (arch in binaryByArch) {
+      relative(binaryByArch[arch], `cli.windowsNpmNative.binaryByArch.${arch}`);
+      check(/\.exe$/i.test(String(binaryByArch[arch])), `cli.windowsNpmNative.binaryByArch.${arch}`);
+      binaryCount += 1;
+    }
+  }
+  check(binaryCount > 0, "cli.windowsNpmNative.binaryByArch");
+
+  if ("archPackages" in nativeSpec) {
+    const archPackages = record(nativeSpec.archPackages, arches, "cli.windowsNpmNative.archPackages");
+    for (const arch of arches) {
+      if (arch in archPackages) {
+        safeNpmPackageName(archPackages[arch], `cli.windowsNpmNative.archPackages.${arch}`);
+      }
+    }
+  }
+  if ("pathDirByArch" in nativeSpec) {
+    const pathDirByArch = record(nativeSpec.pathDirByArch, arches, "cli.windowsNpmNative.pathDirByArch");
+    for (const arch of arches) {
+      if (arch in pathDirByArch) {
+        relative(pathDirByArch[arch], `cli.windowsNpmNative.pathDirByArch.${arch}`);
+      }
+    }
+  }
+  if ("env" in nativeSpec) {
+    check(
+      nativeSpec.env &&
+        typeof nativeSpec.env === "object" &&
+        !Array.isArray(nativeSpec.env) &&
+        [Object.prototype, null].includes(Object.getPrototypeOf(nativeSpec.env)),
+      "cli.windowsNpmNative.env",
+    );
+    const entries = Object.entries(nativeSpec.env as Record<string, unknown>);
+    check(entries.length > 0 && entries.length <= 8, "cli.windowsNpmNative.env");
+    for (const [envKey, envVal] of entries) {
+      safeResumeEnvKey(envKey, `cli.windowsNpmNative.env.${envKey}`);
+      text(envVal, `cli.windowsNpmNative.env.${envKey}`);
+    }
+  }
+}
+
 function validateStorage(value: unknown) {
   const storage = record(
     value,
@@ -364,7 +437,7 @@ export function validatePluginManifest(value: unknown): PluginManifest {
       check(m.rootEnv.every(k => /^[A-Z][A-Z0-9_]+$/.test(k)), "rootEnv");
     }
     if ("cli" in m) {
-      const cli = record(m.cli, ["commandKey", "appxPrefix", "localBin", "errors"], "cli");
+      const cli = record(m.cli, ["commandKey", "appxPrefix", "localBin", "windowsNpmNative", "errors"], "cli");
       identifier(cli.commandKey, "commandKey");
       if ("errors" in cli) {
         check(Array.isArray(cli.errors), "cli.errors");
@@ -375,6 +448,7 @@ export function validatePluginManifest(value: unknown): PluginManifest {
       }
       if ("appxPrefix" in cli) { text(cli.appxPrefix, "appxPrefix"); check(safeSegment(cli.appxPrefix), "appxPrefix"); }
       if ("localBin" in cli) relative(cli.localBin, "localBin");
+      if ("windowsNpmNative" in cli) validateWindowsNpmNative(cli.windowsNpmNative);
       check(m.permissions.includes("spawn_cli"), "spawn_cli");
     }
     if ("configFiles" in m) {

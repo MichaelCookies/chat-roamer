@@ -1,5 +1,6 @@
 import { dispatchTool } from "./mcp-dispatch";
 import { ContextMailbox } from "./mailbox";
+import { buildTargetActivityProbe } from "./mailbox-view";
 import crypto from "node:crypto";
 import type http from "node:http";
 import type {
@@ -126,7 +127,12 @@ export class McpGateway {
           resolveMailWorkspaceCwd(this.registry, mail),
           this.registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
         ]);
-        await this.cli.run(mail, { cwd, extraEnv, host: this.registry.pluginHost });
+        await this.cli.run(mail, {
+          cwd,
+          extraEnv,
+          host: this.registry.pluginHost,
+          probeActivityTimestamp: buildTargetActivityProbe(this.registry, mail),
+        });
       });
     this.canWakeSource =
       options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
