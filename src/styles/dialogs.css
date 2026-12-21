@@ -698,4 +698,184 @@
     border-bottom-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
     color: var(--m3-on-surface-variant);
   }
+
+  /* 通用弹窗空态卡片、协作队列与引导面板语义样式（收口自业务内联外壳） */
+  .dialog-empty-box {
+    padding: 20px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--m3-on-surface-variant);
+  }
+  .dialog-empty-box.is-roomy {
+    padding: 28px 16px;
+  }
+  .dialog-empty-box.is-compact {
+    padding: 16px;
+    font-size: 12.5px;
+  }
+  .brand-logo-img {
+    display: block;
+    flex-shrink: 0;
+    border-radius: var(--m3-shape-md);
+  }
+  .brand-logo-img--48 {
+    width: 48px;
+    height: 48px;
+  }
+  .brand-logo-img--52 {
+    width: 52px;
+    height: 52px;
+  }
+  .about-info-divider {
+    height: 1px;
+    background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+  }
+  .mcp-privacy-option {
+    padding: 7px 14px;
+    border-radius: var(--m3-control-radius);
+    font-size: 12.5px;
+  }
+
+  /* 队列弹窗与单条协作任务卡片 */
+  .queue-standby-row {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .queue-group-card {
+    display: grid;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .queue-group-card.has-review {
+    border-color: color-mix(in srgb, var(--m3-error) 38%, var(--m3-outline-variant));
+  }
+  .queue-group-head {
+    padding: 10px 16px;
+    background-color: var(--m3-surface-container);
+    border-bottom: 1px solid var(--m3-outline-variant);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .queue-group-item-sep {
+    border-top: 1px solid var(--m3-outline-variant);
+  }
+  .queue-group-merge-bar {
+    padding: 9px 16px;
+    border-top: 1px solid var(--m3-outline-variant);
+    background-color: color-mix(in srgb, var(--m3-surface-container) 55%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .pending-mail-card {
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+  }
+  .pending-mail-card.is-review {
+    background-color: color-mix(in srgb, var(--m3-error-container) 24%, var(--m3-surface-container-low));
+    border-color: color-mix(in srgb, var(--m3-error) 34%, var(--m3-outline-variant));
+  }
+  .pending-mail-card.is-grouped {
+    padding: 12px 16px;
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background-color: transparent;
+  }
+  .pending-mail-card.is-grouped.is-review {
+    padding: 14px 16px;
+    gap: 10px;
+    background-color: color-mix(in srgb, var(--m3-error-container) 22%, var(--m3-surface-container-low));
+  }
+  .pending-mail-alert {
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .pending-mail-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 65%, transparent);
+    font-size: 12.5px;
+  }
+
+  /* 重启活跃任务清单卡 */
+  .restart-probe-card {
+    padding: 12px 14px;
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .restart-probe-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--m3-shape-full);
+    flex-shrink: 0;
+    background-color: var(--m3-primary);
+  }
+  .restart-probe-dot.is-muted {
+    background-color: var(--m3-outline);
+  }
+
+  /* 跨助手结对引导卡与预览卡 */
+  .collab-guide-card {
+    padding: 16px 18px;
+    display: grid;
+    gap: 10px;
+  }
+  .collab-guide-card.is-ready {
+    background-color: var(--m3-primary-container);
+    color: var(--m3-on-primary-container);
+    border-color: transparent;
+  }
+  .collab-guide-card.is-compact {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+  .collab-prompt-box {
+    padding: 12px 14px;
+    border-radius: var(--m3-shape-md);
+    border: 1px solid var(--m3-outline-variant);
+    background-color: var(--m3-surface);
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: all;
+  }
+  .collab-role-summary {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .msg-preview-pre {
+    white-space: pre-wrap;
+  }
+  .msg-preview-turn-card {
+    padding: 12px 14px;
+    display: grid;
+    gap: 8px;
+  }
 }

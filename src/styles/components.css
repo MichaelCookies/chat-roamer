@@ -963,7 +963,8 @@
   }
   .md3e-confirm-footer--command-bar {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 20px 24px;
     border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
@@ -972,7 +973,8 @@
   [data-theme-variant="dark"] .md3e-confirm-footer--command-bar {
     background-color: var(--m3-surface-container-lowest);
   }
-  .md3e-confirm-cmd-btn {
+  .md3e-confirm-cmd-btn,
+  .md3e-confirm-footer--command-bar > .md3e-btn {
     width: 100%;
     min-width: 0;
     padding-inline: 10px;
@@ -1109,6 +1111,18 @@
     transform-origin: top right;
     animation: md3eMenuPop var(--m3-motion-menu-duration)
       var(--m3-motion-menu-easing) both;
+  }
+  .md3e-menu-anchor[data-ui-align="end"] > .md3e-menu-surface:not(.is-contained) {
+    right: 0;
+    left: auto;
+  }
+  .md3e-menu-anchor[data-ui-align="start"] > .md3e-menu-surface:not(.is-contained) {
+    left: 0;
+    right: auto;
+    transform-origin: top left;
+  }
+  .md3e-menu-anchor[data-ui-align="start"] > .md3e-menu-surface.is-up:not(.is-contained) {
+    transform-origin: bottom left;
   }
   .md3e-menu-surface.is-up {
     top: auto;
@@ -1895,6 +1909,8 @@
     padding: 0;
     border: 1px solid color-mix(in srgb, var(--m3-on-surface) 16%, transparent);
     border-radius: var(--m3-shape-full);
+    background-color: var(--swatch-bg);
+    color: var(--swatch-fg);
     display: inline-flex;
     align-items: center;
     justify-content: center;

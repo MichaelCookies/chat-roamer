@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import { useTheme } from "../../theme/plugin";
 import { useUiComponent } from "../../theme/useThemeComponent";
 import OverlayScrollThumb from "../OverlayScrollThumb.vue";
 import UiIcon from "./UiIcon.vue";
@@ -31,8 +32,14 @@ const emit = defineEmits<{
   keydown: [event: KeyboardEvent];
 }>();
 
+const theme = useTheme();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const instantClosing = ref(false);
+const confirmFooterClass = computed(() =>
+  (theme.activeTheme.value.craft.dialogLayout ?? "command-bar") === "command-bar"
+    ? "md3e-confirm-footer--command-bar"
+    : "md3e-confirm-footer--choice",
+);
 const uiAttrs = useUiComponent("dialog", () => ({
   variant: props.variant,
 }));
@@ -139,7 +146,16 @@ defineExpose({ dialogEl: dialogRef, closeImmediately });
     </template>
     <template v-else-if="variant === 'confirm'">
       <div class="md3e-dialog-surface" data-ui-slot="surface">
-        <slot />
+        <template v-if="$slots.actions">
+          <div class="md3e-confirm-content">
+            <h2 v-if="title" class="md3e-confirm-title">{{ title }}</h2>
+            <slot />
+          </div>
+          <footer :class="confirmFooterClass">
+            <slot name="actions" />
+          </footer>
+        </template>
+        <slot v-else />
       </div>
     </template>
     <template v-else>

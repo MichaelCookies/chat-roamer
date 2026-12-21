@@ -2,14 +2,24 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
-import type { ContextMail, MailReference, StandbySessionInfo } from "../../shared/types";
+import type {
+  ContextMail,
+  Harness,
+  MailReference,
+  MailTargetProgress,
+  StandbySessionInfo,
+} from "../../shared/types";
 import type { CreateConversationDraft } from "../App.vue";
-import { resolveMailboxReview, updateMailbox } from "../lib/api";
+import { mergeAndRunMailbox, resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
-import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
+import {
+  formatMailOriginLabel,
+  formatTargetProgressSummary,
+  resolveMailTargetTitle,
+} from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
-import { UiAlert, UiAvatar, UiButton, UiDialog, UiIcon, UiSegmented } from "./ui";
+import { UiAlert, UiAvatar, UiButton, UiCard, UiDialog, UiIcon, UiSegmented } from "./ui";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
 import PendingMailCard from "./PendingMailCard.vue";
 
@@ -23,7 +33,10 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const sources = useSourcesStore();
-const openCreateWithDraft = inject<(draft: CreateConversationDraft) => void>("openCreateWithDraft", () => {});
+const openCreateWithDraft = inject<(draft: CreateConversationDraft) => void>(
+  "openCreateWithDraft",
+  () => {},
+);
 
 const tab = ref<"pending" | "history">("pending");
 const busy = ref(false);
@@ -131,7 +144,7 @@ async function stopActiveStandby(session: StandbySessionInfo) {
       targetConversationId: session.conversationId,
       targetCwd: session.cwd,
     });
-    noticeMsg.value = "已通知助手停止原地待命，不影响其他后台任务。";
+    noticeMsg.value = "已停止原地待命，不影响其他后台任务。";
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -149,11 +162,11 @@ function standbyTargetTitle(session: StandbySessionInfo): string {
   return session.cwd || session.source;
 }
 
-function openStandbyConversation(session: StandbySessionInfo) {
-  if (!session.conversationId) return;
+function openConversationRoute(source: Harness, conversationId?: string) {
+  if (!conversationId) return;
   emit("close");
   void router.push(
-    `/read/${encodeURIComponent(session.source)}/${encodeURIComponent(session.conversationId)}`,
+    `/read/${encodeURIComponent(source)}/${encodeURIComponent(conversationId)}`,
   );
 }
 
@@ -167,6 +180,107 @@ const historyItems = computed(() =>
   allItems.value.filter((m) => m.status === "delivered" || m.status === "cancelled"),
 );
 
+interface PendingConversationGroup {
+  key: string;
+  targetSource: Harness;
+  targetConversationId?: string;
+  sourceName: string;
+  targetLabel: string;
+  progressSummary: string;
+  reviewItems: ContextMail[];
+  runningItems: ContextMail[];
+  queuedItems: ContextMail[];
+  canMergeRun: boolean;
+  blockedByReview: boolean;
+}
+
+const pendingGroups = computed<PendingConversationGroup[]>(() => {
+  const bucket = new Map<
+    string,
+    {
+      targetSource: Harness;
+      targetConversationId?: string;
+      sample: ContextMail;
+      progress?: MailTargetProgress;
+      reviewItems: ContextMail[];
+      runningItems: ContextMail[];
+      queuedItems: ContextMail[];
+    }
+  >();
+
+  for (const item of pendingItems.value) {
+    const key = item.targetConversationId
+      ? `${item.targetSource}:id:${item.targetConversationId.toLowerCase()}`
+      : item.targetCwd
+        ? `${item.targetSource}:cwd:${item.targetCwd.toLowerCase()}`
+        : `${item.targetSource}:single:${item.id}`;
+    let group = bucket.get(key);
+    if (!group) {
+      group = {
+        targetSource: item.targetSource,
+        targetConversationId: item.targetConversationId,
+        sample: item,
+        progress: item.targetProgress,
+        reviewItems: [],
+        runningItems: [],
+        queuedItems: [],
+      };
+      bucket.set(key, group);
+    }
+    if (!group.progress && item.targetProgress) {
+      group.progress = item.targetProgress;
+    }
+    if (isMailNeedsReview(item)) {
+      group.reviewItems.push(item);
+    } else if (isItemRunning(item)) {
+      group.runningItems.push(item);
+    } else {
+      group.queuedItems.push(item);
+    }
+  }
+
+  const list: PendingConversationGroup[] = [];
+  for (const [key, g] of bucket.entries()) {
+    g.reviewItems.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    g.runningItems.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    g.queuedItems.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+    const blockedByReview = g.reviewItems.length > 0;
+    const canMergeRun =
+      g.queuedItems.length >= 2 &&
+      !blockedByReview &&
+      g.runningItems.length === 0 &&
+      Boolean(g.targetConversationId) &&
+      g.queuedItems.every((item) => canRunNow(item));
+
+    list.push({
+      key,
+      targetSource: g.targetSource,
+      targetConversationId: g.targetConversationId,
+      sourceName: sources.getPluginLabel(g.targetSource),
+      targetLabel: resolveMailTargetTitle(g.sample, (sourceId) => sources.getBucket(sourceId).items),
+      progressSummary: formatTargetProgressSummary(g.progress),
+      reviewItems: g.reviewItems,
+      runningItems: g.runningItems,
+      queuedItems: g.queuedItems,
+      canMergeRun,
+      blockedByReview,
+    });
+  }
+
+  // 有需确认任务的对话置顶显示，其次运行中，再按最近入队排序
+  list.sort((a, b) => {
+    const score = (g: PendingConversationGroup) =>
+      g.reviewItems.length > 0 ? 3 : g.runningItems.length > 0 ? 2 : 1;
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    const lastA = [...a.reviewItems, ...a.runningItems, ...a.queuedItems].at(-1)?.createdAt ?? "";
+    const lastB = [...b.reviewItems, ...b.runningItems, ...b.queuedItems].at(-1)?.createdAt ?? "";
+    return lastB.localeCompare(lastA);
+  });
+  return list;
+});
+
 function sourceLabel(item: ContextMail): string {
   return formatMailOriginLabel(item, sources.state.plugins);
 }
@@ -178,12 +292,7 @@ function preloadQueueSourceTitles() {
     if (s.conversationId) needed.add(s.source);
   }
   for (const item of allItems.value) {
-    if (
-      item.targetConversationId &&
-      (!item.targetTitle || item.targetTitle.toLowerCase() === item.targetConversationId.toLowerCase())
-    ) {
-      needed.add(item.targetSource);
-    }
+    if (item.targetConversationId) needed.add(item.targetSource);
   }
   for (const sourceId of needed) {
     if (!sources.enabledPlugins.value.some((p) => p.id === sourceId)) continue;
@@ -209,26 +318,27 @@ function isItemRunning(item: ContextMail): boolean {
 function itemHintText(item: ContextMail): string {
   if (isItemRunning(item)) {
     return item.isNewConversation
-      ? "正在初始化新对话并等待返回会话 ID"
-      : "已唤醒本地助手在后台续跑，正文将自动同步";
+      ? "正在创建新对话"
+      : "正在后台运行，结果将自动同步";
   }
   if (isMailNeedsReview(item)) {
     if (item.isNewConversation) {
-      return item.interruptedReason || item.lastError || "新建对话未完成，请核对后处理";
+      return item.interruptedReason || item.lastError || "新建对话中断，请确认后再处理";
+    }
+    if (item.timeoutKind === "hard_cap") {
+      return "连续运行已达 90 分钟上限，已自动暂停。请先打开原对话确认是否已完成，避免重复执行。";
+    }
+    if (item.timeoutKind === "idle") {
+      return "超过 15 分钟没有新进展，已自动暂停。请先打开原对话确认结果，避免重复执行。";
     }
     return (
       item.interruptedReason ||
       item.lastError ||
-      "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已完成"
+      "上次运行被中断，请先打开原对话确认结果再决定是否重新发送。"
     );
   }
   if (item.status === "queued" && item.lastError) {
-    return `上次运行失败：${item.lastError}`;
-  }
-  if (item.status === "queued" && !canRunNow(item)) {
-    const cannotWake = sources.getCannotWakeHint(item.targetSource, item.targetClientChannel);
-    if (cannotWake) return cannotWake;
-    return "未检测到本地运行入口，切回原会话发任意消息或复制拉取指令即可自动带入";
+    return `上次发送失败：${item.lastError}`;
   }
   return "";
 }
@@ -237,7 +347,7 @@ async function copyItem(item: ContextMail) {
   clearFeedback();
   try {
     await writeClipboard(item.content);
-    noticeMsg.value = "已复制指令文本。";
+    noticeMsg.value = "已复制消息内容。";
   } catch {
     errorMsg.value = "无法访问剪贴板，请打开详情手动复制。";
   }
@@ -247,7 +357,7 @@ async function copyPullPrompt(item: ContextMail) {
   clearFeedback();
   try {
     await writeClipboard(buildPullPromptText(item));
-    noticeMsg.value = "已复制拉取指令，粘贴到原窗口即可拉取执行。";
+    noticeMsg.value = "已复制拉取口令，粘贴到原窗口即可带入。";
   } catch {
     errorMsg.value = "无法访问剪贴板，请打开详情手动复制。";
   }
@@ -269,17 +379,11 @@ function canRunNow(item: ContextMail): boolean {
 function openPreview(item: ContextMail, refs = item.references ?? [], text = item.content) {
   previewState.value = {
     open: true,
-    title: refs.length && !text ? "参考对话内容预览" : "跨助手发送详情",
+    title: refs.length && !text ? "参考对话内容预览" : "消息详情",
     subtitle: `${sourceLabel(item)} → ${resolveMailTargetTitle(item, (sourceId) => sources.getBucket(sourceId).items)}`,
     instructionText: text,
     references: refs,
   };
-}
-
-function jumpToConversation(item: ContextMail) {
-  if (!item.targetConversationId) return;
-  emit("close");
-  void router.push(`/read/${encodeURIComponent(item.targetSource)}/${encodeURIComponent(item.targetConversationId)}`);
 }
 
 function refillCreateFromItem(item: ContextMail) {
@@ -304,7 +408,7 @@ async function runItem(item: ContextMail, retryReview = false) {
       confirmed: true,
       ...(retryReview ? { retryReview: true } : {}),
     });
-    noticeMsg.value = "已转入后台运行，状态将自动同步。";
+    noticeMsg.value = "已转入后台运行，进度会自动同步。";
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/已在后台运行中|已发送完成/.test(msg)) {
@@ -321,15 +425,45 @@ async function runItem(item: ContextMail, retryReview = false) {
   }
 }
 
-async function resolveItemReview(item: ContextMail, action: "done" | "cancel") {
+async function mergeAndRunGroup(group: PendingConversationGroup) {
+  if (group.queuedItems.length < 2) return;
+  const ids = group.queuedItems.map((m) => m.id);
+  busy.value = true;
+  runningIds.value = new Set([...runningIds.value, ...ids]);
+  clearFeedback();
+  try {
+    await mergeAndRunMailbox(ids);
+    noticeMsg.value = `已将 ${ids.length} 条消息按顺序打包发往 ${group.sourceName}，正在后台运行。`;
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    const next = new Set(runningIds.value);
+    for (const id of ids) next.delete(id);
+    runningIds.value = next;
+    busy.value = false;
+    await sources.loadMailbox();
+  }
+}
+
+async function resolveItemReview(
+  item: ContextMail,
+  action: "done" | "cancel",
+  waitingCount = 0,
+) {
   busy.value = true;
   clearFeedback();
   try {
     await resolveMailboxReview({ id: item.id, action });
-    noticeMsg.value =
-      action === "done"
-        ? "已标记为已完成并归入历史记录。"
-        : "已放弃该任务。";
+    if (action === "done") {
+      noticeMsg.value =
+        waitingCount >= 2
+          ? `已确认完成，下方 ${waitingCount} 条待发消息已解锁，可点击「一起发送」继续。`
+          : waitingCount === 1
+            ? "已确认完成，下方待发消息已解锁。"
+            : "已确认完成并归入历史记录。";
+    } else {
+      noticeMsg.value = "已放弃该任务。";
+    }
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -344,7 +478,7 @@ async function cancelItem(item: ContextMail) {
   noticeMsg.value = "";
   try {
     await updateMailbox("cancel", { id: item.id });
-    noticeMsg.value = "已取消该待发送任务。";
+    noticeMsg.value = "已撤销该待发送消息。";
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -387,28 +521,33 @@ async function cancelItem(item: ContextMail) {
         <div
           v-if="tab === 'pending'"
           key="pending"
-          :style="activeCount > 0 ? 'display: grid; gap: 12px; align-content: start; min-height: 244px' : 'display: grid; gap: 12px'"
+          :style="activeCount > 0 ? 'display: grid; gap: 14px; align-content: start; min-height: 244px' : 'display: grid; gap: 12px'"
         >
-          <div
+          <UiCard
             v-if="activeCount === 0"
-            style="padding: 28px 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
+            elevation="low"
+            shape="md"
+            class="dialog-empty-box is-roomy"
           >
             当前没有进行中的待命监听或跨助手任务
-          </div>
+          </UiCard>
 
+          <!-- 待命会话 -->
           <section v-if="standbySessions.length > 0" style="display: grid; gap: 8px">
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap">
               <strong class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface)">
-                待命中的会话 ({{ standbySessions.length }})
+                待命中的对话 ({{ standbySessions.length }})
               </strong>
               <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-                仅结束原地待命监听，不影响已发出的后台任务
+                仅结束原地待命，不影响已发出的后台任务
               </span>
             </div>
-            <div
+            <UiCard
               v-for="session in standbySessions"
               :key="standbyKey(session)"
-              style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
+              elevation="low"
+              shape="md"
+              class="queue-standby-row"
             >
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; flex-wrap: wrap">
                 <UiAvatar kind="plugin" :plugin-id="session.source" :size="15" />
@@ -422,10 +561,10 @@ async function cancelItem(item: ContextMail) {
                 <UiButton
                   v-if="session.conversationId"
                   variant="ghost"
-                  @click="openStandbyConversation(session)"
+                  @click="openConversationRoute(session.source, session.conversationId)"
                 >
                   <UiIcon name="chat" :size="14" />
-                  <span>查看对话</span>
+                  <span>打开原对话</span>
                 </UiButton>
                 <template v-if="confirmingStandbyKey === standbyKey(session)">
                   <UiButton
@@ -455,38 +594,148 @@ async function cancelItem(item: ContextMail) {
                   结束待命
                 </UiButton>
               </div>
-            </div>
+            </UiCard>
           </section>
 
-          <section v-if="pendingItems.length > 0" style="display: grid; gap: 8px">
-            <div
-              v-if="standbySessions.length > 0"
-              style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap"
+          <!-- 按目标对话归组的进行中任务 -->
+          <section v-if="pendingGroups.length > 0" style="display: grid; gap: 12px">
+            <UiCard
+              v-for="group in pendingGroups"
+              :key="group.key"
+              elevation="low"
+              shape="lg"
+              :class="['queue-group-card', { 'has-review': group.reviewItems.length > 0 }]"
             >
-              <strong class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface)">
-                待发送与运行中任务 ({{ pendingItems.length }})
-              </strong>
-            </div>
-            <PendingMailCard
-              v-for="item in pendingItems"
-              :key="item.id"
-              :item="item"
-              scope="global"
-              :running="isItemRunning(item)"
-              :can-run-now="canRunNow(item)"
-              :busy="busy"
-              :hint-text="itemHintText(item)"
-              @preview="openPreview(item)"
-              @preview-ref="(refItem) => openPreview(item, [refItem], '')"
-              @run="runItem(item)"
-              @retry-review="runItem(item, true)"
-              @resolve-review="(action) => resolveItemReview(item, action)"
-              @refill-create="refillCreateFromItem(item)"
-              @cancel="cancelItem(item)"
-              @copy="copyItem(item)"
-              @copy-pull="copyPullPrompt(item)"
-              @jump="jumpToConversation(item)"
-            />
+              <!-- 对话组头：来源与工作区 + 实时活跃摘要 + 打开原对话直达 -->
+              <div class="queue-group-head">
+                <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap">
+                  <UiAvatar kind="plugin" :plugin-id="group.targetSource" :size="16" style="flex-shrink: 0" />
+                  <strong style="font-size: 13px; color: var(--m3-on-surface)">
+                    {{ group.sourceName }} / {{ group.targetLabel }}
+                  </strong>
+                  <span
+                    v-if="group.progressSummary"
+                    style="font-size: 12px; color: var(--m3-on-surface-variant)"
+                  >
+                    {{ group.progressSummary }}
+                  </span>
+                </div>
+                <UiButton
+                  v-if="group.targetConversationId"
+                  variant="ghost"
+                  tone="primary"
+                  @click="openConversationRoute(group.targetSource, group.targetConversationId)"
+                >
+                  <UiIcon name="chat" :size="14" />
+                  <span>打开原对话</span>
+                </UiButton>
+              </div>
+
+              <!-- 1. 需确认项（置顶） -->
+              <template v-for="(item, idx) in group.reviewItems" :key="item.id">
+                <div :class="{ 'queue-group-item-sep': idx > 0 }">
+                  <PendingMailCard
+                    :item="item"
+                    scope="global"
+                    grouped
+                    :running="isItemRunning(item)"
+                    :can-run-now="canRunNow(item)"
+                    :busy="busy"
+                    :hint-text="itemHintText(item)"
+                    :blocked-queued-count="group.queuedItems.length"
+                    @preview="openPreview(item)"
+                    @preview-ref="(refItem) => openPreview(item, [refItem], '')"
+                    @retry-review="runItem(item, true)"
+                    @resolve-review="(action) => resolveItemReview(item, action, group.queuedItems.length)"
+                    @refill-create="refillCreateFromItem(item)"
+                    @copy="copyItem(item)"
+                    @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
+                  />
+                </div>
+              </template>
+
+              <!-- 2. 运行中项 -->
+              <template v-for="(item, idx) in group.runningItems" :key="item.id">
+                <div :class="{ 'queue-group-item-sep': idx > 0 || group.reviewItems.length > 0 }">
+                  <PendingMailCard
+                    :item="item"
+                    scope="global"
+                    grouped
+                    :running="true"
+                    :can-run-now="false"
+                    :busy="busy"
+                    :hint-text="itemHintText(item)"
+                    @preview="openPreview(item)"
+                    @preview-ref="(refItem) => openPreview(item, [refItem], '')"
+                    @copy="copyItem(item)"
+                    @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
+                  />
+                </div>
+              </template>
+
+              <!-- 3. 同对话多条待发消息提示条与合并发送入口 -->
+              <div
+                v-if="group.queuedItems.length >= 2"
+                class="queue-group-merge-bar"
+              >
+                <span
+                  :style="{
+                    color: group.blockedByReview
+                      ? 'var(--m3-error)'
+                      : 'var(--m3-on-surface-variant)',
+                    fontWeight: group.blockedByReview ? 500 : 400,
+                  }"
+                >
+                  <template v-if="group.blockedByReview">
+                    还有 {{ group.queuedItems.length }} 条消息等待发送，先处理上方暂停的任务即可继续
+                  </template>
+                  <template v-else>
+                    同对话有 {{ group.queuedItems.length }} 条待发消息，建议打包一次发出以免漏掉补充说明
+                  </template>
+                </span>
+                <UiButton
+                  v-if="group.canMergeRun || group.blockedByReview"
+                  :variant="group.canMergeRun ? 'filled' : 'outlined'"
+                  size="sm"
+                  :disabled="busy || !group.canMergeRun"
+                  @click="mergeAndRunGroup(group)"
+                >
+                  一起发送 ({{ group.queuedItems.length }} 条)
+                </UiButton>
+              </div>
+
+              <!-- 4. 待发消息列表 -->
+              <template v-for="(item, idx) in group.queuedItems" :key="item.id">
+                <div
+                  :class="{
+                    'queue-group-item-sep':
+                      idx > 0 ||
+                      group.reviewItems.length > 0 ||
+                      group.runningItems.length > 0 ||
+                      group.queuedItems.length >= 2,
+                  }"
+                >
+                  <PendingMailCard
+                    :item="item"
+                    scope="global"
+                    grouped
+                    :queue-order="group.queuedItems.length >= 2 ? idx + 1 : undefined"
+                    :hide-single-run="group.queuedItems.length >= 2"
+                    :running="isItemRunning(item)"
+                    :can-run-now="canRunNow(item)"
+                    :busy="busy"
+                    :hint-text="itemHintText(item)"
+                    @preview="openPreview(item)"
+                    @preview-ref="(refItem) => openPreview(item, [refItem], '')"
+                    @run="runItem(item)"
+                    @cancel="cancelItem(item)"
+                    @copy="copyItem(item)"
+                    @copy-pull="copyPullPrompt(item)"
+                    @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
+                  />
+                </div>
+              </template>
+            </UiCard>
           </section>
         </div>
 
@@ -495,12 +744,14 @@ async function cancelItem(item: ContextMail) {
           key="history"
           :style="historyItems.length > 0 ? 'display: grid; gap: 12px; align-content: start; min-height: 244px' : 'display: grid; gap: 12px'"
         >
-          <div
+          <UiCard
             v-if="historyItems.length === 0"
-            style="padding: 28px 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
+            elevation="low"
+            shape="md"
+            class="dialog-empty-box is-roomy"
           >
             暂无历史发送记录
-          </div>
+          </UiCard>
           <PendingMailCard
             v-for="item in historyItems"
             :key="item.id"
@@ -513,7 +764,7 @@ async function cancelItem(item: ContextMail) {
             @preview="openPreview(item)"
             @preview-ref="(refItem) => openPreview(item, [refItem], '')"
             @copy="copyItem(item)"
-            @jump="jumpToConversation(item)"
+            @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
           />
         </div>
       </Transition>

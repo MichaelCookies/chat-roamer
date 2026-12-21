@@ -58,18 +58,20 @@ function onDocumentClick(event: MouseEvent) {
 function onKeyDown(event: KeyboardEvent) {
   if (!props.open || !props.closeOnEscape) return;
   if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
     emit("close");
   }
 }
 
 onMounted(() => {
   document.addEventListener("click", onDocumentClick);
-  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keydown", onKeyDown, true);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("click", onDocumentClick);
-  window.removeEventListener("keydown", onKeyDown);
+  window.removeEventListener("keydown", onKeyDown, true);
 });
 
 defineExpose({ anchorEl: anchorRef, surfaceEl: surfaceRef });

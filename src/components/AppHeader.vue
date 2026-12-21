@@ -73,8 +73,12 @@ const mcpTooltip = computed(() => {
 });
 
 const queueHintText = computed(() => {
+  const review = sources.needsReviewCount.value;
   const standby = sources.standbyCount.value;
   const pending = sources.pendingQueueCount.value;
+  if (review > 0) {
+    return `${review} 条已暂停需确认，共 ${pending} 个任务`;
+  }
   if (standby > 0 && pending > 0) return `${standby} 个待命、${pending} 个任务`;
   if (standby > 0) return `${standby} 个待命会话`;
   if (pending > 0) return `${pending} 个进行中任务`;
@@ -357,6 +361,7 @@ onBeforeUnmount(() => {
             <span
               v-if="sources.activeCollabCount.value > 0"
               class="header-queue-badge"
+              :class="{ 'is-alert': sources.needsReviewCount.value > 0 }"
             >
               {{ sources.activeCollabCount.value }}
             </span>

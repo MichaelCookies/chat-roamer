@@ -554,6 +554,10 @@
     line-height: 17px;
     text-align: center;
   }
+  .header-queue-badge.is-alert {
+    background-color: var(--m3-error);
+    color: var(--m3-on-error);
+  }
   .header-mcp-btn {
     display: inline-flex;
     align-items: center;

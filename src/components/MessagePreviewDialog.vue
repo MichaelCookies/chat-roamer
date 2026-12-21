@@ -5,6 +5,7 @@ import { messageBodyText } from "../../shared/text-utils";
 import { useSourcesStore } from "../stores/sources";
 import AppDialog from "./AppDialog.vue";
 import PluginIcon from "./PluginIcon.vue";
+import { UiCard, UiCodeBlock } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -103,17 +104,19 @@ watch(
 
       <section style="display: grid; gap: 8px">
         <strong style="font-size: 13.5px">1. 实际发送给目标助手的内容（混合传递格式）</strong>
-        <pre class="mcp-code-pre" style="background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); border-radius: var(--m3-shape-md); white-space: pre-wrap">{{ mixedPayload }}</pre>
+        <UiCodeBlock class="mcp-code-wrap" pre-class="msg-preview-pre" :code="mixedPayload" />
       </section>
 
       <section style="display: grid; gap: 10px">
         <strong style="font-size: 13.5px">2. 被引用轮次的原始正文详情</strong>
-        <div
+        <UiCard
           v-if="references.length === 0"
-          style="padding: 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
+          elevation="low"
+          shape="md"
+          class="dialog-empty-box is-compact"
         >
           未附带历史对话参考源
-        </div>
+        </UiCard>
         <div
           v-else-if="loadingDetails"
           style="padding: 16px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
@@ -126,10 +129,12 @@ watch(
             :key="`${refItem.source}:${refItem.conversationId}`"
             style="display: grid; gap: 8px"
           >
-            <div
+            <UiCard
               v-for="turnNum in refItem.turns"
               :key="turnNum"
-              style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 8px"
+              elevation="low"
+              shape="md"
+              class="msg-preview-turn-card"
             >
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
                 <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600">
@@ -139,7 +144,7 @@ watch(
                 <span style="font-size: 12px; color: var(--m3-primary); font-weight: 600">第 {{ turnNum }} 轮</span>
               </div>
               <pre style="margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.6; color: var(--m3-on-surface)">{{ turnTexts[refTurnKey(refItem.source, refItem.conversationId, turnNum)] }}</pre>
-            </div>
+            </UiCard>
           </div>
         </template>
       </section>

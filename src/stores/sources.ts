@@ -1,7 +1,12 @@
-import { computed, markRaw, reactive } from "vue";
-import { isPendingMail } from "../../shared/mail-status";
+import { computed, reactive } from "vue";
+import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import { toConversationSummary } from "../../shared/markdown-export";
 import { parseClientImportFile } from "../../shared/providers/client-importers";
+import {
+  clearSourceDetailCache as clearCachedDetails,
+  getCachedDetail,
+  setCachedDetail,
+} from "./detail-cache";
 import type {
   ArchiveListResponse,
   ClientConnectionsResponse,
@@ -47,8 +52,6 @@ import {
   updateClientConnection,
   updateSourcePlugin,
 } from "../lib/api";
-
-const MAX_DETAIL_CACHE_PER_SOURCE = 12;
 
 export interface SourceBucket {
   archiveDir: string;
@@ -118,100 +121,11 @@ const state = reactive<SourcesStoreState>({
   usageStats: null,
 });
 
-// 使用模块级非响应式 Map + markRaw + LRU 限制承载大型 ConversationDetail，避免深层 Proxy 膨胀
-const detailsCacheBySource = new Map<
-  SourceId,
-  Map<string, ConversationDetail>
->();
-
-function freezeHeavyDetail(raw: ConversationDetail): ConversationDetail {
-  return {
-    ...raw,
-    meta: reactive({
-      starred: Boolean(raw.meta.starred),
-      tags: [...raw.meta.tags],
-      note: raw.meta.note,
-    }),
-    messages: markRaw(raw.messages),
-    environmentInfo: markRaw(raw.environmentInfo),
-    citations: markRaw(raw.citations),
-    pendingInputs: markRaw(raw.pendingInputs),
-    ...(raw.rawMeta ? { rawMeta: markRaw(raw.rawMeta) } : {}),
-  };
-}
-
-function getSourceDetailCache(
-  sourceId: SourceId,
-): Map<string, ConversationDetail> {
-  let map = detailsCacheBySource.get(sourceId);
-  if (!map) {
-    map = new Map<string, ConversationDetail>();
-    detailsCacheBySource.set(sourceId, map);
-  }
-  return map;
-}
-
-function getCachedDetail(
-  sourceId: SourceId,
-  id: string,
-): ConversationDetail | undefined {
-  const map = detailsCacheBySource.get(sourceId);
-  if (!map) return undefined;
-  const hit = map.get(id);
-  if (!hit) return undefined;
-  map.delete(id);
-  map.set(id, hit);
-  return hit;
-}
-
-function setCachedDetail(
-  sourceId: SourceId,
-  id: string,
-  detail: ConversationDetail,
-  bucket: SourceBucket,
-): ConversationDetail {
-  const wrapped = freezeHeavyDetail(detail);
-  const map = getSourceDetailCache(sourceId);
-  map.delete(id);
-  map.set(id, wrapped);
-
-  let nonOverlayCount = 0;
-  for (const key of map.keys()) {
-    if (!bucket.localOverlayIds[key]) {
-      nonOverlayCount += 1;
-    }
-  }
-  if (nonOverlayCount > MAX_DETAIL_CACHE_PER_SOURCE) {
-    for (const key of map.keys()) {
-      if (nonOverlayCount <= MAX_DETAIL_CACHE_PER_SOURCE) break;
-      if (!bucket.localOverlayIds[key]) {
-        map.delete(key);
-        nonOverlayCount -= 1;
-      }
-    }
-  }
-  return wrapped;
-}
-
 function clearSourceDetailCache(
   sourceId: SourceId,
   preserveLocalOverlays = false,
 ): void {
-  if (!preserveLocalOverlays) {
-    detailsCacheBySource.delete(sourceId);
-    return;
-  }
-  const map = detailsCacheBySource.get(sourceId);
-  const bucket = state.buckets[sourceId];
-  if (!map || !bucket) {
-    detailsCacheBySource.delete(sourceId);
-    return;
-  }
-  for (const key of Array.from(map.keys())) {
-    if (!bucket.localOverlayIds[key]) {
-      map.delete(key);
-    }
-  }
+  clearCachedDetails(sourceId, preserveLocalOverlays, state.buckets[sourceId]);
 }
 
 function ensureBucket(sourceId: SourceId): SourceBucket {
@@ -298,6 +212,10 @@ export function useSourcesStore() {
   const pendingQueueCount = computed(
     () =>
       state.mailboxView?.items.filter((m) => isPendingMail(m)).length ?? 0,
+  );
+  const needsReviewCount = computed(
+    () =>
+      state.mailboxView?.items.filter((m) => isMailNeedsReview(m)).length ?? 0,
   );
   const standbyCount = computed(
     () => state.mailboxView?.standbySessions?.length ?? 0,
@@ -918,6 +836,7 @@ export function useSourcesStore() {
     collaborativePlugins,
     connectablePlugins,
     pendingQueueCount,
+    needsReviewCount,
     standbyCount,
     activeCollabCount,
     getPlugin,

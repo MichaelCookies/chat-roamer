@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { launchExternalUri, resolveExternalOpenAction } from "../../lib/external-open";
 import { useSourcesStore } from "../../stores/sources";
-import { UiAlert, UiButton, UiIcon, UiSpinner } from "../ui";
+import { UiAlert, UiButton, UiCard, UiIcon, UiSpinner } from "../ui";
 import type { CollabSide } from "./types";
 
 const props = defineProps<{
@@ -48,9 +48,11 @@ const masterExternalAction = computed(() =>
 </script>
 
 <template>
-  <div
+  <UiCard
     v-if="guideZeroSwitchMode"
-    style="padding: 16px 18px; border-radius: var(--m3-shape-lg); background-color: var(--m3-primary-container); color: var(--m3-on-primary-container); display: grid; gap: 10px"
+    elevation="none"
+    shape="lg"
+    class="collab-guide-card is-ready"
   >
     <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px">
       <UiIcon name="check-circle" :size="18" />
@@ -64,11 +66,13 @@ const masterExternalAction = computed(() =>
         改为在伙伴原窗口待命
       </UiButton>
     </div>
-  </div>
+  </UiCard>
 
-  <div
+  <UiCard
     v-else-if="isActiveStandbyReady"
-    style="padding: 16px 18px; border-radius: var(--m3-shape-lg); background-color: var(--m3-primary-container); color: var(--m3-on-primary-container); display: grid; gap: 8px"
+    elevation="none"
+    shape="lg"
+    class="collab-guide-card is-ready"
   >
     <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px">
       <UiIcon name="check-circle" :size="18" />
@@ -77,11 +81,13 @@ const masterExternalAction = computed(() =>
     <p style="margin: 0; font-size: 13px; line-height: 1.55">
       《{{ activeStandbyTarget.title }}》已进入后台挂起等待，其它对话发来的任务会直接被它认领处理。
     </p>
-  </div>
+  </UiCard>
 
-  <div
+  <UiCard
     v-else-if="isActiveStandbyTargetRunning"
-    style="padding: 16px 18px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 8px"
+    elevation="low"
+    shape="lg"
+    class="collab-guide-card"
   >
     <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--m3-primary)">
       <UiSpinner inline />
@@ -90,11 +96,13 @@ const masterExternalAction = computed(() =>
     <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant); line-height: 1.55">
       当前轮次完成后将由助手钩子自动接管并切入待命状态，无需手动去窗口发送启动口令。
     </p>
-  </div>
+  </UiCard>
 
-  <div
+  <UiCard
     v-else
-    style="padding: 16px 18px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 12px"
+    elevation="low"
+    shape="lg"
+    class="collab-guide-card"
   >
     <div style="display: grid; gap: 4px">
       <strong style="font-size: 14px">
@@ -105,9 +113,7 @@ const masterExternalAction = computed(() =>
       </p>
     </div>
 
-    <div
-      style="padding: 12px 14px; border-radius: var(--m3-shape-md); border: 1px solid var(--m3-outline-variant); background-color: var(--m3-surface); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; user-select: all"
-    >{{ guideLaunchPrompt }}</div>
+    <div class="collab-prompt-box">{{ guideLaunchPrompt }}</div>
 
     <UiAlert v-if="showPermissionWaitHint" tone="info" style="font-size: 12.5px">
       待命配置已被读取，但尚未检测到助手开始等待连接，请检查对应助手窗口是否有待确认的工具授权提示。
@@ -134,11 +140,13 @@ const masterExternalAction = computed(() =>
         <span>{{ activeQueuedStandbyMail ? "等待助手触发进入待命…" : "正在检测助手待命状态…" }}</span>
       </span>
     </div>
-  </div>
+  </UiCard>
 
-  <div
+  <UiCard
     v-if="guideMasterSide"
-    style="padding: 14px 16px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: grid; gap: 8px"
+    elevation="low"
+    shape="md"
+    class="collab-guide-card is-compact"
   >
     <strong style="font-size: 13.5px">
       主控派活方：{{ sources.getPluginLabel(guideMasterSide.source) }} 《{{ guideMasterSide.title }}》
@@ -165,5 +173,5 @@ const masterExternalAction = computed(() =>
         <span>{{ masterCopiedFlag ? "已复制主控启动指令" : (hasInitialTask ? "复制主控启动指令" : "复制主控拉取指令（备用）") }}</span>
       </UiButton>
     </div>
-  </div>
+  </UiCard>
 </template>

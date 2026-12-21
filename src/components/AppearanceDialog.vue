@@ -495,8 +495,8 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               class="theme-color-swatch-btn"
               :active="theme.activeThemeId.value === pkg.id"
               :style="{
-                backgroundColor: pkg.palette[theme.resolvedVariant.value].primary,
-                color: pkg.palette[theme.resolvedVariant.value]['on-primary'],
+                '--swatch-bg': pkg.palette[theme.resolvedVariant.value].primary,
+                '--swatch-fg': pkg.palette[theme.resolvedVariant.value]['on-primary'],
               }"
               @click="
                 confirmingRemovePackId = null;

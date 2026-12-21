@@ -231,7 +231,7 @@ function submitSelection() {
             as="button"
             selectable
             :selected="activeKey === convKey(item.source, item.id)"
-            style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px"
+            style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px"
             @click="selectConversation(item)"
           >
             <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
@@ -268,7 +268,7 @@ function submitSelection() {
               :selected="isTurnSelected(turn.turnNumber)"
               role="checkbox"
               :aria-checked="isTurnSelected(turn.turnNumber)"
-              style="min-width: 0; width: 100%; flex-shrink: 0; padding: 12px 14px; border-radius: var(--m3-shape-md); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px"
+              style="min-width: 0; width: 100%; flex-shrink: 0; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px"
               @click="toggleTurn(turn.turnNumber)"
             >
               <strong style="font-size: 13px">{{ turn.title }}</strong>

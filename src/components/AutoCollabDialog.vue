@@ -483,7 +483,7 @@ async function handleStopStandby() {
               as="button"
               selectable
               :selected="mode === 'single'"
-              style="padding: 12px 14px; border-radius: var(--m3-shape-md); text-align: left; display: grid; gap: 4px"
+              style="padding: 12px 14px; text-align: left; display: grid; gap: 4px"
               @click="mode = 'single'"
             >
               <strong style="font-size: 13.5px">单会话自动待命</strong>
@@ -493,7 +493,7 @@ async function handleStopStandby() {
               as="button"
               selectable
               :selected="mode === 'paired'"
-              style="padding: 12px 14px; border-radius: var(--m3-shape-md); text-align: left; display: grid; gap: 4px"
+              style="padding: 12px 14px; text-align: left; display: grid; gap: 4px"
               @click="mode = 'paired'"
             >
               <strong style="font-size: 13.5px">双对话结对往返</strong>

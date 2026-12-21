@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
         alt=""
         width="48"
         height="48"
-        style="width: 48px; height: 48px; border-radius: var(--m3-shape-md); display: block; flex-shrink: 0"
+        class="brand-logo-img brand-logo-img--48"
         aria-hidden="true"
       />
       <h1 class="viewport-guard-title">仅支持桌面与平板视口</h1>

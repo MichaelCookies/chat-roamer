@@ -60,8 +60,10 @@ const visiblePartners = computed(() =>
 
 <template>
   <section style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0">
-    <div
-      style="padding: 12px 14px; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
+    <UiCard
+      elevation="low"
+      shape="md"
+      class="collab-role-summary"
     >
       <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; flex: 1 1 0; font-size: 12.5px">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
@@ -89,7 +91,7 @@ const visiblePartners = computed(() =>
         <UiIcon name="swap" :size="15" />
         <span>互换角色</span>
       </UiButton>
-    </div>
+    </UiCard>
 
     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
       <UiSegmented size="sm" label="按伙伴来源筛选">
@@ -124,19 +126,21 @@ const visiblePartners = computed(() =>
     </div>
 
     <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0">
-      <div
+      <UiCard
         v-if="filteredPartners.length === 0"
-        style="padding: 20px; text-align: center; font-size: 12.5px; color: var(--m3-on-surface-variant); border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low)"
+        elevation="low"
+        shape="md"
+        class="dialog-empty-box is-compact"
       >
         未找到可用的本地助手对话
-      </div>
+      </UiCard>
       <UiCard
         v-for="item in visiblePartners"
         :key="convKey(item.source, item.id)"
         as="button"
         selectable
         :selected="selectedPartnerKey === convKey(item.source, item.id)"
-        style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; border-radius: var(--m3-shape-md); text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px"
+        style="min-width: 0; width: 100%; flex-shrink: 0; padding: 10px 12px; text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px"
         @click="emit('update:selectedPartnerKey', convKey(item.source, item.id))"
       >
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0">

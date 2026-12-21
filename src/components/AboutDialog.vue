@@ -64,7 +64,7 @@ async function openDataDir() {
           alt=""
           width="52"
           height="52"
-          style="width: 52px; height: 52px; border-radius: var(--m3-shape-md); display: block; flex-shrink: 0"
+          class="brand-logo-img brand-logo-img--52"
           aria-hidden="true"
         />
         <div style="display: grid; gap: 3px; min-width: 0">
@@ -89,13 +89,13 @@ async function openDataDir() {
           <span style="color: var(--m3-on-surface-variant)">已装对话来源</span>
           <span style="font-weight: 500">{{ installedSourcesLabel }}</span>
         </div>
-        <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+        <div class="about-info-divider" />
         <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap">
           <span style="color: var(--m3-on-surface-variant)">数据处理方式</span>
           <span style="font-weight: 500">本地只读解析，零云端上传</span>
         </div>
         <template v-if="PRODUCT.repositoryUrl">
-          <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+          <div class="about-info-divider" />
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
             <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">开源仓库</span>
             <a
@@ -115,7 +115,7 @@ async function openDataDir() {
           </div>
         </template>
         <template v-if="storageInfo">
-          <div style="height: 1px; background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent)" />
+          <div class="about-info-divider" />
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
             <span style="color: var(--m3-on-surface-variant); flex-shrink: 0">本地数据目录</span>
             <div style="display: inline-flex; align-items: center; gap: 10px; min-width: 0">

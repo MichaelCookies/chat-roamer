@@ -2,11 +2,16 @@
 import { computed, ref, watch } from "vue";
 import { isMailNeedsReview } from "../../shared/mail-status";
 import type { ContextMail, MailReference } from "../../shared/types";
-import type { IconName } from "../icons";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
-import { formatMailOriginLabel, resolveMailTargetTitle } from "../lib/mail-display";
+import {
+  extractMailHeadline,
+  extractMailRestExcerpt,
+  formatClockTime,
+  formatMailOriginLabel,
+  resolveMailTargetTitle,
+} from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
-import { UiAvatar, UiButton, UiChip, UiIcon, UiSpinner } from "./ui";
+import { UiAlert, UiAvatar, UiButton, UiCard, UiChip, UiIcon, UiSpinner } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -18,10 +23,18 @@ const props = withDefaults(
     hintText: string;
     sourceUri?: string;
     cardClass?: string;
+    grouped?: boolean;
+    queueOrder?: number;
+    blockedQueuedCount?: number;
+    hideSingleRun?: boolean;
   }>(),
   {
     sourceUri: "",
     cardClass: "",
+    grouped: false,
+    queueOrder: undefined,
+    blockedQueuedCount: 0,
+    hideSingleRun: false,
   },
 );
 
@@ -40,9 +53,13 @@ const emit = defineEmits<{
 
 const sources = useSourcesStore();
 const confirmingDanger = ref(false);
+const confirmingRetry = ref(false);
 
 const needsReview = computed(() => isMailNeedsReview(props.item));
 const isQueued = computed(() => props.item.status === "queued" && !needsReview.value);
+const isBlockedByReview = computed(
+  () => isQueued.value && props.item.waitReasonCode === "blocked_by_review",
+);
 const isHistory = computed(
   () => props.item.status === "delivered" || props.item.status === "cancelled",
 );
@@ -51,58 +68,102 @@ watch(
   () => [props.item.id, props.running, needsReview.value] as const,
   () => {
     confirmingDanger.value = false;
+    confirmingRetry.value = false;
   },
 );
 
 const originLabel = computed(() =>
   formatMailOriginLabel(props.item, sources.state.plugins),
 );
-const resolvedTitle = computed(() =>
+const createdClock = computed(() => formatClockTime(props.item.createdAt));
+const resolvedTargetTitle = computed(() =>
   resolveMailTargetTitle(props.item, (sourceId) => sources.getBucket(sourceId).items),
 );
+const headline = computed(() => extractMailHeadline(props.item.content));
+const cleanedBody = computed(() => extractMailRestExcerpt(props.item.content));
+const showSeparateBody = computed(() => Boolean(cleanedBody.value));
 
-const statusText = computed(() => {
-  if (props.running) return props.item.isNewConversation ? "新建中" : "运行中";
-  if (needsReview.value) return props.item.isNewConversation ? "新建待核对" : "续跑待核对";
-  if (props.item.status === "queued") return "等待发送";
-  if (props.item.status === "delivered") {
-    return props.item.deliveredBy === "cli" ? "执行完成" : "已发送";
+const statusBadge = computed<{
+  label: string;
+  tone: "neutral" | "primary" | "error";
+}>(() => {
+  if (props.running) {
+    return {
+      label: props.item.isNewConversation ? "新建中" : "运行中",
+      tone: "primary",
+    };
   }
-  return "已取消";
+  if (needsReview.value) {
+    if (props.item.isNewConversation) {
+      return { label: "新建中断，需确认", tone: "error" };
+    }
+    if (props.item.timeoutKind === "hard_cap") {
+      return { label: "运行满 90 分钟，需确认", tone: "error" };
+    }
+    if (props.item.timeoutKind === "idle") {
+      return { label: "长时间无进展，需确认", tone: "error" };
+    }
+    return { label: "已暂停，需确认", tone: "error" };
+  }
+  if (isQueued.value) {
+    return {
+      label: isBlockedByReview.value ? "暂停等待" : "等待发送",
+      tone: "neutral",
+    };
+  }
+  if (props.item.status === "delivered") {
+    return {
+      label: props.item.deliveredBy === "cli" ? "已完成" : "已发送",
+      tone: "neutral",
+    };
+  }
+  return { label: "已撤销", tone: "neutral" };
 });
 
-const statusColor = computed(() => {
-  if (needsReview.value) return "var(--m3-error)";
-  if (props.running) return "var(--m3-primary)";
+const statusTextColor = computed(() => {
+  if (statusBadge.value.tone === "error") return "var(--m3-error)";
+  if (statusBadge.value.tone === "primary") return "var(--m3-primary)";
   return "var(--m3-on-surface-variant)";
 });
 
-const statusWeight = computed(() =>
-  needsReview.value || props.running ? 600 : 500,
+const statusFontWeight = computed(() =>
+  statusBadge.value.tone === "neutral" ? 500 : 600,
 );
 
-const cardSurfaceStyle = computed(() => {
-  if (props.cardClass) {
-    return "padding: 12px 16px; display: grid; gap: 8px";
+const metaLine = computed(() => {
+  const parts: string[] = [];
+  if (props.scope === "global" && !props.grouped) {
+    parts.push(resolvedTargetTitle.value);
   }
-  if (needsReview.value) {
-    return "padding: 14px 16px; border-radius: var(--m3-shape-lg); background-color: color-mix(in srgb, var(--m3-error-container) 28%, var(--m3-surface-container-low)); border: 1px solid color-mix(in srgb, var(--m3-error) 36%, var(--m3-outline-variant)); display: grid; gap: 8px";
+  parts.push(originLabel.value);
+  if (createdClock.value) parts.push(createdClock.value);
+  if (
+    isQueued.value &&
+    props.item.waitReasonText &&
+    props.item.waitReasonCode !== "ready" &&
+    !(props.grouped && props.queueOrder && isBlockedByReview.value)
+  ) {
+    parts.push(props.item.waitReasonText);
   }
-  return "padding: 14px 16px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 0; display: grid; gap: 8px";
+  return parts.join("  ");
+});
+
+const reviewNoticeText = computed(() => {
+  if (!needsReview.value) return "";
+  const base =
+    props.hintText ||
+    (props.item.timeoutKind === "hard_cap"
+      ? "连续运行已达 90 分钟上限，已暂停等待。请先打开原对话确认是否已完成，避免重复执行。"
+      : "长时间没有新进展，已暂停等待。请先打开原对话确认结果，避免重复执行。");
+  if (props.blockedQueuedCount > 0 && !base.includes("暂未发出")) {
+    return `${base} 下方还有 ${props.blockedQueuedCount} 条消息暂未发出。`;
+  }
+  return base;
 });
 
 const hintIsError = computed(
-  () => needsReview.value || (props.item.status === "queued" && Boolean(props.item.lastError)),
+  () => needsReview.value || (isQueued.value && Boolean(props.item.lastError)),
 );
-
-interface CardAction {
-  key: string;
-  label: string;
-  icon?: IconName;
-  tone?: "primary" | "danger" | "neutral";
-  disabled?: boolean;
-  onClick?: () => void;
-}
 
 const externalTargetAction = computed(() =>
   resolveExternalOpenAction(sources.getPlugin(props.item.targetSource), {
@@ -112,120 +173,13 @@ const externalTargetAction = computed(() =>
   }),
 );
 
-function buildTargetOpenAction(): CardAction | null {
-  if (props.scope === "current") {
-    const ext = externalTargetAction.value;
-    if (!ext) return null;
-    return {
-      key: "open-external",
-      label: ext.label,
-      icon: "external-link",
-      onClick: () => {
-        void launchExternalUri(ext.url);
-      },
-    };
-  }
-  if (props.scope === "global" && props.item.targetConversationId) {
-    return {
-      key: "jump",
-      label: "查看对话",
-      icon: "chat",
-      onClick: () => emit("jump"),
-    };
-  }
-  return null;
+function handleOpenExternal() {
+  const ext = externalTargetAction.value;
+  if (ext) void launchExternalUri(ext.url);
 }
 
-const cardActions = computed<CardAction[]>(() => {
-  const actions: CardAction[] = [];
-  if (props.running) {
-    actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
-    if (props.scope === "global" && props.item.targetConversationId) {
-      actions.push({ key: "jump", label: "查看对话", icon: "chat", onClick: () => emit("jump") });
-    }
-    return actions;
-  }
-
-  if (needsReview.value) {
-    if (props.item.isNewConversation) {
-      if (!props.item.targetConversationId) {
-        actions.push({
-          key: "refill",
-          label: "重新填入新建",
-          tone: "primary",
-          disabled: props.busy,
-          onClick: () => emit("refill-create"),
-        });
-      } else {
-        const openAct = buildTargetOpenAction();
-        if (openAct) actions.push({ ...openAct, tone: "primary" });
-        actions.push({
-          key: "done",
-          label: "标记已完成",
-          disabled: props.busy,
-          onClick: () => emit("resolve-review", "done"),
-        });
-      }
-      actions.push({ key: "copy", label: "复制正文", onClick: () => emit("copy") });
-      return actions;
-    }
-
-    if (props.canRunNow) {
-      actions.push({
-        key: "retry",
-        label: "重试",
-        tone: "primary",
-        disabled: props.busy,
-        onClick: () => emit("retry-review"),
-      });
-    } else {
-      const openAct = buildTargetOpenAction();
-      if (openAct) actions.push({ ...openAct, tone: "primary" });
-    }
-    actions.push({
-      key: "done",
-      label: "标记已完成",
-      disabled: props.busy,
-      onClick: () => emit("resolve-review", "done"),
-    });
-    actions.push({ key: "copy", label: "复制正文", onClick: () => emit("copy") });
-    return actions;
-  }
-
-  if (isQueued.value) {
-    if (props.canRunNow) {
-      actions.push({
-        key: "run",
-        label: "立即运行",
-        tone: "primary",
-        disabled: props.busy,
-        onClick: () => emit("run"),
-      });
-    } else {
-      actions.push({
-        key: "copy-pull",
-        label: "复制拉取指令",
-        tone: "primary",
-        onClick: () => emit("copy-pull"),
-      });
-      const openAct = buildTargetOpenAction();
-      if (openAct) actions.push(openAct);
-    }
-    actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
-    return actions;
-  }
-
-  if (isHistory.value) {
-    actions.push({ key: "preview", label: "查看全文", onClick: () => emit("preview") });
-    actions.push({ key: "copy", label: "复制正文", onClick: () => emit("copy") });
-    if (props.scope === "global" && props.item.targetConversationId) {
-      actions.push({ key: "jump", label: "查看对话", icon: "chat", onClick: () => emit("jump") });
-    }
-  }
-  return actions;
-});
-
 function handleDangerClick() {
+  confirmingRetry.value = false;
   if (!confirmingDanger.value) {
     confirmingDanger.value = true;
     return;
@@ -234,159 +188,233 @@ function handleDangerClick() {
   if (needsReview.value) emit("resolve-review", "cancel");
   else emit("cancel");
 }
+
+function handleRetryClick() {
+  confirmingDanger.value = false;
+  if (!confirmingRetry.value) {
+    confirmingRetry.value = true;
+    return;
+  }
+  confirmingRetry.value = false;
+  emit("retry-review");
+}
 </script>
 
 <template>
-  <article :class="cardClass" :style="cardSurfaceStyle">
-    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; flex-wrap: wrap">
-      <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 0; overflow: hidden">
-        <template v-if="scope === 'global'">
-          <UiAvatar kind="plugin" :plugin-id="item.targetSource" :size="16" style="flex-shrink: 0" />
-          <strong style="min-width: 0; font-size: 14px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
-            {{ resolvedTitle }}
-          </strong>
-        </template>
-        <template v-else>
-          <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; flex-shrink: 0">
-            <UiIcon v-if="item.origin === 'mcp'" name="link" :size="14" />
-            <span>{{ originLabel }}</span>
-          </span>
-          <span class="reader-meta-divider" />
-          <span
-            style="display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; flex-shrink: 0"
-            :style="{ color: statusColor, fontWeight: statusWeight }"
+  <UiCard
+    as="article"
+    :elevation="grouped ? 'none' : 'low'"
+    shape="lg"
+    :class="['pending-mail-card', { 'is-grouped': grouped, 'is-review': needsReview }, cardClass]"
+  >
+    <!-- 顶栏：任务内容主标题 + 来源时间副标题 | 右侧独立状态标签 -->
+    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0">
+      <div style="display: grid; gap: 3px; min-width: 0; flex: 1 1 0">
+        <div style="display: flex; align-items: center; gap: 7px; min-width: 0">
+          <UiAvatar
+            v-if="scope === 'global' && !grouped"
+            kind="plugin"
+            :plugin-id="item.targetSource"
+            :size="15"
+            style="flex-shrink: 0"
+          />
+          <strong
+            style="
+              min-width: 0;
+              font-size: 13.5px;
+              line-height: 1.4;
+              color: var(--m3-on-surface);
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+            "
+            :title="headline"
           >
-            <UiSpinner v-if="running" inline />
-            <span>{{ statusText }}</span>
-          </span>
-        </template>
-      </div>
-
-      <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0; font-size: 12.5px; flex-wrap: wrap">
-        <span
-          v-if="scope === 'global'"
-          style="color: var(--m3-on-surface-variant); white-space: nowrap"
+            <template v-if="queueOrder">{{ queueOrder }}. </template>{{ headline }}
+          </strong>
+        </div>
+        <div
+          style="
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--m3-on-surface-variant);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          "
         >
-          {{ originLabel }}
-        </span>
-        <template v-if="scope === 'current'">
-          <template v-for="act in cardActions" :key="act.key">
-            <UiButton
-              variant="ghost"
-              :tone="act.tone ?? 'neutral'"
-              :disabled="act.disabled"
-              @click.stop="act.onClick?.()"
-            >
-              <UiIcon v-if="act.icon" :name="act.icon" :size="14" />
-              <span>{{ act.label }}</span>
-            </UiButton>
-          </template>
-          <template v-if="(isQueued || needsReview) && !running && !isHistory">
-            <UiButton
-              variant="ghost"
-              tone="danger"
-              :disabled="busy"
-              @click.stop="handleDangerClick"
-            >
-              {{ confirmingDanger ? (needsReview ? "确认放弃？" : "确认撤销？") : (needsReview ? "放弃" : "撤销") }}
-            </UiButton>
-            <UiButton
-              v-if="confirmingDanger"
-              variant="ghost"
-              @click.stop="confirmingDanger = false"
-            >
-              取消
-            </UiButton>
-          </template>
-        </template>
+          {{ metaLine }}
+        </div>
       </div>
-    </div>
 
-    <div
-      v-if="scope === 'global'"
-      style="display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12.5px"
-    >
       <span
-        style="display: inline-flex; align-items: center; gap: 6px; white-space: nowrap"
-        :style="{ color: statusColor, fontWeight: statusWeight }"
+        style="
+          flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 12px;
+          line-height: 1.4;
+          white-space: nowrap;
+        "
+        :style="{ color: statusTextColor, fontWeight: statusFontWeight }"
       >
         <UiSpinner v-if="running" inline />
-        <span>{{ statusText }}</span>
+        <span>{{ statusBadge.label }}</span>
       </span>
-      <template v-for="act in cardActions" :key="act.key">
-        <UiButton
-          variant="ghost"
-          :tone="act.tone ?? 'neutral'"
-          :disabled="act.disabled"
-          @click.stop="act.onClick?.()"
-        >
-          <UiIcon v-if="act.icon" :name="act.icon" :size="14" />
-          <span>{{ act.label }}</span>
-        </UiButton>
-      </template>
-      <template v-if="(isQueued || needsReview) && !running && !isHistory">
-        <UiButton
-          variant="ghost"
-          tone="danger"
-          :disabled="busy"
-          @click.stop="handleDangerClick"
-        >
-          {{ confirmingDanger ? (needsReview ? "确认放弃？" : "确认撤销？") : (needsReview ? "放弃" : "撤销") }}
-        </UiButton>
-        <UiButton
-          v-if="confirmingDanger"
-          variant="ghost"
-          @click.stop="confirmingDanger = false"
-        >
-          取消
-        </UiButton>
-      </template>
     </div>
 
-    <div style="min-width: 0; display: grid; gap: 8px">
-      <p class="pending-mail-excerpt">
-        {{ item.content }}
-      </p>
+    <!-- 正文摘要（已清洗裸 Markdown 标记） -->
+    <p v-if="showSeparateBody" class="pending-mail-excerpt">
+      {{ cleanedBody }}
+    </p>
 
-      <div
-        v-if="hintText && hintIsError"
-        role="status"
-        style="
-          padding: 8px 12px;
-          border-radius: var(--m3-shape-md);
-          background-color: color-mix(in srgb, var(--m3-error-container) 45%, var(--m3-surface-container-low));
-          border: 1px solid color-mix(in srgb, var(--m3-error) 28%, transparent);
-          font-size: 12px;
-          line-height: 1.5;
-          color: var(--m3-error);
-          word-break: break-word;
-        "
-      >
-        {{ hintText }}
-      </div>
-    </div>
-
-    <div
-      v-if="item.references?.length || (hintText && !hintIsError)"
-      style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap"
+    <!-- 需确认或上次失败提示条 -->
+    <UiAlert
+      v-if="needsReview && reviewNoticeText"
+      tone="error"
+      role="status"
+      class="pending-mail-alert"
     >
-      <div v-if="item.references?.length" class="ui-chip-row">
-        <UiChip
-          v-for="refItem in item.references"
-          :key="`${refItem.source}:${refItem.conversationId}:${refItem.turns.join(',')}`"
-          variant="ref"
-          @click="emit('preview-ref', refItem)"
-        >
-          <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
-          <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
-        </UiChip>
-      </div>
-      <span
-        v-if="hintText && !hintIsError"
-        style="font-size: 12px; color: var(--m3-on-surface-variant)"
+      {{ reviewNoticeText }}
+    </UiAlert>
+    <UiAlert
+      v-else-if="hintText && hintIsError"
+      tone="error"
+      role="status"
+      class="pending-mail-alert"
+    >
+      {{ hintText }}
+    </UiAlert>
+
+    <!-- 参考对话胶囊 -->
+    <div v-if="item.references?.length" class="ui-chip-row">
+      <UiChip
+        v-for="refItem in item.references"
+        :key="`${refItem.source}:${refItem.conversationId}:${refItem.turns.join(',')}`"
+        variant="ref"
+        @click="emit('preview-ref', refItem)"
       >
-        {{ hintText }}
-      </span>
+        <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="14" />
+        <span>{{ refItem.title }} 第 {{ refItem.turns.join(", ") }} 轮</span>
+      </UiChip>
     </div>
-  </article>
+
+    <!-- 底栏操作区：与状态彻底分离；左低频辅助动作，右安全主动作 -->
+    <div class="pending-mail-footer">
+      <!-- 左侧辅助操作 -->
+      <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap">
+        <UiButton variant="ghost" @click.stop="emit('preview')">
+          查看全文
+        </UiButton>
+
+        <UiButton
+          v-if="needsReview || isHistory"
+          variant="ghost"
+          @click.stop="emit('copy')"
+        >
+          复制内容
+        </UiButton>
+
+        <UiButton
+          v-if="scope === 'global' && !grouped && item.targetConversationId"
+          variant="ghost"
+          @click.stop="emit('jump')"
+        >
+          <UiIcon name="chat" :size="14" />
+          <span>打开原对话</span>
+        </UiButton>
+        <UiButton
+          v-else-if="scope === 'current' && externalTargetAction && !running && !isHistory"
+          variant="ghost"
+          @click.stop="handleOpenExternal"
+        >
+          <UiIcon name="external-link" :size="14" />
+          <span>{{ externalTargetAction.label }}</span>
+        </UiButton>
+
+        <!-- 需确认时的“重新发送”降权放左侧，并加二次确认防误触重复开工 -->
+        <template v-if="needsReview && !item.isNewConversation && canRunNow">
+          <UiButton
+            variant="ghost"
+            :tone="confirmingRetry ? 'danger' : 'neutral'"
+            :disabled="busy"
+            @click.stop="handleRetryClick"
+          >
+            {{ confirmingRetry ? "确认重新发送？" : "重新发送" }}
+          </UiButton>
+          <UiButton
+            v-if="confirmingRetry"
+            variant="ghost"
+            @click.stop="confirmingRetry = false"
+          >
+            取消
+          </UiButton>
+        </template>
+
+        <!-- 撤销 / 放弃（二次确认） -->
+        <template v-if="(isQueued || needsReview) && !running && !isHistory">
+          <UiButton
+            variant="ghost"
+            tone="danger"
+            :disabled="busy"
+            @click.stop="handleDangerClick"
+          >
+            {{ confirmingDanger ? (needsReview ? "确认放弃？" : "确认撤销？") : (needsReview ? "放弃" : "撤销") }}
+          </UiButton>
+          <UiButton
+            v-if="confirmingDanger"
+            variant="ghost"
+            @click.stop="confirmingDanger = false"
+          >
+            取消
+          </UiButton>
+        </template>
+      </div>
+
+      <!-- 右侧安全主动作 -->
+      <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
+        <template v-if="needsReview">
+          <UiButton
+            v-if="item.isNewConversation && !item.targetConversationId"
+            variant="filled"
+            size="sm"
+            :disabled="busy"
+            @click.stop="emit('refill-create')"
+          >
+            重新填入新建
+          </UiButton>
+          <UiButton
+            v-else
+            variant="filled"
+            size="sm"
+            :disabled="busy"
+            @click.stop="emit('resolve-review', 'done')"
+          >
+            {{ blockedQueuedCount > 0 ? "确认已完成，继续下一条" : "确认已完成" }}
+          </UiButton>
+        </template>
+
+        <template v-else-if="isQueued && !running">
+          <UiButton
+            v-if="canRunNow && !hideSingleRun && !isBlockedByReview"
+            variant="ghost"
+            tone="primary"
+            :disabled="busy"
+            @click.stop="emit('run')"
+          >
+            立即发送
+          </UiButton>
+          <UiButton
+            v-else-if="!canRunNow && !isBlockedByReview"
+            variant="ghost"
+            tone="primary"
+            @click.stop="emit('copy-pull')"
+          >
+            复制拉取口令
+          </UiButton>
+        </template>
+      </div>
+    </div>
+  </UiCard>
 </template>

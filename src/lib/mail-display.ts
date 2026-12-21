@@ -1,4 +1,13 @@
 import type { ContextMail } from "../../shared/types";
+export {
+  extractMailHeadline,
+  extractMailRestExcerpt,
+  formatClockTime,
+  formatTargetProgressSummary,
+  isBoilerplatePullTitle,
+  resolveMailTargetTitle,
+  stripMarkdownForPreview,
+} from "../../shared/mail-display";
 
 export interface PluginNameRef {
   id: string;
@@ -57,26 +66,4 @@ export function formatMailOriginLabel(
     return formatPluginClientName(raw, plugins);
   }
   return item.origin === "mcp" ? "外部 AI 派发" : "手动追加";
-}
-
-/**
- * 解析跨助手任务的目标对话标题：缺省或等于原始会话 UUID 时自动反查本地已加载会话标题。
- */
-export function resolveMailTargetTitle(
-  item: Pick<ContextMail, "targetSource" | "targetTitle" | "targetConversationId" | "targetCwd">,
-  getItems: (sourceId: string) => ReadonlyArray<{ id: string; title: string }>,
-): string {
-  const convId = item.targetConversationId?.trim() || "";
-  const explicit = item.targetTitle?.trim() || "";
-  if (explicit && (!convId || explicit.toLowerCase() !== convId.toLowerCase())) {
-    return explicit;
-  }
-  if (convId) {
-    const matched = getItems(item.targetSource).find(
-      (it) => it.id.toLowerCase() === convId.toLowerCase(),
-    );
-    if (matched?.title?.trim()) return matched.title.trim();
-    return convId;
-  }
-  return item.targetCwd || item.targetSource;
 }

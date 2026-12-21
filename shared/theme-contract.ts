@@ -342,6 +342,8 @@ export const ALL_DECLARED_CSS_VARS: ReadonlySet<string> = new Set([
 export const ALLOWED_SCOPED_CSS_VARS: ReadonlySet<string> = new Set([
   "--reading-font-size",
   "--model-card-base-w",
+  "--swatch-bg",
+  "--swatch-fg",
 ]);
 
 export type ThemeContractErrorCode =

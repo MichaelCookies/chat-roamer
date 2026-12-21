@@ -9,7 +9,15 @@ import type {
 import { ApiError, fetchActiveTasks } from "../lib/api";
 import { useSourcesStore } from "../stores/sources";
 import ClientRestartDialog from "./ClientRestartDialog.vue";
-import { UiAvatar, UiButton, UiSettingGroup } from "./ui";
+import {
+  UiAvatar,
+  UiButton,
+  UiFlyout,
+  UiIcon,
+  UiIconButton,
+  UiMenuItem,
+  UiSettingGroup,
+} from "./ui";
 
 const props = defineProps<{
   assistantList: Array<{ id: Harness; name: string }>;
@@ -28,6 +36,7 @@ const emit = defineEmits<{
 }>();
 
 const sources = useSourcesStore();
+const openMenuId = ref<string>("");
 
 const clientRestartState = ref<{
   open: boolean;
@@ -36,10 +45,9 @@ const clientRestartState = ref<{
   mode: "lock" | "reload";
   busy: boolean;
   lockedFile: string;
-  runningProcessNames: string[];
   canRestartClient: boolean;
   feedbackError: string;
-  suggestForce: boolean;
+  forceFallback: boolean;
   activeProbe: ActiveTaskProbe | null;
   retryManualFn: (() => Promise<void>) | null;
 }>({
@@ -49,10 +57,9 @@ const clientRestartState = ref<{
   mode: "reload",
   busy: false,
   lockedFile: "",
-  runningProcessNames: [],
   canRestartClient: false,
   feedbackError: "",
-  suggestForce: false,
+  forceFallback: false,
   activeProbe: null,
   retryManualFn: null,
 });
@@ -64,11 +71,8 @@ async function openClientRestartDialog(options: {
   lockError?: ClientFileLockDetails;
   retryManualFn?: (() => Promise<void>) | null;
 }) {
+  openMenuId.value = "";
   const info = props.clients?.[options.harness];
-  const lockProcesses = options.lockError?.runningProcesses.map((p) => p.name) ?? [];
-  const runningProcessNames = Array.from(
-    new Set([...lockProcesses, ...(info?.runningProcessNames ?? [])]),
-  );
   let activeProbe: ActiveTaskProbe | null = null;
   try {
     activeProbe = await fetchActiveTasks();
@@ -82,11 +86,10 @@ async function openClientRestartDialog(options: {
     mode: options.mode,
     busy: false,
     lockedFile: options.lockError?.lockedFile || "",
-    runningProcessNames,
     canRestartClient:
       options.lockError?.canRestartClient ?? Boolean(info?.canRestartClient),
     feedbackError: "",
-    suggestForce: false,
+    forceFallback: options.mode === "lock",
     activeProbe,
     retryManualFn: options.retryManualFn ?? null,
   };
@@ -125,7 +128,7 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
     });
     if (!result.ok) {
       clientRestartState.value.feedbackError = result.message;
-      clientRestartState.value.suggestForce = result.stillRunningPids.length > 0;
+      clientRestartState.value.forceFallback = true;
       return;
     }
     clientRestartState.value.open = false;
@@ -133,8 +136,10 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
     emit("notice", result.message);
   } catch (err) {
     if (err instanceof ApiError && err.code === "CLIENT_FILE_LOCKED") {
+      clientRestartState.value.mode = "lock";
+      clientRestartState.value.lockedFile = err.lockError?.lockedFile || "";
+      clientRestartState.value.forceFallback = true;
       clientRestartState.value.feedbackError = err.message;
-      clientRestartState.value.suggestForce = true;
     } else {
       clientRestartState.value.feedbackError =
         err instanceof Error ? err.message : String(err);
@@ -145,6 +150,7 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
 }
 
 async function handleClientToggle(harness: Harness, label: string) {
+  openMenuId.value = "";
   const isConnected = Boolean(props.clients?.[harness]?.connected);
   const action: "install" | "uninstall" = isConnected ? "uninstall" : "install";
   const execute = async () => {
@@ -158,8 +164,8 @@ async function handleClientToggle(harness: Harness, label: string) {
         emit(
           "notice",
           nextStatus?.healthState === "needs_reload"
-            ? `已写入 ${label} 配置，检测到软件正在运行，点击「重启生效」即可加载新版 MCP 工具。`
-            : `已按 ${label} 官方格式写入接入与自动接收配置，启动对应软件后自动握手。`,
+            ? `已写入 ${label} 配置，重启 ${label} 后生效。`
+            : `已完成 ${label} 连接配置，打开对应软件后自动连接。`,
         );
       } else {
         emit("notice", `已断开 ${label} 自动连接配置。`);
@@ -189,6 +195,7 @@ async function handleClientToggle(harness: Harness, label: string) {
 }
 
 async function handleClientResync(harness: Harness, label: string) {
+  openMenuId.value = "";
   const execute = async () => {
     emit("update:saving", true);
     emit("error", "");
@@ -199,8 +206,8 @@ async function handleClientResync(harness: Harness, label: string) {
       emit(
         "notice",
         nextStatus?.healthState === "needs_reload"
-          ? `已将 ${label} 配置同步至最新版本，点击「重启生效」即可刷新客户端会话。`
-          : `已将 ${label} 的配置同步至当前端口与脚本路径。`,
+          ? `已修复 ${label} 配置，重启 ${label} 后生效。`
+          : `已重新同步 ${label} 配置。`,
       );
     } catch (err) {
       if (err instanceof ApiError && err.code === "CLIENT_FILE_LOCKED" && err.lockError) {
@@ -228,27 +235,26 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
   return "var(--m3-on-surface-variant)";
 }
 
-function clientStatusSummary(info?: ClientConnectionStatus): string {
-  if (!info) return "未配置自动接入";
-  if (info.healthState === "drifted") {
-    return info.driftReason || "配置与当前运行实例不一致，需重新同步";
+function clientStatusSummary(info: ClientConnectionStatus | undefined, label: string): string {
+  if (!info || (!info.connected && info.healthState !== "drifted")) {
+    return "未连接";
   }
-  if (!info.connected || info.healthState === "unconfigured") {
-    return "未配置自动接入";
+  if (info.healthState === "drifted") {
+    return info.lockError ? "配置文件被占用，无法更新" : "连接配置已失效";
   }
   if (info.healthState === "needs_reload") {
-    return info.reloadReason || "新配置或新版工具待生效，重启对应软件即可加载";
+    return `配置已更新，重启 ${label} 后生效`;
   }
   if (info.healthState === "active") {
-    return "已连接且会话在线";
+    return "已连接";
   }
-  return "配置就绪，启动对应软件后自动握手";
+  return `已配置，打开 ${label} 后自动连接`;
 }
 </script>
 
 <template>
   <UiSettingGroup v-if="assistantList.length > 0">
-    <div v-for="item in assistantList" :key="item.id" class="settings-row">
+    <div v-for="(item, idx) in assistantList" :key="item.id" class="settings-row">
       <div class="assistant-connect-name">
         <UiAvatar kind="plugin" :plugin-id="item.id" :size="16" />
         <div style="display: grid; gap: 2px; min-width: 0">
@@ -257,16 +263,44 @@ function clientStatusSummary(info?: ClientConnectionStatus): string {
             style="font-size: 11.5px; font-weight: 400"
             :style="{ color: clientStatusColor(clients?.[item.id]) }"
           >
-            {{ clientStatusSummary(clients?.[item.id]) }}
+            {{ clientStatusSummary(clients?.[item.id], item.name) }}
           </span>
         </div>
       </div>
+
       <div class="assistant-connect-actions">
+        <!-- 异常漂移 / 文件占用：直露唯一主修复动作 -->
         <UiButton
-          v-if="
-            clients?.[item.id]?.canRestartClient &&
-            (clients?.[item.id]?.healthState === 'needs_reload' ||
-              clients?.[item.id]?.lockError)
+          v-if="clients?.[item.id]?.lockError && clients?.[item.id]?.canRestartClient"
+          variant="ghost"
+          tone="primary"
+          :disabled="saving"
+          @click="
+            openClientRestartDialog({
+              harness: item.id,
+              label: item.name,
+              mode: 'lock',
+              lockError: clients?.[item.id]?.lockError,
+              retryManualFn: () => handleClientResync(item.id, item.name),
+            })
+          "
+        >
+          处理占用
+        </UiButton>
+        <UiButton
+          v-else-if="clients?.[item.id]?.healthState === 'drifted'"
+          variant="ghost"
+          tone="primary"
+          :disabled="saving"
+          @click="handleClientResync(item.id, item.name)"
+        >
+          修复配置
+        </UiButton>
+        <!-- 配置已对齐但客户端需重启加载新版 -->
+        <UiButton
+          v-else-if="
+            clients?.[item.id]?.healthState === 'needs_reload' &&
+            clients?.[item.id]?.canRestartClient
           "
           variant="ghost"
           tone="primary"
@@ -275,26 +309,14 @@ function clientStatusSummary(info?: ClientConnectionStatus): string {
             openClientRestartDialog({
               harness: item.id,
               label: item.name,
-              mode: clients?.[item.id]?.lockError ? 'lock' : 'reload',
-              lockError: clients?.[item.id]?.lockError,
+              mode: 'reload',
               retryManualFn: () => handleClientResync(item.id, item.name),
             })
           "
         >
-          {{ clients?.[item.id]?.lockError ? "处理占用" : "重启生效" }}
+          重启 {{ item.name }}
         </UiButton>
-        <UiButton
-          v-if="
-            clients?.[item.id]?.connected ||
-            clients?.[item.id]?.healthState === 'drifted'
-          "
-          variant="ghost"
-          tone="primary"
-          :disabled="saving"
-          @click="handleClientResync(item.id, item.name)"
-        >
-          重新同步
-        </UiButton>
+
         <UiButton
           variant="ghost"
           :tone="clients?.[item.id]?.connected ? 'danger' : 'primary'"
@@ -303,6 +325,37 @@ function clientStatusSummary(info?: ClientConnectionStatus): string {
         >
           {{ clients?.[item.id]?.connected ? "断开连接" : "一键连接" }}
         </UiButton>
+
+        <!-- 已连接时的低频逃生门：⋯ 折叠菜单（保留手动重新同步配置） -->
+        <UiFlyout
+          v-if="clients?.[item.id]?.connected"
+          :open="openMenuId === item.id"
+          :direction="idx === assistantList.length - 1 ? 'up' : 'down'"
+          align="end"
+          aria-label="更多操作"
+          @close="openMenuId = ''"
+        >
+          <template #anchor>
+            <UiIconButton
+              variant="ghost"
+              size="xs"
+              :disabled="saving"
+              :active="openMenuId === item.id"
+              :aria-label="`${item.name} 更多操作`"
+              title="更多操作"
+              @click.stop="openMenuId = openMenuId === item.id ? '' : item.id"
+            >
+              <UiIcon name="dots" :size="16" />
+            </UiIconButton>
+          </template>
+          <UiMenuItem
+            icon="refresh"
+            :disabled="saving"
+            @click="handleClientResync(item.id, item.name)"
+          >
+            重新同步配置
+          </UiMenuItem>
+        </UiFlyout>
       </div>
     </div>
   </UiSettingGroup>
@@ -313,10 +366,9 @@ function clientStatusSummary(info?: ClientConnectionStatus): string {
     :mode="clientRestartState.mode"
     :busy="clientRestartState.busy"
     :locked-file="clientRestartState.lockedFile"
-    :running-process-names="clientRestartState.runningProcessNames"
     :can-restart-client="clientRestartState.canRestartClient"
     :feedback-error="clientRestartState.feedbackError"
-    :suggest-force="clientRestartState.suggestForce"
+    :force-fallback="clientRestartState.forceFallback"
     :active-probe="clientRestartState.activeProbe"
     @cancel="closeClientRestartDialog"
     @retry-manual="handleManualRetryAfterLock"

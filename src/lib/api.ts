@@ -234,6 +234,11 @@ export const resolveMailboxReview = (body: {
   id: string;
   action: "done" | "cancel";
 }) => post<ContextMail>("/api/mailbox/resolve-review", body);
+export const mergeAndRunMailbox = (ids: string[]) =>
+  post<{ item: ContextMail; mergedIds: string[] }>("/api/mailbox/merge-and-run", {
+    ids,
+    confirmed: true,
+  });
 export const stopMailboxStandby = (body: {
   targetSource: Harness;
   targetConversationId?: string;

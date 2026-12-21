@@ -278,7 +278,8 @@
     border-radius: var(--m3-control-radius);
   }
 
-  html[data-dialog-layout="command-bar"] .md3e-confirm-cmd-btn {
+  html[data-dialog-layout="command-bar"] .md3e-confirm-cmd-btn,
+  html[data-dialog-layout="command-bar"] .md3e-confirm-footer--command-bar > .md3e-btn {
     height: 32px;
     min-height: 32px;
     border-radius: var(--m3-control-radius);

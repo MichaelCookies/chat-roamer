@@ -1022,3 +1022,23 @@ test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、�
     `页面级悬浮滚动条 z-index (${thumbZ}) 必须严格低于顶栏 (${headerZ}) 与下拉菜单 (${menuZ})，防止滚动条穿透浮层菜单`,
   );
 });
+
+test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造小弹窗尺寸类名", () => {
+  for (const relPath of [
+    "src/components/ClosePromptDialog.vue",
+    "src/components/RestartConfirmDialog.vue",
+    "src/components/ClientRestartDialog.vue",
+  ]) {
+    const tpl = extractTemplate(fs.readFileSync(path.join(ROOT, relPath), "utf8"));
+    assert.ok(
+      /<UiDialog\b[^>]*\bvariant="confirm"/.test(tpl),
+      `${relPath} 确认弹窗必须使用 <UiDialog variant="confirm">（WinUI 3 ContentDialog / M3 Basic Dialog）`,
+    );
+  }
+  const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
+  const fluentCss = readStripCssComments(path.join(ROOT, "src/styles/fluent2.css"));
+  assert.ok(
+    !componentsCss.includes(".md3e-dialog--sm") && !fluentCss.includes(".md3e-dialog--sm"),
+    "禁止在样式表中私造 .md3e-dialog--sm 绕过 UiDialog confirm 官方变体",
+  );
+});

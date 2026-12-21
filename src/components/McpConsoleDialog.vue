@@ -452,12 +452,14 @@ function formatShortTime(iso: string): string {
         <div class="mcp-section-head">
           <h3 class="mcp-section-title">可查阅的历史来源</h3>
         </div>
-        <div
+        <UiCard
           v-if="status.availableSources.length === 0"
-          style="padding: 16px; text-align: center; border-radius: var(--m3-shape-md); background-color: var(--m3-surface-container-low); font-size: 13px; color: var(--m3-on-surface-variant)"
+          elevation="low"
+          shape="md"
+          class="dialog-empty-box is-compact"
         >
           当前未安装任何对话来源插件
-        </div>
+        </UiCard>
         <div v-else class="mcp-check-grid">
           <UiCard
             v-for="src in status.availableSources"
@@ -468,7 +470,7 @@ function formatShortTime(iso: string): string {
             role="checkbox"
             :aria-checked="status.config.exposedSources.includes(src.id)"
             :disabled="saving"
-            style="padding: 12px 14px; border-radius: var(--m3-shape-md); display: flex; align-items: center; gap: 10px"
+            style="padding: 12px 14px; display: flex; align-items: center; gap: 10px"
             @click="toggleExposedSource(src.id)"
           >
             <UiAvatar kind="plugin" :plugin-id="src.id" :size="17" />
@@ -606,7 +608,7 @@ function formatShortTime(iso: string): string {
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowArchived"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
+                class="mcp-privacy-option"
                 @click="togglePrivacy('allowArchived')"
               >
                 包含已归档对话
@@ -618,7 +620,7 @@ function formatShortTime(iso: string): string {
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowThoughts"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
+                class="mcp-privacy-option"
                 @click="togglePrivacy('allowThoughts')"
               >
                 包含模型思考过程
@@ -630,7 +632,7 @@ function formatShortTime(iso: string): string {
                 role="checkbox"
                 :aria-checked="status.config.privacy.allowInternal"
                 :disabled="saving"
-                style="padding: 7px 14px; border-radius: var(--m3-control-radius); font-size: 12.5px"
+                class="mcp-privacy-option"
                 @click="togglePrivacy('allowInternal')"
               >
                 包含子代理内部对话
@@ -650,7 +652,7 @@ function formatShortTime(iso: string): string {
                 role="checkbox"
                 :aria-checked="status.config.enabledTools.includes(tool.name)"
                 :disabled="saving"
-                style="padding: 10px 12px; border-radius: var(--m3-shape-md); display: grid; gap: 4px"
+                style="padding: 10px 12px; display: grid; gap: 4px"
                 @click="toggleTool(tool.name)"
               >
                 <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap">
