@@ -13,6 +13,7 @@ import {
   resolveRoamerStaticAsset,
   ROAMER_APP_ORIGIN_URL,
   ROAMER_SCHEME,
+  sanitizeExportPdfFilename,
   sanitizeMigratedLocalStorage,
   shouldResetCloseListenerOnNavigation,
 } from "./roamer-protocol.mjs";
@@ -114,6 +115,7 @@ let activePort = 0;
 let activeDesktopToken = "";
 let roamerProtocolRegistered = false;
 let localStorageMigrationSeedActive = false;
+const pendingPdfDocs = new Map();
 let localStorageMigrationPromise = null;
 let runningTaskCount = 0;
 let tray = null;
@@ -499,6 +501,26 @@ function registerRoamerProtocolHandler() {
       return new Response("<!doctype html><meta charset=\"utf-8\"><title></title>", {
         status: 200,
         headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    if (url.pathname.startsWith("/__roamer_pdf_doc__/")) {
+      const token = url.pathname.slice("/__roamer_pdf_doc__/".length);
+      const entry = pendingPdfDocs.get(token);
+      pendingPdfDocs.delete(token);
+      if (!entry || entry.expiresAt < Date.now()) {
+        return new Response("Not Found", {
+          status: 404,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+        });
+      }
+      return new Response(entry.html, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Content-Security-Policy":
+            "default-src 'self' data: blob:; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:;",
+        },
       });
     }
 
@@ -1153,6 +1175,107 @@ ipcMain.handle("archive:resolve-close-prompt", async (event, payload) => {
   setTimeout(() => {
     void requestQuit({ skipTaskConfirm: true });
   }, 10);
+  return { ok: true };
+});
+
+let lastPdfExportDir = "";
+let lastExportedPdfPath = "";
+
+function resolveDefaultPdfExportDir() {
+  if (lastPdfExportDir && fs.existsSync(lastPdfExportDir)) {
+    return lastPdfExportDir;
+  }
+  for (const key of ["downloads", "documents", "desktop"]) {
+    try {
+      const dir = app.getPath(key);
+      if (dir && fs.existsSync(dir)) return dir;
+    } catch {
+      // ignore missing OS directory
+    }
+  }
+  return app.getPath("home");
+}
+
+ipcMain.handle("archive:export-pdf", async (event, payload) => {
+  if (!isTrustedIpcSender(event) || !mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, error: "未授权的窗口来源" };
+  }
+  const docHtml = typeof payload?.html === "string" ? payload.html : "";
+  if (!docHtml.trim() || docHtml.length > 40 * 1024 * 1024) {
+    return { ok: false, error: "导出文档内容无效或超出体积上限" };
+  }
+  const safeName = sanitizeExportPdfFilename(payload?.suggestedFilename || payload?.title);
+  const defaultDir = resolveDefaultPdfExportDir();
+  const pick = await dialog.showSaveDialog(mainWindow, {
+    title: "导出为 PDF",
+    defaultPath: path.join(defaultDir, safeName),
+    filters: [{ name: "PDF 文档", extensions: ["pdf"] }],
+  });
+  if (pick.canceled || !pick.filePath) {
+    return { ok: false, canceled: true };
+  }
+  const finalPath = /\.pdf$/i.test(pick.filePath) ? pick.filePath : `${pick.filePath}.pdf`;
+  lastPdfExportDir = path.dirname(finalPath);
+
+  const token = crypto.randomUUID();
+  pendingPdfDocs.set(token, { html: docHtml, expiresAt: Date.now() + 30_000 });
+  const printWin = new BrowserWindow({
+    width: 900,
+    height: 1200,
+    show: false,
+    backgroundColor: "#ffffff",
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      javascript: false,
+    },
+  });
+
+  try {
+    await printWin.loadURL(`${ROAMER_APP_ORIGIN_URL}/__roamer_pdf_doc__/${token}`);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const pdfBuffer = await printWin.webContents.printToPDF({
+      printBackground: true,
+      preferCSSPageSize: true,
+      pageSize: "A4",
+      displayHeaderFooter: true,
+      headerTemplate: "<span></span>",
+      footerTemplate:
+        '<div style="width:100%;font-size:9px;color:#6b7280;text-align:right;padding-right:14mm;font-family:system-ui,sans-serif;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
+    });
+    await fs.promises.writeFile(finalPath, pdfBuffer);
+    lastExportedPdfPath = finalPath;
+    return {
+      ok: true,
+      filePath: finalPath,
+      filename: path.basename(finalPath),
+    };
+  } catch (err) {
+    const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+    if (code === "EBUSY" || code === "EPERM" || code === "EACCES") {
+      return {
+        ok: false,
+        error: "写入 PDF 失败：目标文件正被其他程序（如 WPS 或 PDF 阅读器）占用，请关闭后重试。",
+      };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "导出 PDF 失败",
+    };
+  } finally {
+    pendingPdfDocs.delete(token);
+    if (!printWin.isDestroyed()) {
+      printWin.destroy();
+    }
+  }
+});
+
+ipcMain.handle("archive:reveal-last-pdf", (event) => {
+  if (!isTrustedIpcSender(event)) return { ok: false, error: "未授权的窗口来源" };
+  if (!lastExportedPdfPath || !fs.existsSync(lastExportedPdfPath)) {
+    return { ok: false, error: "导出的 PDF 文件不存在" };
+  }
+  shell.showItemInFolder(lastExportedPdfPath);
   return { ok: true };
 });
 

@@ -564,3 +564,25 @@ export function shouldResetCloseListenerOnNavigation(nav) {
   if (!nav || typeof nav !== "object") return false;
   return Boolean(nav.isMainFrame) && !Boolean(nav.isInPlace);
 }
+
+const WINDOWS_RESERVED_BASENAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * 将对话标题清洗为跨平台安全的默认 PDF 文件名（始终以 .pdf 结尾）。
+ */
+export function sanitizeExportPdfFilename(rawTitle, fallbackBase = "conversation") {
+  const input = typeof rawTitle === "string" ? rawTitle : "";
+  let base = input
+    .replace(/\.pdf$/i, "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/g, "")
+    .slice(0, 120)
+    .trim()
+    .replace(/[. ]+$/g, "");
+  if (!base || WINDOWS_RESERVED_BASENAME_RE.test(base)) {
+    base = fallbackBase;
+  }
+  return `${base}.pdf`;
+}

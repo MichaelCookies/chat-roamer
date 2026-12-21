@@ -43,6 +43,18 @@ export interface ArchiveDesktopBridge {
   ) => () => void;
   restartApp?: () => Promise<void>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  exportPdf?: (payload?: {
+    title?: string;
+    suggestedFilename?: string;
+    html?: string;
+  }) => Promise<{
+    ok: boolean;
+    canceled?: boolean;
+    filePath?: string;
+    filename?: string;
+    error?: string;
+  }>;
+  revealLastExportedPdf?: () => Promise<{ ok: boolean; error?: string }>;
   setTitleBarOverlay?: (opts: {
     color: string;
     symbolColor: string;

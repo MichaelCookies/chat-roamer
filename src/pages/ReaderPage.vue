@@ -10,7 +10,7 @@ import CreateConversationDialog from "../components/CreateConversationDialog.vue
 import MessagePreviewDialog from "../components/MessagePreviewDialog.vue";
 import ReaderComposerPopover from "../components/reader/ReaderComposerPopover.vue";
 import ReaderFloatingDock, { type TocTurnItem } from "../components/reader/ReaderFloatingDock.vue";
-import ReaderHeaderCard from "../components/reader/ReaderHeaderCard.vue";
+import ReaderHeaderCard, { type SharedExportContentOptions } from "../components/reader/ReaderHeaderCard.vue";
 import ReaderStreamTailTasks from "../components/reader/ReaderStreamTailTasks.vue";
 import ReaderTurnOutline from "../components/reader/ReaderTurnOutline.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
@@ -21,6 +21,7 @@ import { useAppToasts } from "../composables/useAppToasts";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
+import { buildPdfDocumentHtml, printHtmlInHiddenIframe } from "../lib/pdf-document";
 import { resolveProgressKey } from "../lib/progress";
 import { getAppScrollEl, getAppScrollTop, scrollAppTo } from "../lib/scroll-viewport";
 import { useHeaderContext } from "../stores/header-context";
@@ -53,6 +54,7 @@ const renameState = ref<{
   error: string;
 }>({ open: false, kind: "conversation", initialValue: "", cwd: "", saving: false, error: "" });
 const manualRefreshing = ref(false);
+const pdfExporting = ref(false);
 const forceThoughtExpanded = ref<boolean | null>(null);
 const forceToolsExpanded = ref<boolean | null>(null);
 const floatingRef = ref<HTMLElement | null>(null);
@@ -257,9 +259,55 @@ function toggleAllTools() {
   forceToolsExpanded.value = forceToolsExpanded.value === true ? false : true;
 }
 
-async function printConversation() {
-  await viewport.expandAllForPrint();
-  window.print();
+async function exportConversationPdf(options?: SharedExportContentOptions) {
+  if (pdfExporting.value || !detail.value) return;
+  const currentTitle = detail.value.title?.trim() || detail.value.id || "conversation";
+  pdfExporting.value = true;
+  try {
+    const docHtml = buildPdfDocumentHtml(detail.value, {
+      includeThoughts: options?.includeThoughts ?? true,
+      includeGrounding: options?.includeGrounding ?? true,
+      includeMetadata: options?.includeMetadata ?? true,
+      sourceLabel: activePlugin.value?.title || detail.value.source,
+      baseHref: typeof window !== "undefined" ? `${window.location.origin}/` : undefined,
+    });
+
+    if (typeof window !== "undefined" && window.archiveDesktop?.exportPdf) {
+      const res = await window.archiveDesktop.exportPdf({
+        title: currentTitle,
+        html: docHtml,
+      });
+      if (res.canceled) return;
+      if (res.ok) {
+        pushToast({
+          tone: "success",
+          title: "已导出 PDF",
+          detail: res.filename || `${currentTitle}.pdf`,
+          actionLabel: window.archiveDesktop.revealLastExportedPdf ? "在文件夹中查看" : undefined,
+          onAction: window.archiveDesktop.revealLastExportedPdf
+            ? () => void window.archiveDesktop?.revealLastExportedPdf?.()
+            : undefined,
+        });
+      } else {
+        pushToast({
+          tone: "error",
+          title: "导出 PDF 失败",
+          detail: res.error || "请稍后重试",
+        });
+      }
+      return;
+    }
+
+    await printHtmlInHiddenIframe(docHtml, currentTitle);
+  } catch (err) {
+    pushToast({
+      tone: "error",
+      title: "导出 PDF 失败",
+      detail: err instanceof Error ? err.message : "请稍后重试",
+    });
+  } finally {
+    pdfExporting.value = false;
+  }
 }
 
 function openFloatingComposer() {
@@ -523,13 +571,14 @@ onBeforeUnmount(() => {
             :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
             :status-label="collab.statusLabel.value"
             :composer-busy="collab.composerBusy.value"
+            :pdf-exporting="pdfExporting"
             @open-create-from-ref="openQuoteCreateDialog"
             @open-rename="openConversationRename"
             @open-rename-workspace="openWorkspaceRename"
             @open-settings="settingsOpen = true"
             @open-auto-collab="autoCollabOpen = true"
             @stop-standby="collab.stopCurrentStandby"
-            @print="printConversation"
+            @print="exportConversationPdf"
           />
         </div>
 

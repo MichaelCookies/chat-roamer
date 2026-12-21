@@ -36,7 +36,24 @@ const props = defineProps<{
   hasQueuedStandby: boolean;
   statusLabel: string;
   composerBusy: boolean;
+  pdfExporting?: boolean;
 }>();
+
+export interface SharedExportContentOptions {
+  includeThoughts: boolean;
+  includeGrounding: boolean;
+  includeMetadata: boolean;
+}
+
+const SHARED_EXPORT_OPTION_SPECS: ReadonlyArray<{
+  key: keyof SharedExportContentOptions;
+  label: string;
+}> = [
+  { key: "includeThoughts", label: "包含思考过程" },
+  { key: "includeGrounding", label: "包含联网溯源" },
+  { key: "includeMetadata", label: "包含模型与时间元信息" },
+];
+const SHARED_EXPORT_OPTION_KEYS = new Set<string>(SHARED_EXPORT_OPTION_SPECS.map((o) => o.key));
 
 const emit = defineEmits<{
   openCreateFromRef: [];
@@ -45,7 +62,7 @@ const emit = defineEmits<{
   openSettings: [];
   openAutoCollab: [];
   stopStandby: [];
-  print: [];
+  print: [options: SharedExportContentOptions];
 }>();
 
 const sources = useSourcesStore();
@@ -89,6 +106,11 @@ const exportMenuOpen = ref(false);
 const moreMenuOpen = ref(false);
 const exportBusy = ref(false);
 const exportError = ref("");
+const sharedExportOptions = reactive<SharedExportContentOptions>({
+  includeThoughts: true,
+  includeGrounding: true,
+  includeMetadata: true,
+});
 const exporterOptions = reactive<Record<string, Record<string, boolean>>>({});
 let titleResizeObserver: ResizeObserver | null = null;
 let folderResizeObserver: ResizeObserver | null = null;
@@ -193,13 +215,41 @@ function toggleExportMenu(): void {
   if (exportMenuOpen.value && sources.state.packages.length === 0) void sources.loadPackages();
 }
 
+function extraOptionsForExporter(exporter: ExporterPluginSummary): ExporterOptionSpec[] {
+  return (exporter.exporterSpec.options ?? []).filter((opt) => !SHARED_EXPORT_OPTION_KEYS.has(opt.key));
+}
+
+const extraExporterOptionGroups = computed(() =>
+  sources.exporters.value
+    .map((exporter) => ({
+      exporter,
+      options: extraOptionsForExporter(exporter),
+    }))
+    .filter((group) => group.options.length > 0),
+);
+
+function toggleSharedExportOption(key: keyof SharedExportContentOptions): void {
+  sharedExportOptions[key] = !sharedExportOptions[key];
+}
+
+function triggerPdfExport(): void {
+  exportMenuOpen.value = false;
+  emit("print", { ...sharedExportOptions });
+}
+
 async function executeExporter(exporter: ExporterPluginSummary): Promise<void> {
   if (exportBusy.value) return;
   exportBusy.value = true;
   exportError.value = "";
   const defaults = ensureExporterOptionDefaults(exporter);
   const options: Record<string, boolean> = {};
-  for (const opt of exporter.exporterSpec.options ?? []) options[opt.key] = Boolean(defaults[opt.key] ?? opt.defaultValue);
+  for (const opt of exporter.exporterSpec.options ?? []) {
+    if (opt.key in sharedExportOptions) {
+      options[opt.key] = Boolean(sharedExportOptions[opt.key as keyof SharedExportContentOptions]);
+    } else {
+      options[opt.key] = Boolean(defaults[opt.key] ?? opt.defaultValue);
+    }
+  }
   try {
     const payload = sources.isLocalOverlay(props.detail.source, props.detail.id)
       ? { detail: props.detail, options }
@@ -310,42 +360,58 @@ onBeforeUnmount(() => {
             <UiButton
               variant="ghost"
               tone="primary"
-              :disabled="exportBusy"
+              :disabled="exportBusy || pdfExporting"
               :aria-expanded="exportMenuOpen"
               aria-haspopup="menu"
               @click="toggleExportMenu"
             >
               <UiIcon name="download" :size="15" />
-              <span>{{ exportBusy ? "导出中…" : "导出" }}</span>
+              <span>{{ exportBusy || pdfExporting ? "导出中…" : "导出" }}</span>
             </UiButton>
           </template>
-          <template v-for="exporter in sources.exporters.value" :key="exporter.id">
-            <UiMenuItem :disabled="exportBusy" @click="executeExporter(exporter)">
-              <UiAvatar kind="plugin" :plugin-id="exporter.id" :size="16" />
-              <span>{{ exporter.exporterSpec.label }}</span>
-            </UiMenuItem>
-            <UiMenuItem
-              v-for="opt in exporter.exporterSpec.options ?? []"
-              :key="`${exporter.id}:${opt.key}`"
-              role="menuitemcheckbox"
-              :active="getExporterOption(exporter, opt)"
-              :disabled="exportBusy"
-              @click.stop="toggleExporterOption(exporter, opt)"
-            >
-              <UiIcon name="tune" :size="15" />
-              <span>{{ opt.label }}</span>
-              <UiIcon v-if="getExporterOption(exporter, opt)" name="check" :size="15" style="margin-inline-start: auto; color: var(--m3-primary)" />
-            </UiMenuItem>
-            <div class="md3e-menu-divider" />
-          </template>
-          <template v-if="sources.exporters.value.length === 0">
-            <div class="md3e-menu-group">当前无已启用的导出格式插件</div>
-            <div class="md3e-menu-divider" />
-          </template>
-          <UiMenuItem @click="exportMenuOpen = false; emit('print')">
-            <UiIcon name="download" :size="15" />
-            <span>打印 / 另存为 PDF</span>
+          <UiMenuItem
+            v-for="exporter in sources.exporters.value"
+            :key="exporter.id"
+            :disabled="exportBusy || pdfExporting"
+            @click="executeExporter(exporter)"
+          >
+            <UiAvatar kind="plugin" :plugin-id="exporter.id" :size="16" />
+            <span>{{ exporter.exporterSpec.label }}</span>
           </UiMenuItem>
+          <UiMenuItem :disabled="exportBusy || pdfExporting" @click="triggerPdfExport">
+            <UiIcon name="document" :size="15" />
+            <span>导出 PDF (.pdf)</span>
+          </UiMenuItem>
+
+          <div class="md3e-menu-divider" />
+          <div class="md3e-menu-group">导出选项</div>
+          <UiMenuItem
+            v-for="opt in SHARED_EXPORT_OPTION_SPECS"
+            :key="opt.key"
+            role="menuitemcheckbox"
+            :checked="sharedExportOptions[opt.key]"
+            :disabled="exportBusy || pdfExporting"
+            @click.stop="toggleSharedExportOption(opt.key)"
+          >
+            <span>{{ opt.label }}</span>
+          </UiMenuItem>
+
+          <template v-for="group in extraExporterOptionGroups" :key="`extra-${group.exporter.id}`">
+            <div class="md3e-menu-divider" />
+            <div class="md3e-menu-group">{{ group.exporter.name }} 选项</div>
+            <UiMenuItem
+              v-for="opt in group.options"
+              :key="`${group.exporter.id}:${opt.key}`"
+              role="menuitemcheckbox"
+              :checked="getExporterOption(group.exporter, opt)"
+              :disabled="exportBusy || pdfExporting"
+              @click.stop="toggleExporterOption(group.exporter, opt)"
+            >
+              <span>{{ opt.label }}</span>
+            </UiMenuItem>
+          </template>
+
+          <div class="md3e-menu-divider" />
           <UiMenuItem @click="exportMenuOpen = false; openPluginsDialog()">
             <UiIcon name="puzzle" :size="15" />
             <span>管理导出格式插件…</span>

@@ -58,3 +58,8 @@ export function mergeDesktopPrefsPatch(
 export function shouldResetCloseListenerOnNavigation(
   nav: { isMainFrame?: boolean; isInPlace?: boolean } | null | undefined,
 ): boolean;
+
+export function sanitizeExportPdfFilename(
+  rawTitle: unknown,
+  fallbackBase?: string,
+): string;

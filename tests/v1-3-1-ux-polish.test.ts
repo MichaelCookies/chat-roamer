@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { shouldResetCloseListenerOnNavigation } from "../desktop/roamer-protocol.mjs";
+import {
+  sanitizeExportPdfFilename,
+  shouldResetCloseListenerOnNavigation,
+} from "../desktop/roamer-protocol.mjs";
 
 const ROOT = process.cwd();
 
@@ -90,5 +93,67 @@ test("ModelConfigPicker 遵循 Positioner/Surface 分离、单选中指示器与
       componentsCss.includes("var(--ui-flyout-split-inner-radius)") &&
       componentsCss.includes("transform: none;"),
     "components.css 须通过 --ui-* 语义令牌驱动分体双卡材质与选中标显隐，且菜单动画终帧使用 transform: none 避免形成 Backdrop Root",
+  );
+});
+
+test("PDF 导出默认文件名清洗与桌面端原生直出/外部协议白名单契约", () => {
+  assert.equal(sanitizeExportPdfFilename("Antigravity 跨助手协作联调"), "Antigravity 跨助手协作联调.pdf");
+  assert.equal(sanitizeExportPdfFilename('feat: A/B <测试>*?"|...  '), "feat A B 测试.pdf");
+  assert.equal(sanitizeExportPdfFilename("already-named.PDF"), "already-named.pdf");
+  assert.equal(sanitizeExportPdfFilename("CON"), "conversation.pdf");
+  assert.equal(sanitizeExportPdfFilename("   ...   "), "conversation.pdf");
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, "desktop/main.mjs"), "utf-8");
+  assert.ok(
+    mainSrc.includes('ipcMain.handle("archive:export-pdf"') &&
+      mainSrc.includes("dialog.showSaveDialog") &&
+      mainSrc.includes("/__roamer_pdf_doc__/") &&
+      mainSrc.includes("javascript: false") &&
+      mainSrc.includes("printWin.webContents.printToPDF") &&
+      !mainSrc.includes("mainWindow.webContents.printToPDF"),
+    "desktop/main.mjs 须通过独立离屏隐藏窗口（javascript: false）渲染纯净文档导出 PDF，严禁直接打印主窗口",
+  );
+  const allowlistBlock = mainSrc.slice(
+    mainSrc.indexOf("function collectDeclaredExternalProtocols()"),
+    mainSrc.indexOf("function shouldOpenExternally("),
+  );
+  assert.ok(
+    !allowlistBlock.includes("deepLinkPrefixes"),
+    "collectDeclaredExternalProtocols 不得再将仅供站内跳转的 deepLinkPrefixes 混入系统外部拉起白名单",
+  );
+
+  const headerVue = fs.readFileSync(
+    path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"),
+    "utf-8",
+  );
+  assert.ok(
+    headerVue.includes("导出 PDF (.pdf)") &&
+      headerVue.includes('<div class="md3e-menu-group">导出选项</div>') &&
+      headerVue.includes(":checked=\"sharedExportOptions[opt.key]\"") &&
+      !headerVue.includes("打印 / 另存为 PDF"),
+    "ReaderHeaderCard.vue 导出菜单应将导出动作置顶（含导出 PDF (.pdf)）并用轻量复选框呈现共享「导出选项」",
+  );
+
+  const readerVue = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf-8");
+  const pdfDocSrc = fs.readFileSync(path.join(ROOT, "src/lib/pdf-document.ts"), "utf-8");
+  assert.ok(
+    readerVue.includes("buildPdfDocumentHtml") &&
+      readerVue.includes("printHtmlInHiddenIframe") &&
+      !readerVue.includes("window.print()"),
+    "ReaderPage.vue 导出 PDF 须走纯净文档生成与离屏窗口/隐藏 iframe 打印，不再直接对主界面调用 window.print()",
+  );
+  assert.ok(
+    pdfDocSrc.includes("includeThoughts") &&
+      pdfDocSrc.includes("includeGrounding") &&
+      pdfDocSrc.includes("includeMetadata") &&
+      pdfDocSrc.includes("md-code-copy"),
+    "pdf-document.ts 须支持思考过程、联网溯源与模型时间元信息开关并清除代码块复制按钮",
+  );
+
+  const layoutCss = fs.readFileSync(path.join(ROOT, "src/styles/layout.css"), "utf-8");
+  assert.ok(
+    layoutCss.includes("@media screen and (max-width: 767.98px)") &&
+      layoutCss.includes("min-width: 0 !important;"),
+    "layout.css 窄屏保护须限定为 @media screen，避免 A4 打印视口 (<768px) 将 .app-shell 隐藏导致 PDF 全空白",
   );
 });

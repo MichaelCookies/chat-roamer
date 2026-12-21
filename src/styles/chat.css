@@ -1425,16 +1425,54 @@
   @media print {
     .viewport-guard,
     .app-header,
+    .app-toast-host,
+    .teaching-tip-positioner,
+    .md3e-overlay-scrollbar-thumb,
+    .md3e-menu-surface,
+    .reader-outline-aside,
+    .reader-header-actions,
+    .reader-title-toggle,
+    .reader-folder-actions,
+    .reader-folder-expand-btn,
+    .reader-meta-line button,
     .reader-floating-wrap,
     .window-boundary-bar,
     .resume-reading-bar,
     .app-footer,
+    .chat-copy-btn,
     .md-code-copy {
       display: none !important;
+    }
+    .reader-title.is-collapsed {
+      display: block !important;
+      -webkit-line-clamp: unset !important;
+      overflow: visible !important;
+    }
+    .reader-folder-text.is-collapsed {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: clip !important;
+    }
+    .reader-header-card {
+      box-shadow: none !important;
+      border: 1px solid var(--m3-outline-variant) !important;
+      background-color: var(--m3-surface-container-lowest) !important;
     }
     .chat-turn-card {
       box-shadow: none !important;
       border: 1px solid var(--m3-outline-variant) !important;
+    }
+    .chat-turn-head,
+    .article-prose h1,
+    .article-prose h2,
+    .article-prose h3,
+    .article-prose h4 {
+      break-after: avoid;
+    }
+    .reader-stat-cell,
+    .article-prose pre,
+    .article-prose blockquote,
+    .article-prose table {
       break-inside: avoid;
     }
     .reader-shell {

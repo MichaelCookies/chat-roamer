@@ -28,11 +28,20 @@
     color: var(--m3-on-background);
     font-family: var(--app-font);
   }
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
   @media print {
     html,
     body {
       height: auto !important;
       overflow: visible !important;
+      background-color: var(--m3-surface-container-lowest) !important;
+      color: var(--m3-on-surface) !important;
+    }
+    body::before {
+      display: none !important;
     }
   }
   body::before {

@@ -1718,6 +1718,19 @@
     color: var(--m3-primary);
     flex-shrink: 0;
   }
+  .md3e-menu-item-checkbox-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-inline-start: auto;
+    color: var(--m3-primary);
+    flex-shrink: 0;
+  }
+  .md3e-menu-item.is-unchecked {
+    color: var(--m3-on-surface-variant);
+  }
   .model-raw-id {
     margin-inline-start: auto;
     text-align: right;

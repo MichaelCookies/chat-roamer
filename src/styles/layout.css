@@ -14,10 +14,19 @@
     position: relative;
   }
   @media print {
-    .app-shell,
+    .app-shell {
+      display: block !important;
+      min-width: 0 !important;
+      width: 100% !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
     .app-main {
       height: auto !important;
       overflow: visible !important;
+    }
+    .app-container {
+      padding-inline: 0 !important;
     }
   }
 
@@ -1188,7 +1197,7 @@
     line-height: 1.65;
     color: var(--m3-on-surface-variant);
   }
-  @media (max-width: 767.98px), (max-height: 479.98px) {
+  @media screen and (max-width: 767.98px), screen and (max-height: 479.98px) {
     .app-shell {
       display: none !important;
     }
