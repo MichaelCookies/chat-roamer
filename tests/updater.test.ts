@@ -397,7 +397,7 @@ test("合规模块与界面守卫：行内 Spinner、零裸锚点、隐私条款
   assert.ok(!privacyWithoutUpdater[3].points.some((p) => p.includes("更新托管服务")), "裁剪更新器后隐私政策不应包含更新源联网条款");
   assert.ok(privacyWithUpdater[3].points.some((p) => p.includes("第三方 AI 助手调用")));
 
-  const privacyMd = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
+  const privacyMd = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(privacyMd.trim(), renderPrivacyMarkdown(BASE_PRODUCT, { hasUpdater: true }).trim());
   assert.ok(fs.existsSync(path.join(ROOT, "THIRD-PARTY-NOTICES.md")));
 });
