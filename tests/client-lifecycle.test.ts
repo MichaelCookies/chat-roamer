@@ -579,6 +579,8 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     },
     async launchExecutable(exePath) {
       calls.launchedExe.push(exePath);
+      // 模拟真实重启：新拉起的进程立即出现在进程表，但尚未完成 MCP 握手，不得立刻回落 needs_reload 造成死循环
+      running = [{ pid: 77202, name: "Antigravity.exe", executablePath: exePath }];
       return true;
     },
     async launchProtocol() {
@@ -630,6 +632,11 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.deepEqual(calls.forceKill, [[77101]]);
     assert.ok(calls.forceKillAppDir.length >= 1, "immediateForce 模式下必须清扫客户端专属安装目录残留子进程");
     assert.deepEqual(calls.launchedExe, [fakeAgyExe]);
+    assert.equal(
+      restartBody.clients.antigravity.healthState,
+      "waiting_handshake",
+      "刚重新拉起客户端进入启动宽限期，应处于 waiting_handshake 而非立刻回落 needs_reload 陷入死循环",
+    );
 
     // 3. 用户不同意强制重启 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 保持未连接并留失败标记
     const declineRes = await fetch(`${srv.url}/api/clients/decline-restart`, {

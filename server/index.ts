@@ -179,6 +179,7 @@ export function createArchiveHttpServerWithContext(
     syncedClients: new Set<string>(),
     lockErrors: new Map(),
   };
+  const restartingUntilByClient = new Map<string, number>();
   let startupSyncPromise: Promise<void> = Promise.resolve();
 
   const server = http.createServer(async (req, res) => {
@@ -212,6 +213,7 @@ export function createArchiveHttpServerWithContext(
           guard, registry, mcpGateway, mailbox, launch, executeCli,
           clientProcessDriver,
           startupSyncState,
+          restartingUntilByClient,
           waitStartupSync: () => startupSyncPromise,
         })
       ) {

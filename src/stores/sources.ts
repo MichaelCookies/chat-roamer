@@ -452,6 +452,19 @@ export function useSourcesStore() {
     } else {
       await loadClientConnections();
     }
+    // 客户端重新拉起后需要数秒完成冷启动和 MCP 握手：后台短周期轮询直到变为 active 或宽限结束
+    if (result.ok && result.relaunched) {
+      let attempts = 0;
+      const poll = setInterval(() => {
+        attempts += 1;
+        void loadClientConnections().finally(() => {
+          const cur = state.clientConnections?.clients?.[harness];
+          if (!cur || cur.healthState === "active" || cur.healthState === "failed" || attempts >= 15) {
+            clearInterval(poll);
+          }
+        });
+      }, 2000);
+    }
     return result;
   }
 

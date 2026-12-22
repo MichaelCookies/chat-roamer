@@ -395,10 +395,23 @@ export function createSystemClientProcessDriver(
       }
       if (!fs.existsSync(trimmed)) return false;
       try {
+        // 清理可能干扰外部 Electron 客户端启动的环境变量，避免被当成 Node 脚本或污染数据目录
+        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+        for (const key of Object.keys(cleanEnv)) {
+          if (
+            key === "ELECTRON_RUN_AS_NODE" ||
+            key === "ELECTRON_NO_ATTACH_CONSOLE" ||
+            key.startsWith("ARCHIVE_") ||
+            key.startsWith("ROAMER_")
+          ) {
+            delete cleanEnv[key];
+          }
+        }
         const child = spawn(trimmed, [], {
           detached: true,
           stdio: "ignore",
           windowsHide: false,
+          env: cleanEnv,
         });
         child.unref();
         return true;

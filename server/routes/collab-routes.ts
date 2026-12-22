@@ -45,11 +45,23 @@ export interface CollabRouteContext {
   executeCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
   clientProcessDriver: ClientProcessDriver;
   startupSyncState: StartupAutoSyncResult;
+  restartingUntilByClient?: Map<string, number>;
   waitStartupSync: () => Promise<void>;
 }
 
+const CLIENT_RESTART_GRACE_MS = 25_000;
+
 async function inspectLiveClients(ctx: CollabRouteContext) {
   await ctx.waitStartupSync();
+  const activeClientIds = ctx.mcpGateway.getActiveClientHarnesses();
+  if (ctx.restartingUntilByClient) {
+    const now = Date.now();
+    for (const [id, until] of ctx.restartingUntilByClient.entries()) {
+      if (activeClientIds.has(id) || until <= now) {
+        ctx.restartingUntilByClient.delete(id);
+      }
+    }
+  }
   const runningProcessesByClient = await probeAllClientProcesses(
     ctx.registry.pluginHost,
     ctx.clientProcessDriver,
@@ -57,11 +69,12 @@ async function inspectLiveClients(ctx: CollabRouteContext) {
   return inspectClientConnections(ctx.userHome, ctx.registry.pluginHost, {
     expectedEndpoint: `${ctx.baseUrl}/mcp`,
     expectedLaunch: ctx.launch,
-    activeClientIds: ctx.mcpGateway.getActiveClientHarnesses(),
+    activeClientIds,
     staleSessionClientIds: ctx.mcpGateway.getStaleSessionClientHarnesses(),
     runningProcessesByClient,
     autoSyncedClients: ctx.startupSyncState.syncedClients,
     startupLockErrors: ctx.startupSyncState.lockErrors,
+    restartingUntilByClient: ctx.restartingUntilByClient,
   });
 }
 
@@ -305,9 +318,18 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
             clearClientFailure(launch.dataDir, client);
             return { backups: syncOut.backups };
           },
-          inspectFn: () => inspectLiveClients(ctx),
+          inspectFn: async () => {
+            if (relaunch) {
+              ctx.restartingUntilByClient?.set(client, Date.now() + CLIENT_RESTART_GRACE_MS);
+            }
+            return inspectLiveClients(ctx);
+          },
         });
-        if (result.ok) clearClientFailure(launch.dataDir, client);
+        if (!result.ok) {
+          ctx.restartingUntilByClient?.delete(client);
+        } else {
+          clearClientFailure(launch.dataDir, client);
+        }
         sendJson(res, 200, result);
       } catch (err) {
         if (err instanceof ConfigFileLockError) {
@@ -337,6 +359,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         );
         ctx.startupSyncState.lockErrors.delete(client);
         ctx.startupSyncState.syncedClients.delete(client);
+        ctx.restartingUntilByClient?.delete(client);
         sendJson(res, 200, {
           ok: true,
           harness: client,

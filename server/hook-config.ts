@@ -396,6 +396,8 @@ export interface InspectClientRuntimeContext {
   autoSyncedClients?: ReadonlySet<string>;
   startupLockErrors?: ReadonlyMap<string, ClientFileLockDetails>;
   clientFailures?: Readonly<Record<string, ClientFailureRecord>>;
+  /** 刚刚执行过一键重启的客户端启动宽限截止时间（epoch ms），宽限期内不误报 needs_reload 陷入重启死循环 */
+  restartingUntilByClient?: ReadonlyMap<string, number>;
 }
 
 function normalizePathKey(target: string): string {
@@ -551,6 +553,8 @@ export async function inspectClientConnections(
         ) {
           driftReason = "MCP 配置端口或地址与当前运行实例不一致";
         }
+        const restartingUntil = runtimeContext?.restartingUntilByClient?.get(id) ?? 0;
+        const inRestartGrace = restartingUntil > Date.now();
         if (driftReason) {
           healthState = "drifted";
         } else if (hasLiveSession && sessionStale) {
@@ -558,6 +562,8 @@ export async function inspectClientConnections(
           reloadReason = "MCP 工具或权限已变更，对应软件尚未刷新工具列表，重启客户端即可生效";
         } else if (hasLiveSession) {
           healthState = "active";
+        } else if (inRestartGrace) {
+          healthState = "waiting_handshake";
         } else if (runningProcesses.length > 0) {
           healthState = "needs_reload";
           reloadReason = autoSyncedOnStartup
