@@ -1,6 +1,35 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.6-beta.4": {
+      "noticeId": "1.3.6-beta.4",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "将 MCP 本地桥接彻底脱离应用安装目录解耦以实现跨版本更新不断连，同时补齐主界面待重启提醒、直接强杀重启与拒绝时彻底清理配置。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "mcp-bridge-decoupled-from-install-dir",
+          "title": "MCP 本地桥接彻底与安装目录解耦",
+          "summary": "优先使用本机独立 Node.js 运行同步至数据目录的 mcp-bridge.mjs，彻底摆脱应用安装目录绑定；后续自动更新时安装程序不再终结运行中的桥接进程，也无需反复重启 AI 助手。",
+          "badge": "改进",
+          "actionLabel": "打开 MCP 控制台",
+          "action": "open:mcp"
+        },
+        {
+          "id": "immediate-force-restart-and-decline-cleanup",
+          "title": "强化助手强制重启与拒绝时清理残留配置",
+          "summary": "针对关闭窗口后仍驻留后台且不热重载 MCP 的客户端，确认重启后直接强杀全部相关进程与专属安装目录驻留子进程再安全重开；若不同意强制重启，将自动清除该助手的全部 MCP 配置并标红保持未连接状态。",
+          "badge": "改进"
+        },
+        {
+          "id": "topbar-warning-and-reload-banner",
+          "title": "消除顶栏假绿灯并新增主界面待重启提示条",
+          "summary": "顶栏 MCP 按钮现在同步识别待重启与连接失败状态并切换为警示态；检测到运行中的已连接助手未加载新版配置时，在顶栏下方展示非阻塞单行提示条支持一键处理。",
+          "badge": "修复"
+        }
+      ]
+    },
     "1.3.6-beta.3": {
       "noticeId": "1.3.6-beta.3",
       "autoPopup": true,
