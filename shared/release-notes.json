@@ -9,12 +9,18 @@
       "dismissLabel": "关闭",
       "items": [
         {
-          "id": "mcp-stdio-bridge-and-protocol-hardening",
+          "id": "mcp-stdio-bridge-upgrade",
           "title": "本地助手一键接入升级为自动重连桥接",
-          "summary": "Antigravity、Claude 与 Codex 一键连接默认切换为支持离线握手、换端口自愈与主程序重启无缝续接的本地桥接方式，启动时自动平滑升级旧配置；同步补全现代 MCP 协议协商、会话失效规范响应，并清理导致部分助手拒载工具的参数定义。",
+          "summary": "Antigravity、Claude 与 Codex 一键连接默认切换为支持离线握手、换端口自愈与主程序重启无缝续接的本地桥接方式，启动时自动平滑升级旧版直连配置。",
           "badge": "改进",
           "actionLabel": "打开 MCP 控制台",
           "action": "open:mcp"
+        },
+        {
+          "id": "mcp-protocol-and-schema-hardening",
+          "title": "补齐现代 MCP 协议兼容并清理工具参数定义",
+          "summary": "协议协商扩展至 2025-11-25 并按规范处理会话失效，移除导致部分助手拒载工具的复杂参数约束，同时修复只读查询工具的来源范围遗漏问题。",
+          "badge": "修复"
         },
         {
           "id": "unified-in-app-exit-confirm-and-modal-stack",
