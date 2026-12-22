@@ -1,6 +1,33 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.6-beta.1": {
+      "noticeId": "1.3.6-beta.1",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "新增 Windows 增量自动更新与预览版通道切换，支持按构建配置零残留裁剪，并拆分独立维护 MD3E 与 Fluent 2 双图标集。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "windows-blockmap-auto-update",
+          "title": "Windows 增量自动更新与预览版通道",
+          "summary": "桌面端启动后静默检查新版本，不自动后台下载；在关于弹窗可随时打开「检查更新」，支持增量拉取差异块、查看下载进度与版本更新历史，切换「接收预览版更新」后立即重新检查。",
+          "badge": "新增"
+        },
+        {
+          "id": "build-configurable-updater-stripping",
+          "title": "按构建配置零残留裁剪更新器",
+          "summary": "通过产品配置统一声明 GitHub 或静态目录更新源，未配置更新源时编译期自动移除前端更新入口与主进程更新模块，所有网络请求严格遵循系统代理且不向界面暴露底层错误码。",
+          "badge": "新增"
+        },
+        {
+          "id": "decoupled-md3-fluent-icons",
+          "title": "独立维护 MD3E 与 Fluent 2 双图标集",
+          "summary": "按当前界面控件体系自动分发官方 Fluent 2 与 Material Design 图标路径，两套图标独立维护互不混用。",
+          "badge": "改进"
+        }
+      ]
+    },
     "1.3.5": {
       "noticeId": "1.3.5",
       "autoPopup": true,
