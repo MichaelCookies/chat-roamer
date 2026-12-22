@@ -1,6 +1,35 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.6-beta.2": {
+      "noticeId": "1.3.6-beta.2",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "重做关于弹窗并内置《隐私政策》与自动采集的开源组件许可清单，接入新版本 4 步气泡引导，同时优化检查更新体验。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "about-privacy-and-oss-notices",
+          "title": "内置正式《隐私政策》与开源组件许可清单",
+          "summary": "「关于」弹窗新增离线「隐私政策」与「开源许可」子页，构建期自动采集 15 项运行时组件真实版本与完整 LICENSE 原文并同步输出 PRIVACY.md 与 THIRD-PARTY-NOTICES.md；开源仓库链接改为不可拖拽的桌面按钮并与目录行右缘齐平。",
+          "badge": "新增"
+        },
+        {
+          "id": "feature-walkthrough-teaching-tip",
+          "title": "新增新版本 4 步气泡功能引导",
+          "summary": "将新手引导与「隐私政策」「开源许可」归入同级列表，点击「查看新版本新增功能引导」直接触发 4 步顶栏锚点气泡巡览并支持一键直达对应功能。",
+          "badge": "改进"
+        },
+        {
+          "id": "updater-404-and-spinner-fix",
+          "title": "优化无更新清单状态表达与行内加载圈尺寸",
+          "summary": "未检出更高版本或旧版尚无更新清单时平静展示「已是最新」，不再误报红框；修复检查更新时行内加载圈误用大号圆圈的问题。",
+          "badge": "修复",
+          "actionLabel": "打开检查更新",
+          "action": "open:update"
+        }
+      ]
+    },
     "1.3.6-beta.1": {
       "noticeId": "1.3.6-beta.1",
       "autoPopup": true,

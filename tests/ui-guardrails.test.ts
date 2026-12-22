@@ -941,11 +941,11 @@ test("v1.3.0 第 4 批守卫：阅读页双栏对称居中、双模式追问面�
   );
 });
 
-test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、多目录轻量展示与 1.3.6-beta.1 版本号", () => {
+test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、多目录轻量展示与 1.3.6-beta.2 版本号", () => {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
     version: string;
   };
-  assert.equal(pkgJson.version, "1.3.6-beta.1", "根 package.json 版本号须为 1.3.6-beta.1");
+  assert.equal(pkgJson.version, "1.3.6-beta.2", "根 package.json 版本号须为 1.3.6-beta.2");
 
   const desktopMain = fs.readFileSync(path.join(ROOT, "desktop/main.mjs"), "utf8");
   assert.ok(
