@@ -119,10 +119,28 @@ async function buildThemes(targetDistDir = "dist", env = process.env, clean = fa
   await runSequence([[resolveBin("tsx"), args]], env);
 }
 
+async function buildDesktopUpdater(targetDistDir = "dist", product = null) {
+  const outDir = path.join(targetDistDir, "desktop");
+  fs.rmSync(outDir, { recursive: true, force: true });
+  if (!product?.update) {
+    return;
+  }
+  await build({
+    entryPoints: ["desktop/updater.ts"],
+    bundle: true,
+    format: "cjs",
+    platform: "node",
+    target: "node22",
+    external: ["electron"],
+    outfile: path.join(outDir, "updater.cjs"),
+  });
+}
+
 async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient = true, includeServer = true } = {}) {
   await buildPluginWorker(buildPaths.distDir);
   if (includeServer) {
     await buildCli(buildPaths.distDir, roamerDefine);
+    await buildDesktopUpdater(buildPaths.distDir, product);
   }
   if (includeClient) {
     await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
@@ -167,6 +185,7 @@ const buildEnv = product && buildPaths
   ? {
       ...process.env,
       ROAMER_PROFILE: resolvedProduct.profileId,
+      ...(cliOpts.configPath ? { ROAMER_CONFIG: cliOpts.configPath } : {}),
       ROAMER_OUT_DIR: buildPaths.relOutRoot,
       ROAMER_PRODUCT_JSON: JSON.stringify(product),
       ROAMER_DIST_DIR: buildPaths.distDir,

@@ -36,4 +36,18 @@ contextBridge.exposeInMainWorld("archiveDesktop", {
   revealLastExportedPdf: () => ipcRenderer.invoke("archive:reveal-last-pdf"),
   setTitleBarOverlay: (opts) =>
     ipcRenderer.invoke("archive:set-titlebar-overlay", opts),
+  getUpdateState: () => ipcRenderer.invoke("archive:update-get-state"),
+  checkForUpdates: () => ipcRenderer.invoke("archive:update-check"),
+  downloadUpdate: () => ipcRenderer.invoke("archive:update-download"),
+  installUpdateNow: () => ipcRenderer.invoke("archive:update-install"),
+  setReceivePrerelease: (enabled) =>
+    ipcRenderer.invoke("archive:update-set-prerelease", Boolean(enabled)),
+  onUpdateStateChanged: (listener) => {
+    if (typeof listener !== "function") return () => undefined;
+    const handler = (_event, state) => listener(state);
+    ipcRenderer.on("archive:update-state", handler);
+    return () => {
+      ipcRenderer.removeListener("archive:update-state", handler);
+    };
+  },
 });

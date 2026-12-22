@@ -233,3 +233,35 @@ export function getBuiltinReleaseNotesCard(params: {
     source: "builtin",
   };
 }
+
+function compareSemverDesc(a: string, b: string): number {
+  const parse = (ver: string) => {
+    const clean = ver.trim().replace(/^v/i, "");
+    const [core, pre = ""] = clean.split("-", 2);
+    const nums = core.split(".").map((n) => Number.parseInt(n, 10) || 0);
+    return { major: nums[0] ?? 0, minor: nums[1] ?? 0, patch: nums[2] ?? 0, pre };
+  };
+  const va = parse(a);
+  const vb = parse(b);
+  if (va.major !== vb.major) return vb.major - va.major;
+  if (va.minor !== vb.minor) return vb.minor - va.minor;
+  if (va.patch !== vb.patch) return vb.patch - va.patch;
+  if (va.pre === vb.pre) return 0;
+  if (!va.pre) return -1;
+  if (!vb.pre) return 1;
+  return vb.pre.localeCompare(va.pre, undefined, { numeric: true });
+}
+
+export function listBuiltinReleaseHistory(productName: string): ResolvedReleaseNotesCard[] {
+  const releases = builtinFeedJson.releases ?? {};
+  return Object.keys(releases)
+    .sort(compareSemverDesc)
+    .map((ver) =>
+      resolveReleaseNotesFromFeed(builtinFeedJson, {
+        version: ver,
+        productName,
+        source: "builtin",
+      }),
+    )
+    .filter((entry): entry is ResolvedReleaseNotesCard => Boolean(entry && entry.items.length > 0));
+}

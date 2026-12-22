@@ -498,6 +498,7 @@ export function normalizeDesktopPrefsRecord(raw) {
     closeToTray: true,
     autoLaunch: false,
     localStorageMigrated: false,
+    receivePrerelease: null,
   };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return defaults;
@@ -514,13 +515,14 @@ export function normalizeDesktopPrefsRecord(raw) {
     closeToTray: closeBehavior !== "quit",
     autoLaunch: typeof raw.autoLaunch === "boolean" ? raw.autoLaunch : defaults.autoLaunch,
     localStorageMigrated: Boolean(raw.localStorageMigrated),
+    receivePrerelease: typeof raw.receivePrerelease === "boolean" ? raw.receivePrerelease : null,
   };
 }
 
 /**
  * 合并桌面端偏好更新补丁：
  * 只有显式修改 closeBehavior / closeToTray 时才将 closeBehaviorConfigured 置为 true；
- * 仅写入 localStorageMigrated 或 autoLaunch 时绝不静默锁死关闭行为。
+ * 仅写入 localStorageMigrated、autoLaunch 或 receivePrerelease 时绝不静默锁死关闭行为。
  */
 export function mergeDesktopPrefsPatch(prevRecord, patch) {
   const prev = normalizeDesktopPrefsRecord(prevRecord);
@@ -553,6 +555,12 @@ export function mergeDesktopPrefsPatch(prevRecord, patch) {
       typeof patch.localStorageMigrated === "boolean"
         ? patch.localStorageMigrated
         : prev.localStorageMigrated,
+    receivePrerelease:
+      typeof patch.receivePrerelease === "boolean"
+        ? patch.receivePrerelease
+        : patch.receivePrerelease === null
+          ? null
+          : prev.receivePrerelease,
   };
 }
 

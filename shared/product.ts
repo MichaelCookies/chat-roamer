@@ -1,3 +1,16 @@
+export type ProductUpdateConfig =
+  | {
+      provider: "github";
+      owner: string;
+      repo: string;
+      allowPrereleaseChannel?: boolean;
+    }
+  | {
+      provider: "generic";
+      url: string;
+      allowPrereleaseChannel?: boolean;
+    };
+
 export interface ProductConfig {
   appId: string;
   packageName: string;
@@ -12,6 +25,7 @@ export interface ProductConfig {
   repositoryUrl: string;
   themeRepositoryUrl?: string;
   releaseFeedUrl?: string;
+  update?: ProductUpdateConfig;
   displayVersion?: string;
   gitCommit?: string | null;
   gitBranch?: string | null;
@@ -38,6 +52,14 @@ export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
 };
 
 declare const __ROAMER_PRODUCT__: ProductConfig | undefined;
+declare const __ROAMER_HAS_UPDATER__: boolean | undefined;
+
+export function isUpdaterFeatureBuilt(product: ProductConfig = getProductConfig()): boolean {
+  if (typeof __ROAMER_HAS_UPDATER__ !== "undefined") {
+    return Boolean(__ROAMER_HAS_UPDATER__);
+  }
+  return Boolean(product.update);
+}
 
 export function getProductConfig(): ProductConfig {
   const compiled = typeof __ROAMER_PRODUCT__ !== "undefined" ? __ROAMER_PRODUCT__ : undefined;

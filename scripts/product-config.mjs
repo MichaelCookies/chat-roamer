@@ -55,6 +55,43 @@ function assertSafeIdentifierList(value, field) {
   return out;
 }
 
+function validateUpdateConfig(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`配置字段 "update" 必须是对象或 null`);
+  }
+  const provider = assertNonEmptyString(raw.provider, "update.provider").toLowerCase();
+  const allowPrereleaseChannel =
+    raw.allowPrereleaseChannel === undefined ? true : Boolean(raw.allowPrereleaseChannel);
+  if (provider === "github") {
+    const owner = assertSafeIdentifier(
+      raw.owner,
+      "update.owner",
+      /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/,
+    );
+    const repo = assertSafeIdentifier(raw.repo, "update.repo", /^[A-Za-z0-9._-]{1,100}$/);
+    return { provider: "github", owner, repo, allowPrereleaseChannel };
+  }
+  if (provider === "generic") {
+    const urlStr = assertNonEmptyString(raw.url, "update.url");
+    let parsed;
+    try {
+      parsed = new URL(urlStr);
+    } catch {
+      throw new Error(`配置字段 "update.url" (${urlStr}) 不是合法 URL`);
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      throw new Error(`配置字段 "update.url" (${urlStr}) 必须使用不带凭据的 https:// 地址`);
+    }
+    return {
+      provider: "generic",
+      url: parsed.toString().replace(/\/+$/, ""),
+      allowPrereleaseChannel,
+    };
+  }
+  throw new Error(`配置字段 "update.provider" (${provider}) 仅支持 "github" 或 "generic"`);
+}
+
 export function validateProductConfig(candidate) {
   if (!candidate || typeof candidate !== "object") {
     throw new Error("无效的 product 配置对象");
@@ -95,6 +132,10 @@ export function validateProductConfig(candidate) {
     ...(rawThemeRepo ? { themeRepositoryUrl: rawThemeRepo } : {}),
     ...(rawReleaseFeed ? { releaseFeedUrl: rawReleaseFeed } : {}),
   };
+  const validUpdate = validateUpdateConfig(candidate.update);
+  if (validUpdate) {
+    out.update = validUpdate;
+  }
   if (typeof candidate.displayVersion === "string" && candidate.displayVersion.trim()) {
     out.displayVersion = candidate.displayVersion.trim();
   }
@@ -642,6 +683,31 @@ export function buildElectronBuilderConfig(
   const valid = validateProductConfig(product);
   const relDist = String(layout?.relDistDir || "build/default/dist").replace(/\\/g, "/");
   const relRelease = String(layout?.relReleaseDir || "build/default/release").replace(/\\/g, "/");
+  const hasUpdater = Boolean(valid.update);
+  const isPrerelease = /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+/.test(valid.version);
+  const updateChannel = isPrerelease ? "beta" : "latest";
+
+  let publishConfig;
+  if (valid.update?.provider === "github") {
+    publishConfig = [
+      {
+        provider: "github",
+        owner: valid.update.owner,
+        repo: valid.update.repo,
+        releaseType: isPrerelease ? "prerelease" : "release",
+        channel: updateChannel,
+      },
+    ];
+  } else if (valid.update?.provider === "generic") {
+    publishConfig = [
+      {
+        provider: "generic",
+        url: valid.update.url,
+        channel: updateChannel,
+      },
+    ];
+  }
+
   return {
     appId: valid.appId,
     productName: valid.productName,
@@ -652,12 +718,14 @@ export function buildElectronBuilderConfig(
       author: valid.author,
       ...(valid.repositoryUrl ? { homepage: valid.repositoryUrl } : {}),
     },
+    ...(publishConfig ? { publish: publishConfig } : {}),
     directories: {
       output: relRelease,
       buildResources: "desktop/assets",
     },
     files: [
       "desktop/**/*",
+      "!desktop/updater.ts",
       "package.json",
       "!node_modules/**/*",
       { from: `${relDist}/client`, to: "dist/client", filter: ["**/*"] },
@@ -665,6 +733,7 @@ export function buildElectronBuilderConfig(
       { from: `${relDist}/cli`, to: "dist/cli", filter: ["**/*"] },
       { from: `${relDist}/plugins`, to: "dist/plugins", filter: ["**/*"] },
       { from: `${relDist}/themes`, to: "dist/themes", filter: ["**/*"] },
+      ...(hasUpdater ? [{ from: `${relDist}/desktop`, to: "dist/desktop", filter: ["**/*"] }] : []),
     ],
     asar: true,
     asarUnpack: [
@@ -673,12 +742,14 @@ export function buildElectronBuilderConfig(
       `${relDist}/cli/**/*`,
       `${relDist}/plugins/**/*`,
       `${relDist}/themes/**/*`,
+      ...(hasUpdater ? [`${relDist}/desktop/**/*`, "dist/desktop/**/*"] : []),
       "desktop/server-worker.mjs",
     ],
     win: {
       target: [{ target: "nsis", arch: ["x64"] }],
       icon: "desktop/assets/icon.ico",
       signExecutable: false,
+      ...(hasUpdater ? { verifyUpdateCodeSignature: false } : {}),
     },
     nsis: {
       oneClick: false,

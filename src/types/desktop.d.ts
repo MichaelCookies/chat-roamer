@@ -1,3 +1,5 @@
+import type { AppUpdateActionResult, AppUpdateState } from "../../shared/updater";
+
 export interface DesktopDataStorageInfo {
   currentDir: string;
   defaultDir: string;
@@ -60,9 +62,16 @@ export interface ArchiveDesktopBridge {
     symbolColor: string;
     height?: number;
   }) => Promise<void>;
+  getUpdateState?: () => Promise<AppUpdateState | null>;
+  checkForUpdates?: () => Promise<AppUpdateActionResult>;
+  downloadUpdate?: () => Promise<AppUpdateActionResult>;
+  installUpdateNow?: () => Promise<AppUpdateActionResult>;
+  setReceivePrerelease?: (enabled: boolean) => Promise<AppUpdateActionResult>;
+  onUpdateStateChanged?: (listener: (state: AppUpdateState) => void) => () => void;
 }
 
 declare global {
+  const __ROAMER_HAS_UPDATER__: boolean;
   interface Window {
     archiveDesktop?: ArchiveDesktopBridge;
   }

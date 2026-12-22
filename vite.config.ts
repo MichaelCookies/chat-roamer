@@ -11,7 +11,9 @@ import {
 } from "./shared/theme-component-rules";
 import { validateCssVarReferences } from "./shared/theme-contract";
 
-const { product } = resolveProductConfig({ ...parseProductCliArgs() });
+const product = process.env.ROAMER_PRODUCT_JSON
+  ? JSON.parse(process.env.ROAMER_PRODUCT_JSON)
+  : resolveProductConfig({ ...parseProductCliArgs() }).product;
 
 function listFilesRecursive(dir: string, ext: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -107,6 +109,7 @@ const apiTarget = `http://127.0.0.1:${apiPort}`;
 export default defineConfig({
   define: {
     __ROAMER_PRODUCT__: JSON.stringify(product),
+    __ROAMER_HAS_UPDATER__: JSON.stringify(Boolean(product.update)),
   },
   plugins: [
     createThemeComponentGovernancePlugin(),

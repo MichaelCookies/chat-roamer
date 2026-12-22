@@ -40,6 +40,7 @@ export interface NormalizedDesktopPrefsRecord {
   closeToTray: boolean;
   autoLaunch: boolean;
   localStorageMigrated: boolean;
+  receivePrerelease: boolean | null;
 }
 
 export function normalizeDesktopPrefsRecord(raw: unknown): NormalizedDesktopPrefsRecord;
@@ -52,6 +53,7 @@ export function mergeDesktopPrefsPatch(
     closeToTray?: boolean;
     autoLaunch?: boolean;
     localStorageMigrated?: boolean;
+    receivePrerelease?: boolean | null;
   } | null | undefined,
 ): NormalizedDesktopPrefsRecord;
 

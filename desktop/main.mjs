@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -60,6 +61,10 @@ function loadDesktopProductConfig() {
             typeof raw.dataFolderName === "string" && raw.dataFolderName.trim()
               ? raw.dataFolderName.trim()
               : defaults.dataFolderName,
+          update:
+            raw.update && typeof raw.update === "object" && !Array.isArray(raw.update)
+              ? raw.update
+              : null,
         };
       }
     } catch {
@@ -122,6 +127,7 @@ let tray = null;
 let isQuitting = false;
 let sessionEnding = false;
 let serviceStartPromise = null;
+let updaterController = null;
 
 function hasTrayArg(argv) {
   return Array.isArray(argv) && argv.some((arg) => arg === "--tray" || arg === "--background");
@@ -1309,6 +1315,85 @@ ipcMain.handle("archive:restart-app", async (event) => {
   app.exit(0);
 });
 
+async function initDesktopUpdaterIfBuilt() {
+  if (!PRODUCT.update) return;
+  const paths = resolveDesktopPaths();
+  const candidates = [
+    path.join(paths.distDir, "desktop", "updater.cjs"),
+    path.join(paths.appPath, "dist", "desktop", "updater.cjs"),
+  ];
+  const updaterBundle = candidates.find((p) => fs.existsSync(p));
+  if (!updaterBundle) return;
+
+  try {
+    const requireFromMain = createRequire(import.meta.url);
+    const mod = requireFromMain(updaterBundle);
+    const factory =
+      mod?.createDesktopUpdaterController ?? mod?.default?.createDesktopUpdaterController;
+    if (typeof factory !== "function") return;
+
+    updaterController = factory({
+      updateConfig: PRODUCT.update,
+      currentVersion: app.getVersion(),
+      isPackaged: app.isPackaged,
+      getReceivePrereleasePref: () => readDesktopPrefs().receivePrerelease,
+      setReceivePrereleasePref: (value) => {
+        writeDesktopPrefs({ receivePrerelease: Boolean(value) });
+      },
+      onStateChange: (nextState) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("archive:update-state", nextState);
+        }
+      },
+      beforeQuitAndInstall: async () => {
+        const proceed = await confirmProceedWithActiveTasks("安装更新并重启");
+        if (!proceed) return false;
+        isQuitting = true;
+        quitHandled = true;
+        if (tray && !tray.isDestroyed()) {
+          tray.destroy();
+          tray = null;
+        }
+        await stopServerWorker();
+        return true;
+      },
+    });
+
+    ipcMain.handle("archive:update-get-state", (event) => {
+      if (!isTrustedIpcSender(event) || !updaterController) return null;
+      return updaterController.getState();
+    });
+    ipcMain.handle("archive:update-check", async (event) => {
+      if (!isTrustedIpcSender(event) || !updaterController) {
+        return { ok: false, message: "更新服务不可用" };
+      }
+      return await updaterController.checkForUpdates({ silent: false });
+    });
+    ipcMain.handle("archive:update-download", async (event) => {
+      if (!isTrustedIpcSender(event) || !updaterController) {
+        return { ok: false, message: "更新服务不可用" };
+      }
+      return await updaterController.downloadUpdate();
+    });
+    ipcMain.handle("archive:update-install", async (event) => {
+      if (!isTrustedIpcSender(event) || !updaterController) {
+        return { ok: false, message: "更新服务不可用" };
+      }
+      return await updaterController.installNow();
+    });
+    ipcMain.handle("archive:update-set-prerelease", async (event, enabled) => {
+      if (!isTrustedIpcSender(event) || !updaterController) {
+        return { ok: false, message: "更新服务不可用" };
+      }
+      return await updaterController.setReceivePrerelease(Boolean(enabled));
+    });
+
+    updaterController.scheduleStartupCheck(5000);
+  } catch (err) {
+    console.error("[updater] failed to initialize desktop updater:", err);
+  }
+}
+
 app.on("second-instance", (_event, commandLine) => {
   if (hasTrayArg(commandLine)) return;
   void ensureWindow();
@@ -1318,6 +1403,7 @@ app.whenReady().then(async () => {
   try {
     registerRoamerProtocolHandler();
     await ensureService();
+    await initDesktopUpdaterIfBuilt();
     ensureTray();
     if (!hasTrayArg(process.argv)) {
       await ensureWindow();
@@ -1333,6 +1419,7 @@ app.whenReady().then(async () => {
 
 let quitHandled = false;
 app.on("before-quit", (event) => {
+  updaterController?.dispose();
   if (quitHandled || !serverWorker) return;
   event.preventDefault();
   isQuitting = true;

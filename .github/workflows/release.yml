@@ -75,6 +75,16 @@ jobs:
           $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $exeName" | Set-Content -Path (Join-Path $releaseDir "SHA256SUMS.txt") -Encoding ascii
 
+          $productCfg = Get-Content product.json -Raw | ConvertFrom-Json
+          if ($null -ne $productCfg.update) {
+            $expectedYml = if ($env:PKG_VERSION -match "-") { "beta.yml" } else { "latest.yml" }
+            $expectedYmlPath = Join-Path $releaseDir $expectedYml
+            if (-not (Test-Path $expectedYmlPath)) {
+              throw "Expected updater manifest not found: $expectedYmlPath"
+            }
+            Write-Host "Updater manifest ready: $expectedYml"
+          }
+
           node scripts/extract-release-notes.mjs $env:PKG_VERSION (Join-Path $releaseDir "RELEASE_NOTES.md")
           Get-Content (Join-Path $releaseDir "RELEASE_NOTES.md")
 
@@ -86,7 +96,9 @@ jobs:
             build/default/release/ChatRoamer-Setup-*.exe
             build/default/release/ChatRoamer-Setup-*.exe.blockmap
             build/default/release/SHA256SUMS.txt
-          if-no-files-found: error
+            build/default/release/latest.yml
+            build/default/release/beta.yml
+          if-no-files-found: warn
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -103,6 +115,12 @@ jobs:
           $blockmap = Join-Path $releaseDir "ChatRoamer-Setup-$($env:PKG_VERSION).exe.blockmap"
           if (Test-Path $blockmap) {
             $assets += $blockmap
+          }
+          foreach ($manifestName in @("latest.yml", "beta.yml")) {
+            $manifestPath = Join-Path $releaseDir $manifestName
+            if (Test-Path $manifestPath) {
+              $assets += $manifestPath
+            }
           }
 
           gh release view $tag *> $null

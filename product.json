@@ -9,5 +9,11 @@
   "author": "Michael Cookies",
   "copyrightYear": "2026",
   "repositoryUrl": "https://github.com/MichaelCookies/chat-roamer",
-  "releaseFeedUrl": "https://raw.githubusercontent.com/MichaelCookies/chat-roamer/main/shared/release-notes.json"
+  "releaseFeedUrl": "https://raw.githubusercontent.com/MichaelCookies/chat-roamer/main/shared/release-notes.json",
+  "update": {
+    "provider": "github",
+    "owner": "MichaelCookies",
+    "repo": "chat-roamer",
+    "allowPrereleaseChannel": true
+  }
 }

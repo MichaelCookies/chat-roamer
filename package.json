@@ -11,7 +11,9 @@
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
-  "bin": { "roamer": "build/default/dist/cli/roamer.mjs" },
+  "bin": {
+    "roamer": "build/default/dist/cli/roamer.mjs"
+  },
   "scripts": {
     "roamer": "node --no-warnings build/default/dist/cli/roamer.mjs",
     "predev": "node scripts/tasks.mjs build:plugins",
@@ -54,6 +56,7 @@
     "@vitejs/plugin-vue": "^5.2.4",
     "electron": "^35.7.5",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.25.2",
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",
