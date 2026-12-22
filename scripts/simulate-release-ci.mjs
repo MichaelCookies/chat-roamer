@@ -210,6 +210,10 @@ async function main() {
     console.log(`[ci:sim] 换行符检查通过 (LF pinned under core.autocrlf=true), Tag=${simulatedTag}`);
 
     const ciEnv = buildIsolatedCiEnv(fakeHome, simulatedTag, parseRepoSlug(pkg));
+    if (opts.skipInstaller) {
+      // --skip-installer 仅演练检出/类型检查/测试/核心构建，不打包桌面端，跳过 Electron 二进制 postinstall 下载
+      ciEnv.ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
+    }
     const useShell = process.platform === "win32";
 
     await runStep("npm ci (--prefer-offline)", "npm", ["ci", "--prefer-offline"], {
@@ -234,6 +238,12 @@ async function main() {
         env: ciEnv,
         shell: useShell,
       });
+      await runStep(
+        "Verify release notes entry",
+        process.execPath,
+        ["scripts/extract-release-notes.mjs", "--version", version],
+        { cwd: repoDir, env: ciEnv },
+      );
     } else {
       await runStep(
         "Build Windows NSIS installer",
