@@ -263,7 +263,7 @@ if (task === "build:plugins") {
   ], buildEnv);
   if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
   await runSequence([
-    [resolveBin("electron-builder"), ["--config", buildPaths.builderConfigPath, "--win", "nsis"]],
+    [resolveBin("electron-builder"), ["--config", buildPaths.builderConfigPath, "--win", "nsis", "--publish", "never"]],
   ], buildEnv);
 } else if (task === "test") {
   await buildPlugins("dist");
