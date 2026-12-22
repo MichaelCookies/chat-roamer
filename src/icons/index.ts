@@ -1,125 +1,23 @@
-import {
-  mdiAlertCircleOutline,
-  mdiApi,
-  mdiArchiveOutline,
-  mdiArrowDown,
-  mdiArrowLeft,
-  mdiArrowUp,
-  mdiChatProcessingOutline,
-  mdiCheck,
-  mdiCheckCircleOutline,
-  mdiChevronDown,
-  mdiChevronLeft,
-  mdiChevronRight,
-  mdiClockOutline,
-  mdiClose,
-  mdiCogOutline,
-  mdiCommentQuestionOutline,
-  mdiConsole,
-  mdiContentCopy,
-  mdiCreation,
-  mdiDotsHorizontal,
-  mdiDownload,
-  mdiEyeOutline,
-  mdiFileDocumentOutline,
-  mdiFolderOpenOutline,
-  mdiFolderOutline,
-  mdiFolderPlusOutline,
-  mdiFormatListBulleted,
-  mdiFormatListChecks,
-  mdiGithub,
-  mdiHeadLightbulbOutline,
-  mdiImageOutline,
-  mdiInformationOutline,
-  mdiLinkVariant,
-  mdiLinkVariantOff,
-  mdiMagnify,
-  mdiMenu,
-  mdiOpenInNew,
-  mdiPaletteOutline,
-  mdiPencilOutline,
-  mdiPlus,
-  mdiPuzzleOutline,
-  mdiRadioboxBlank,
-  mdiRadioboxMarked,
-  mdiRefresh,
-  mdiSend,
-  mdiSourceBranch,
-  mdiStar,
-  mdiStarOutline,
-  mdiSwapHorizontal,
-  mdiTagOutline,
-  mdiThemeLightDark,
-  mdiTune,
-  mdiUnfoldLessHorizontal,
-  mdiUnfoldMoreHorizontal,
-  mdiUpload,
-  mdiWeatherNight,
-  mdiWeb,
-  mdiWhiteBalanceSunny,
-} from "@mdi/js";
+import { FLUENT_ICON_PATHS } from "./fluent";
+import { MD3_ICON_PATHS, type IconName } from "./md3";
 
-export const ICON_PATHS = {
-  "arrow-down": mdiArrowDown,
-  "arrow-left": mdiArrowLeft,
-  "arrow-up": mdiArrowUp,
-  archive: mdiArchiveOutline,
-  branch: mdiSourceBranch,
-  chat: mdiChatProcessingOutline,
-  check: mdiCheck,
-  "check-circle": mdiCheckCircleOutline,
-  "chevron-down": mdiChevronDown,
-  "chevron-left": mdiChevronLeft,
-  "chevron-right": mdiChevronRight,
-  alert: mdiAlertCircleOutline,
-  clock: mdiClockOutline,
-  close: mdiClose,
-  copy: mdiContentCopy,
-  document: mdiFileDocumentOutline,
-  dots: mdiDotsHorizontal,
-  edit: mdiPencilOutline,
-  eye: mdiEyeOutline,
-  link: mdiLinkVariant,
-  "link-off": mdiLinkVariantOff,
-  mcp: mdiApi,
-  plus: mdiPlus,
-  send: mdiSend,
-  sparkles: mdiCreation,
-  download: mdiDownload,
-  folder: mdiFolderOutline,
-  "folder-open": mdiFolderOpenOutline,
-  "folder-plus": mdiFolderPlusOutline,
-  github: mdiGithub,
-  list: mdiFormatListBulleted,
-  tasks: mdiFormatListChecks,
-  brain: mdiHeadLightbulbOutline,
-  image: mdiImageOutline,
-  info: mdiInformationOutline,
-  search: mdiMagnify,
-  menu: mdiMenu,
-  "external-link": mdiOpenInNew,
-  palette: mdiPaletteOutline,
-  puzzle: mdiPuzzleOutline,
-  settings: mdiCogOutline,
-  question: mdiCommentQuestionOutline,
-  "radio-blank": mdiRadioboxBlank,
-  "radio-checked": mdiRadioboxMarked,
-  refresh: mdiRefresh,
-  star: mdiStar,
-  "star-outline": mdiStarOutline,
-  swap: mdiSwapHorizontal,
-  tag: mdiTagOutline,
-  terminal: mdiConsole,
-  auto: mdiThemeLightDark,
-  tune: mdiTune,
-  "unfold-less": mdiUnfoldLessHorizontal,
-  "unfold-more": mdiUnfoldMoreHorizontal,
-  upload: mdiUpload,
-  moon: mdiWeatherNight,
-  web: mdiWeb,
-  sun: mdiWhiteBalanceSunny,
-} as const;
+export { FLUENT_ICON_PATHS } from "./fluent";
+export { MD3_ICON_PATHS, type IconName } from "./md3";
 
-export type IconName = keyof typeof ICON_PATHS;
+export type IconChrome = "md3" | "fluent";
+
+/** 默认导出 MD3 图标表以保持兼容 */
+export const ICON_PATHS = MD3_ICON_PATHS;
 
 export const ICON_FILL_RULES: Partial<Record<IconName, "evenodd">> = {};
+
+/**
+ * 按当前主题控件体系（MD3E vs Fluent 2 / WinUI 3）分发对应图标集，
+ * 两个图标表独立维护，互不混用。
+ */
+export function resolveIconPath(name: IconName, chrome: IconChrome = "md3"): string {
+  if (chrome === "fluent") {
+    return FLUENT_ICON_PATHS[name] ?? MD3_ICON_PATHS[name];
+  }
+  return MD3_ICON_PATHS[name];
+}

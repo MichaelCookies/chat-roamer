@@ -494,6 +494,53 @@
     color: var(--m3-on-surface-variant);
     flex-shrink: 0;
   }
+  .header-update-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: var(--m3-control-radius);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition:
+      background-color var(--m3-motion-effect-fast-duration)
+        var(--m3-motion-effect-fast),
+      color var(--m3-motion-effect-fast-duration)
+        var(--m3-motion-effect-fast);
+  }
+  .header-update-btn.is-available {
+    background-color: color-mix(in srgb, var(--m3-primary) 13%, transparent);
+    color: var(--m3-primary);
+  }
+  .header-update-btn.is-available:hover {
+    background-color: color-mix(in srgb, var(--m3-primary) 20%, transparent);
+  }
+  .header-update-btn.is-ready {
+    background-color: color-mix(in srgb, var(--m3-success) 13%, transparent);
+    color: var(--m3-success);
+  }
+  .header-update-btn.is-ready:hover {
+    background-color: color-mix(in srgb, var(--m3-success) 20%, transparent);
+  }
+  [data-theme-variant="dark"] .header-update-btn.is-available {
+    background-color: color-mix(in srgb, var(--m3-primary) 18%, transparent);
+  }
+  [data-theme-variant="dark"] .header-update-btn.is-available:hover {
+    background-color: color-mix(in srgb, var(--m3-primary) 26%, transparent);
+  }
+  [data-theme-variant="dark"] .header-update-btn.is-ready {
+    background-color: color-mix(in srgb, var(--m3-success) 18%, transparent);
+  }
+  [data-theme-variant="dark"] .header-update-btn.is-ready:hover {
+    background-color: color-mix(in srgb, var(--m3-success) 26%, transparent);
+  }
   .header-dock {
     display: inline-flex;
     align-items: center;

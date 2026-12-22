@@ -209,6 +209,10 @@
     background-color: var(--m3-surface-container);
   }
   .settings-row--clickable {
+    width: 100%;
+    font-family: inherit;
+    color: inherit;
+    text-align: start;
     cursor: pointer;
     user-select: none;
     transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
@@ -877,5 +881,228 @@
     padding: 12px 14px;
     display: grid;
     gap: 8px;
+  }
+
+  /* 关于弹窗操作行与紧凑软件更新弹窗（融入产品身份 + MD3E / Fluent 2 双主题契约） */
+  .about-action-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+  }
+
+  .md3e-dialog.update-dialog {
+    width: min(100% - 32px, 504px);
+    max-width: 504px;
+  }
+  .update-dialog-heading {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--m3-on-surface);
+  }
+  .update-breadcrumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .update-breadcrumb-back {
+    margin-inline-start: -8px;
+    padding-inline: 8px;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-breadcrumb-back:hover {
+    color: var(--m3-on-surface);
+  }
+  .update-breadcrumb-sep {
+    color: var(--m3-on-surface-variant);
+    flex-shrink: 0;
+  }
+  .update-dialog-stack {
+    display: grid;
+    gap: 14px;
+  }
+  .update-status-card {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+  }
+  .update-status-main {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+  }
+  .update-brand-mark {
+    width: 42px;
+    height: 42px;
+    border-radius: var(--m3-shape-md);
+    flex-shrink: 0;
+    display: block;
+    object-fit: contain;
+  }
+  .update-status-copy {
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+  }
+  .update-status-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .update-status-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--m3-on-surface);
+  }
+  .update-badge-success {
+    background-color: color-mix(in srgb, var(--m3-success) 14%, transparent);
+    color: var(--m3-success);
+  }
+  [data-theme-variant="dark"] .update-badge-success {
+    background-color: color-mix(in srgb, var(--m3-success) 20%, transparent);
+  }
+  .update-status-meta {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-status-meta.is-error {
+    color: var(--m3-error);
+  }
+  .update-status-action {
+    flex-shrink: 0;
+    align-self: center;
+  }
+  .update-progress-embed {
+    display: grid;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+  }
+  .update-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-progress-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .update-progress-percent {
+    font-weight: 600;
+    color: var(--m3-primary);
+  }
+  .update-summary-card {
+    display: grid;
+    gap: 8px;
+    padding: 14px 16px;
+  }
+  .update-summary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .update-summary-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--m3-on-surface);
+  }
+  .update-summary-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-summary-empty {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-history-link {
+    font-size: 13px;
+    color: var(--m3-on-surface-variant);
+    line-height: 1;
+  }
+  .update-option-chevron {
+    color: var(--m3-on-surface-variant);
+    flex-shrink: 0;
+  }
+  .update-history-list {
+    display: grid;
+    gap: 12px;
+  }
+  .update-history-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .update-history-head {
+    display: grid;
+    gap: 4px;
+  }
+  .update-history-ver-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .update-history-ver {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--m3-on-surface);
+  }
+  .update-history-sub {
+    font-size: 12.5px;
+    color: var(--m3-on-surface-variant);
+  }
+  .update-history-items {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+  }
+  .update-history-item {
+    display: grid;
+    gap: 3px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+  }
+  .update-history-item:first-child {
+    padding-top: 2px;
+    border-top: 0;
+  }
+  .update-history-item-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--m3-on-surface);
+  }
+  .update-history-item-summary {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--m3-on-surface-variant);
   }
 }

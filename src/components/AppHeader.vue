@@ -10,6 +10,10 @@ import { UiAvatar, UiButton, UiChip, UiIcon, UiIconButton, UiMenuItem } from "./
 
 defineProps<{
   hasUpgradeNotice?: boolean;
+  updateNoticeLabel?: string;
+  updateNoticeTone?: "primary" | "success";
+  updateNoticeTitle?: string;
+  onOpenUpdate?: () => void;
   onOpenAbout: () => void;
   onOpenSearch: () => void;
   onOpenPlugins: () => void;
@@ -347,6 +351,22 @@ onBeforeUnmount(() => {
           <UiIcon name="search" :size="16" />
           <span class="header-search-label">搜索对话</span>
           <kbd class="header-kbd header-shortcut-badge">Ctrl K</kbd>
+        </UiButton>
+
+        <UiButton
+          v-if="updateNoticeLabel && onOpenUpdate"
+          variant="bare"
+          class="header-update-btn md3e-tabular"
+          :class="updateNoticeTone === 'success' ? 'is-ready' : 'is-available'"
+          :title="updateNoticeTitle || updateNoticeLabel"
+          :aria-label="updateNoticeTitle || updateNoticeLabel"
+          @click="onOpenUpdate"
+        >
+          <UiIcon
+            :name="updateNoticeTone === 'success' ? 'update' : 'download'"
+            :size="15"
+          />
+          <span>{{ updateNoticeLabel }}</span>
         </UiButton>
 
         <div class="header-dock" role="toolbar" aria-label="系统与外观控制">

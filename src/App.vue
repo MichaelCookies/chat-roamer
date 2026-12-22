@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+} from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../shared/product";
 import {
@@ -8,6 +16,7 @@ import {
   type ResolvedReleaseNotesCard,
 } from "../shared/release-notes";
 import type { MailReference } from "../shared/types";
+import type { AppUpdateState } from "../shared/updater";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
 import AppTeachingTip, { type TeachingTipStep } from "./components/AppTeachingTip.vue";
@@ -41,11 +50,20 @@ export interface CreateConversationDraft {
   serviceTier?: string;
 }
 
+const UPDATER_BUILT = __ROAMER_HAS_UPDATER__;
+const UpdateDialog = __ROAMER_HAS_UPDATER__
+  ? defineAsyncComponent(() => import("./components/UpdateDialog.vue"))
+  : null;
+
 const sources = useSourcesStore();
 const router = useRouter();
 const currentRoute = useRoute();
 
 const aboutOpen = ref(false);
+const updateOpen = ref(false);
+const updateBusy = ref(false);
+const updateState = ref<AppUpdateState | null>(null);
+let unsubscribeUpdateState: (() => void) | null = null;
 const releaseNotesOpen = ref(false);
 const releaseCard = ref<ResolvedReleaseNotesCard>(
   getBuiltinReleaseNotesCard({
@@ -394,9 +412,130 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 
+const showUpdateEntry = computed(() =>
+  Boolean(UPDATER_BUILT && updateState.value?.enabled),
+);
+
+const headerUpdateLabel = computed(() => {
+  const st = updateState.value;
+  if (!UPDATER_BUILT || !st?.enabled) return "";
+  if (st.status === "available") return "有新版本";
+  if (st.status === "downloading") {
+    const pct = st.progressPercent != null ? Math.round(st.progressPercent) : null;
+    return pct !== null ? `更新中 ${pct}%` : "更新中";
+  }
+  if (st.status === "downloaded") return "重启更新";
+  return "";
+});
+
+const headerUpdateTone = computed<"primary" | "success">(() =>
+  updateState.value?.status === "downloaded" ? "success" : "primary",
+);
+
+const headerUpdateTitle = computed(() => {
+  const st = updateState.value;
+  if (!UPDATER_BUILT || !st?.enabled) return "";
+  if (st.status === "available" && st.availableVersion) {
+    return `发现新版本 v${st.availableVersion}，点击查看更新`;
+  }
+  if (st.status === "downloading" && st.availableVersion) {
+    return `正在下载 v${st.availableVersion}，点击查看进度`;
+  }
+  if (st.status === "downloaded" && st.availableVersion) {
+    return `v${st.availableVersion} 已准备就绪，点击重启安装`;
+  }
+  return "软件更新";
+});
+
+const aboutUpdateLabel = computed(() => {
+  const st = updateState.value;
+  if (!UPDATER_BUILT || !st?.enabled) return "检查更新";
+  if (st.status === "available") return "发现新版本";
+  if (st.status === "downloading") return "查看更新进度";
+  if (st.status === "downloaded") return "重启安装更新";
+  return "检查更新";
+});
+
+async function initDesktopUpdaterState() {
+  if (!UPDATER_BUILT || !window.archiveDesktop?.getUpdateState) return;
+  try {
+    const initial = await window.archiveDesktop.getUpdateState();
+    if (initial?.enabled) {
+      updateState.value = initial;
+    }
+  } catch {
+    // 忽略桌面更新状态初始化失败
+  }
+  if (window.archiveDesktop.onUpdateStateChanged) {
+    unsubscribeUpdateState = window.archiveDesktop.onUpdateStateChanged((next) => {
+      if (next?.enabled) {
+        updateState.value = next;
+      }
+    });
+  }
+}
+
+async function handleCheckUpdate() {
+  if (!UPDATER_BUILT || updateBusy.value || !window.archiveDesktop?.checkForUpdates) return;
+  updateBusy.value = true;
+  try {
+    await window.archiveDesktop.checkForUpdates();
+  } finally {
+    updateBusy.value = false;
+  }
+}
+
+async function handleDownloadUpdate() {
+  if (!UPDATER_BUILT || updateBusy.value || !window.archiveDesktop?.downloadUpdate) return;
+  updateBusy.value = true;
+  try {
+    await window.archiveDesktop.downloadUpdate();
+  } finally {
+    updateBusy.value = false;
+  }
+}
+
+async function handleInstallUpdate() {
+  if (!UPDATER_BUILT || updateBusy.value || !window.archiveDesktop?.installUpdateNow) return;
+  updateBusy.value = true;
+  try {
+    await window.archiveDesktop.installUpdateNow();
+  } finally {
+    updateBusy.value = false;
+  }
+}
+
+async function handleTogglePrerelease(enabled: boolean) {
+  if (!UPDATER_BUILT || updateBusy.value || !window.archiveDesktop?.setReceivePrerelease) return;
+  updateBusy.value = true;
+  try {
+    await window.archiveDesktop.setReceivePrerelease(enabled);
+  } finally {
+    updateBusy.value = false;
+  }
+}
+
+function handleOpenUpdateDialog() {
+  if (!UPDATER_BUILT || !updateState.value?.enabled) return;
+  tourSteps.value = [];
+  aboutOpen.value = false;
+  updateOpen.value = true;
+}
+
+function handleOpenUpdateFromAbout() {
+  handleOpenUpdateDialog();
+  const st = updateState.value;
+  if (st && st.supported && st.status === "idle" && !st.lastCheckedAt) {
+    void handleCheckUpdate();
+  }
+}
+
 onMounted(() => {
   updateViewport();
   void initOnboardingAndUpgradeState();
+  if (UPDATER_BUILT) {
+    void initDesktopUpdaterState();
+  }
   if (window.archiveDesktop?.onCloseRequested) {
     unsubscribeClosePrompt = window.archiveDesktop.onCloseRequested((payload) => {
       tourSteps.value = [];
@@ -411,6 +550,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unsubscribeClosePrompt?.();
   unsubscribeClosePrompt = null;
+  unsubscribeUpdateState?.();
+  unsubscribeUpdateState = null;
   window.removeEventListener("resize", updateViewport);
   window.removeEventListener("keydown", onKeyDown);
 });
@@ -450,6 +591,10 @@ onBeforeUnmount(() => {
   <div v-show="!isViewportUnsupported" class="app-shell">
     <AppHeader
       :has-upgrade-notice="hasUpgradeNotice"
+      :update-notice-label="headerUpdateLabel"
+      :update-notice-tone="headerUpdateTone"
+      :update-notice-title="headerUpdateTitle"
+      :on-open-update="showUpdateEntry ? handleOpenUpdateDialog : undefined"
       :on-open-about="handleOpenAbout"
       :on-open-search="() => { tourSteps = []; searchOpen = true; }"
       :on-open-plugins="() => { tourSteps = []; pluginsOpen = true; }"
@@ -492,9 +637,24 @@ onBeforeUnmount(() => {
     <AboutDialog
       :open="aboutOpen"
       :release-card="releaseCard"
+      :show-update-entry="showUpdateEntry"
+      :update-entry-label="aboutUpdateLabel"
       @close="aboutOpen = false"
       @replay-onboarding="startReplayOnboarding"
       @open-release-notes="aboutOpen = false; releaseNotesOpen = true"
+      @open-update="handleOpenUpdateFromAbout"
+    />
+    <component
+      :is="UpdateDialog"
+      v-if="UPDATER_BUILT && UpdateDialog && updateState"
+      :open="updateOpen"
+      :state="updateState"
+      :busy="updateBusy"
+      @close="updateOpen = false"
+      @check="handleCheckUpdate"
+      @download="handleDownloadUpdate"
+      @install="handleInstallUpdate"
+      @toggle-prerelease="handleTogglePrerelease"
     />
     <ReleaseNotesDialog
       :open="releaseNotesOpen"

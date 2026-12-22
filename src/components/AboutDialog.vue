@@ -9,12 +9,15 @@ import { UiButton, UiCard, UiDialog, UiIcon } from "./ui";
 const props = defineProps<{
   open: boolean;
   releaseCard: ResolvedReleaseNotesCard;
+  showUpdateEntry?: boolean;
+  updateEntryLabel?: string;
 }>();
 
 const emit = defineEmits<{
   close: [];
   replayOnboarding: [];
   openReleaseNotes: [];
+  openUpdate: [];
 }>();
 
 const sources = useSourcesStore();
@@ -138,13 +141,26 @@ async function openDataDir() {
         </template>
       </UiCard>
 
-      <div v-if="releaseCard.items.length > 0">
+      <div
+        v-if="releaseCard.items.length > 0 || showUpdateEntry"
+        class="about-action-row"
+      >
         <UiButton
+          v-if="releaseCard.items.length > 0"
           variant="bare"
           class="release-notes-action-btn"
           @click="emit('openReleaseNotes')"
         >
           <span>查看本版新增功能</span>
+        </UiButton>
+        <UiButton
+          v-if="showUpdateEntry"
+          variant="bare"
+          class="release-notes-action-btn"
+          @click="emit('openUpdate')"
+        >
+          <UiIcon name="update" :size="15" />
+          <span>{{ updateEntryLabel || "检查更新" }}</span>
         </UiButton>
       </div>
 
