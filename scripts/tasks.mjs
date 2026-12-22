@@ -296,8 +296,19 @@ if (task === "build:plugins") {
     .filter((f) => f.endsWith(".test.ts"))
     .map((f) => path.join("tests", f));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-tests-"));
+  const appData = path.join(home, "AppData", "Roaming");
+  const localAppData = path.join(home, "AppData", "Local");
+  fs.mkdirSync(appData, { recursive: true });
+  fs.mkdirSync(localAppData, { recursive: true });
   try {
-    const env = { ...process.env, HOME: home, USERPROFILE: home, ARCHIVE_DATA_DIR: home };
+    const env = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      APPDATA: appData,
+      LOCALAPPDATA: localAppData,
+      ARCHIVE_DATA_DIR: home,
+    };
     for (const key of ["CODEX_HOME", "CLAUDE_HOME", "AGY_DIR", "ANTIGRAVITY_DIR", "AISTUDIO_ARCHIVE_DIR", "ARCHIVE_DIR"]) {
       env[key] = path.join(home, key);
     }

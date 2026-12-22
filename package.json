@@ -36,7 +36,9 @@
     "desktop:select": "node scripts/tasks.mjs desktop:build --select",
     "mcp": "node --no-warnings build/default/dist/server/mcp.mjs",
     "mcp:codex": "node --no-warnings build/default/dist/server/mcp-codex.mjs",
-    "test": "node scripts/tasks.mjs test"
+    "test": "node scripts/tasks.mjs test",
+    "ci:check": "node scripts/simulate-release-ci.mjs --skip-installer",
+    "ci:release": "node scripts/simulate-release-ci.mjs"
   },
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",

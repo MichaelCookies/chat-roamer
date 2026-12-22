@@ -65,28 +65,12 @@ jobs:
 
       - name: Prepare checksums and release notes
         run: |
-          $releaseDir = "build/default/release"
-          $exeName = "ChatRoamer-Setup-$($env:PKG_VERSION).exe"
-          $exePath = Join-Path $releaseDir $exeName
-          if (-not (Test-Path $exePath)) {
-            throw "Expected installer not found: $exePath"
+          $verifyArgs = @("scripts/verify-release-artifacts.mjs", "--version", $env:PKG_VERSION)
+          if ($env:RELEASE_TAG) {
+            $verifyArgs += @("--tag", $env:RELEASE_TAG, "--require-notes")
           }
-
-          $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $exeName" | Set-Content -Path (Join-Path $releaseDir "SHA256SUMS.txt") -Encoding ascii
-
-          $productCfg = Get-Content product.json -Raw | ConvertFrom-Json
-          if ($null -ne $productCfg.update) {
-            $expectedYml = if ($env:PKG_VERSION -match "-") { "beta.yml" } else { "latest.yml" }
-            $expectedYmlPath = Join-Path $releaseDir $expectedYml
-            if (-not (Test-Path $expectedYmlPath)) {
-              throw "Expected updater manifest not found: $expectedYmlPath"
-            }
-            Write-Host "Updater manifest ready: $expectedYml"
-          }
-
-          node scripts/extract-release-notes.mjs $env:PKG_VERSION (Join-Path $releaseDir "RELEASE_NOTES.md")
-          Get-Content (Join-Path $releaseDir "RELEASE_NOTES.md")
+          node @verifyArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
