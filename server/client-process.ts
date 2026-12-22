@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 import {
   BANNED_CLIENT_PROCESS_NAMES,
@@ -35,6 +37,8 @@ export interface ClientProcessDriver {
   listByNames(names: string[]): Promise<ClientProcessInfo[]>;
   requestGracefulClose(pids: number[]): Promise<void>;
   forceKill(pids: number[]): Promise<void>;
+  /** 强杀位于目标客户端专属安装目录树下的全部驻留子进程（如独立拉起的 language_server.exe） */
+  forceKillAppDir?(appDir: string): Promise<void>;
   launchExecutable(executablePath: string): Promise<boolean>;
   launchProtocol(uri: string): Promise<boolean>;
 }
@@ -91,6 +95,44 @@ export function deriveBaseLaunchUri(manifest?: PluginManifest): string | undefin
 
 export function isWindowsAppsPath(exePath: string): boolean {
   return /[\\/]windowsapps[\\/]/i.test(exePath);
+}
+
+/**
+ * 校验目录是否为具体的第三方客户端专属安装目录（排除根目录、系统目录、Program Files / Programs 父目录及自身所在目录），
+ * 防止强杀目录树时误伤无关系统或宿主机进程。
+ */
+export function isSafeAppInstallDir(dirPath: string, platform: NodeJS.Platform = process.platform): boolean {
+  const trimmed = dirPath.trim();
+  if (!trimmed || /[\u0000-\u001f]/.test(trimmed)) return false;
+  const resolved = path.resolve(trimmed);
+  if (platform === "win32") {
+    if (isWindowsAppsPath(resolved)) return false;
+    const norm = resolved.replace(/[\\/]+$/, "").toLowerCase();
+    const parts = norm.split(/[\\/]+/).filter(Boolean);
+    if (parts.length < 3) return false; // 至少 C:\Parent\AppName
+    const selfDir = path.dirname(path.resolve(process.execPath)).replace(/[\\/]+$/, "").toLowerCase();
+    if (norm === selfDir || selfDir.startsWith(`${norm}\\`)) return false;
+    const blocked = new Set([
+      "c:\\windows",
+      "c:\\windows\\system32",
+      "c:\\program files",
+      "c:\\program files (x86)",
+      "c:\\programdata",
+      os.homedir().replace(/[\\/]+$/, "").toLowerCase(),
+      path.join(os.homedir(), "AppData").toLowerCase(),
+      path.join(os.homedir(), "AppData", "Local").toLowerCase(),
+      path.join(os.homedir(), "AppData", "Local", "Programs").toLowerCase(),
+      path.join(os.homedir(), "AppData", "Roaming").toLowerCase(),
+    ]);
+    if (blocked.has(norm)) return false;
+    return true;
+  }
+  const norm = resolved.replace(/\/+$/, "");
+  const parts = norm.split("/").filter(Boolean);
+  if (parts.length < 2) return false;
+  const selfDir = path.dirname(path.resolve(process.execPath)).replace(/\/+$/, "");
+  if (norm === selfDir || selfDir.startsWith(`${norm}/`)) return false;
+  return !new Set(["/usr", "/usr/bin", "/usr/local", "/usr/local/bin", "/bin", "/opt", os.homedir()]).has(norm);
 }
 
 function filterSafePids(pids: number[]): number[] {
@@ -268,12 +310,31 @@ export function createSystemClientProcessDriver(
       const safePids = filterSafePids(pids);
       if (safePids.length === 0) return;
       if (platform === "win32") {
+        // 先整棵进程树强制终结（连带清理 language_server.exe 等后台驻留子进程），再用 Stop-Process 兜底补杀
         for (const pid of safePids) {
           await execFileAsync("taskkill", ["/PID", String(pid), "/T", "/F"], {
             timeout: 3500,
             windowsHide: true,
           }).catch(() => {});
         }
+        const psKill = [
+          "$raw = $env:ROAMER_KILL_PIDS",
+          "if (-not $raw) { exit 0 }",
+          "$ids = @($raw | ConvertFrom-Json)",
+          "foreach ($id in $ids) { try { Stop-Process -Id ([int]$id) -Force -ErrorAction SilentlyContinue } catch {} }",
+        ].join("; ");
+        await execFileAsync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", psKill],
+          {
+            timeout: 3500,
+            windowsHide: true,
+            env: {
+              ...process.env,
+              ROAMER_KILL_PIDS: JSON.stringify(safePids),
+            },
+          },
+        ).catch(() => {});
         return;
       }
 
@@ -283,6 +344,46 @@ export function createSystemClientProcessDriver(
         } catch {
           // 进程已退出
         }
+      }
+    },
+
+    async forceKillAppDir(appDir: string): Promise<void> {
+      if (!isSafeAppInstallDir(appDir, platform)) return;
+      const resolvedDir = path.resolve(appDir).replace(/[\\/]+$/, "");
+      if (platform === "win32") {
+        const prefix = `${resolvedDir}\\`;
+        const bannedList = Array.from(BANNED_CLIENT_PROCESS_NAMES);
+        const script = [
+          "$prefix = $env:ROAMER_KILL_DIR",
+          "$selfPid = [int]$env:ROAMER_SELF_PID",
+          "$parentPid = [int]$env:ROAMER_PARENT_PID",
+          "$banned = @($env:ROAMER_BANNED_NAMES | ConvertFrom-Json)",
+          "if (-not $prefix) { exit 0 }",
+          "$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') })",
+          "foreach ($p in $procs) {",
+          "  $id = [int]$p.ProcessId",
+          "  if ($id -le 0 -or $id -eq $selfPid -or $id -eq $parentPid) { continue }",
+          "  $stem = ([string]$p.Name).ToLowerInvariant() -replace '\\.exe$',''",
+          "  if ($banned -contains $stem) { continue }",
+          "  try { & taskkill /PID $id /T /F 2>$null | Out-Null } catch {}",
+          "  try { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } catch {}",
+          "}",
+        ].join("; ");
+        await execFileAsync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-Command", script],
+          {
+            timeout: 5000,
+            windowsHide: true,
+            env: {
+              ...process.env,
+              ROAMER_KILL_DIR: prefix,
+              ROAMER_SELF_PID: String(process.pid),
+              ROAMER_PARENT_PID: String(process.ppid),
+              ROAMER_BANNED_NAMES: JSON.stringify(bannedList),
+            },
+          },
+        ).catch(() => {});
       }
     },
 
@@ -399,6 +500,8 @@ export interface RestartClientOptions {
   harness: Harness;
   driver: ClientProcessDriver;
   confirmed: boolean;
+  /** 用户确认后跳过优雅等待，直接强杀全部目标进程树（用于托盘驻留且拒绝热重载的客户端） */
+  immediateForce?: boolean;
   forceAfterTimeout?: boolean;
   resyncConfig?: boolean;
   relaunch?: boolean;
@@ -417,10 +520,11 @@ export async function restartClientSafely(
     harness,
     driver,
     confirmed,
+    immediateForce = false,
     forceAfterTimeout = false,
     resyncConfig = true,
     relaunch = true,
-    gracefulTimeoutMs = 5000,
+    gracefulTimeoutMs = forceAfterTimeout ? 2500 : 5000,
     pollIntervalMs = 250,
     platform = process.platform,
     resyncFn,
@@ -451,45 +555,38 @@ export async function restartClientSafely(
   let remaining = initialProcs;
 
   if (initialPids.length > 0) {
-    await driver.requestGracefulClose(initialPids);
-    const deadline = Date.now() + Math.max(200, gracefulTimeoutMs);
-    while (Date.now() < deadline) {
-      await sleep(Math.min(pollIntervalMs, Math.max(20, deadline - Date.now())));
-      remaining = await driver.listByNames(processNames);
-      if (remaining.length === 0) break;
-    }
-    const stillIds = new Set(remaining.map((p) => p.pid));
-    for (const pid of initialPids) {
-      if (!stillIds.has(pid)) closedPids.push(pid);
-    }
-
-    if (remaining.length > 0) {
-      const remPids = filterSafePids(remaining.map((p) => p.pid));
-      if (!forceAfterTimeout) {
-        return {
-          ok: false,
-          harness,
-          closedPids,
-          forcedPids,
-          stillRunningPids: remPids,
-          resynced: false,
-          relaunched: false,
-          relaunchMethod: "none",
-          message: `${label} 在等待期内仍未完全退出，可能存在未保存内容或运行中任务。请手动关闭后重试，或勾选「超时后允许强制结束残留后台进程」后再试。`,
-          clients: await inspectFn(),
-        };
-      }
-      await driver.forceKill(remPids);
-      const forceDeadline = Date.now() + 2500;
-      while (Date.now() < forceDeadline) {
-        await sleep(Math.min(pollIntervalMs, Math.max(20, forceDeadline - Date.now())));
-        remaining = await driver.listByNames(processNames);
+    if (immediateForce) {
+      // 用户已明确授权直接强杀：跳过优雅等待，先杀目标进程树并清扫同安装目录的驻留后台进程（如 language_server.exe）
+      const appInstallDir =
+        launchExePath && isSafeAppInstallDir(path.dirname(launchExePath), platform)
+          ? path.dirname(path.resolve(launchExePath))
+          : undefined;
+      const killedSet = new Set<number>();
+      let toKill = initialPids;
+      const forceDeadline = Date.now() + 3500;
+      for (let pass = 0; pass < 3 && toKill.length > 0; pass++) {
+        await driver.forceKill(toKill);
+        if (appInstallDir && driver.forceKillAppDir) {
+          await driver.forceKillAppDir(appInstallDir);
+        }
+        const passUntil = Math.min(forceDeadline, Date.now() + (pass === 0 ? 1200 : 800));
+        while (Date.now() < passUntil) {
+          await sleep(Math.min(pollIntervalMs, Math.max(20, passUntil - Date.now())));
+          remaining = await driver.listByNames(processNames);
+          if (remaining.length === 0) break;
+        }
+        const stillIds = new Set(remaining.map((p) => p.pid));
+        for (const pid of toKill) {
+          if (!stillIds.has(pid)) killedSet.add(pid);
+        }
         if (remaining.length === 0) break;
+        toKill = filterSafePids(remaining.map((p) => p.pid));
       }
-      const afterForceIds = new Set(remaining.map((p) => p.pid));
-      for (const pid of remPids) {
-        if (!afterForceIds.has(pid)) forcedPids.push(pid);
+      // 进程名清零后再扫一次安装目录，确保脱离父进程的 sidecar（如 language_server.exe）彻底清理
+      if (remaining.length === 0 && appInstallDir && driver.forceKillAppDir) {
+        await driver.forceKillAppDir(appInstallDir);
       }
+      forcedPids.push(...killedSet);
       if (remaining.length > 0) {
         return {
           ok: false,
@@ -503,6 +600,61 @@ export async function restartClientSafely(
           message: `未能结束 ${label} 的全部残留进程（可能受系统权限保护），请手动退出该软件后重试。`,
           clients: await inspectFn(),
         };
+      }
+    } else {
+      await driver.requestGracefulClose(initialPids);
+      const deadline = Date.now() + Math.max(200, gracefulTimeoutMs);
+      while (Date.now() < deadline) {
+        await sleep(Math.min(pollIntervalMs, Math.max(20, deadline - Date.now())));
+        remaining = await driver.listByNames(processNames);
+        if (remaining.length === 0) break;
+      }
+      const stillIds = new Set(remaining.map((p) => p.pid));
+      for (const pid of initialPids) {
+        if (!stillIds.has(pid)) closedPids.push(pid);
+      }
+
+      if (remaining.length > 0) {
+        const remPids = filterSafePids(remaining.map((p) => p.pid));
+        if (!forceAfterTimeout) {
+          return {
+            ok: false,
+            harness,
+            closedPids,
+            forcedPids,
+            stillRunningPids: remPids,
+            resynced: false,
+            relaunched: false,
+            relaunchMethod: "none",
+            message: `${label} 在等待期内仍未完全退出，可能存在未保存内容或运行中任务。请手动关闭后重试，或勾选「超时后允许强制结束残留后台进程」后再试。`,
+            clients: await inspectFn(),
+          };
+        }
+        await driver.forceKill(remPids);
+        const forceDeadline = Date.now() + 2500;
+        while (Date.now() < forceDeadline) {
+          await sleep(Math.min(pollIntervalMs, Math.max(20, forceDeadline - Date.now())));
+          remaining = await driver.listByNames(processNames);
+          if (remaining.length === 0) break;
+        }
+        const afterForceIds = new Set(remaining.map((p) => p.pid));
+        for (const pid of remPids) {
+          if (!afterForceIds.has(pid)) forcedPids.push(pid);
+        }
+        if (remaining.length > 0) {
+          return {
+            ok: false,
+            harness,
+            closedPids,
+            forcedPids,
+            stillRunningPids: filterSafePids(remaining.map((p) => p.pid)),
+            resynced: false,
+            relaunched: false,
+            relaunchMethod: "none",
+            message: `未能结束 ${label} 的全部残留进程（可能受系统权限保护），请手动退出该软件后重试。`,
+            clients: await inspectFn(),
+          };
+        }
       }
     }
   }
@@ -518,6 +670,10 @@ export async function restartClientSafely(
   let relaunched = false;
   let relaunchMethod: ClientRestartResult["relaunchMethod"] = "none";
   if (relaunch) {
+    // 刚结束目标进程时短暂等待系统释放单实例互斥锁，避免重新拉起被 Windows 吞掉
+    if (closedPids.length + forcedPids.length > 0) {
+      await sleep(300);
+    }
     if (launchExePath && (await driver.launchExecutable(launchExePath))) {
       relaunched = true;
       relaunchMethod = "executable";

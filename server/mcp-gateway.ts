@@ -3,6 +3,7 @@ import { ContextMailbox } from "./mailbox";
 import { buildTargetActivityProbe } from "./mailbox-view";
 import crypto from "node:crypto";
 import type http from "node:http";
+import path from "node:path";
 import type {
   ContextMail,
   Harness,
@@ -26,6 +27,7 @@ import {
   CliSupervisor,
 } from "./context-cli";
 import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "./env";
+import { resolveStandaloneNodeExecutable, stagedMcpBridgePath } from "./hook-config";
 import type { ModelCatalogStore } from "../core/model-catalog";
 import { McpConfigStore } from "./mcp-config";
 import { formatProductDisplayVersion } from "../shared/product";
@@ -148,13 +150,25 @@ export class McpGateway {
     stdioArgs: string[];
     stdioEnv: Record<string, string>;
   } {
+    const dataDir = this.registry.pluginHost.dataDir ?? resolveAppDataDir();
+    const isElectron = Boolean(process.versions.electron || this.stdioEnv?.ELECTRON_RUN_AS_NODE === "1");
+    const installDir = isElectron && this.stdioCommand ? path.dirname(path.resolve(this.stdioCommand)) : undefined;
+    const standaloneNode = resolveStandaloneNodeExecutable(installDir);
+    const bridgeScript = stagedMcpBridgePath(dataDir);
+    if (standaloneNode) {
+      return {
+        stdioCommand: standaloneNode,
+        stdioArgs: ["--no-warnings", bridgeScript],
+        stdioEnv: { ARCHIVE_DATA_DIR: path.resolve(dataDir) },
+      };
+    }
     return {
       stdioCommand: this.stdioCommand || "node",
       stdioArgs: this.stdioArgs
-        ? [...this.stdioArgs]
-        : ["--no-warnings", this.stdioEntryPath],
+        ? [bridgeScript]
+        : ["--no-warnings", bridgeScript],
       stdioEnv: {
-        ARCHIVE_DATA_DIR: this.registry.pluginHost.dataDir ?? resolveAppDataDir(),
+        ARCHIVE_DATA_DIR: path.resolve(dataDir),
         ...(this.stdioEnv ?? {}),
       },
     };

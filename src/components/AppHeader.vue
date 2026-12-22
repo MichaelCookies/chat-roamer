@@ -60,18 +60,37 @@ const mcpDriftedCount = computed(() =>
     (c) => c.healthState === "drifted",
   ).length,
 );
+const mcpNeedsReloadCount = computed(() =>
+  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
+    (c) => c.healthState === "needs_reload",
+  ).length,
+);
+const mcpFailedCount = computed(() =>
+  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
+    (c) => c.healthState === "failed",
+  ).length,
+);
+const mcpAttentionCount = computed(
+  () => mcpDriftedCount.value + mcpNeedsReloadCount.value + mcpFailedCount.value,
+);
 const mcpStateClass = computed(() => {
   if (!mcpEnabled.value) return "is-off";
-  return mcpSourceCount.value === 0 || mcpDriftedCount.value > 0 ? "is-warn" : "is-on";
+  return mcpSourceCount.value === 0 || mcpAttentionCount.value > 0 ? "is-warn" : "is-on";
 });
 const mcpIconName = computed(() =>
-  mcpEnabled.value && mcpSourceCount.value > 0 && mcpDriftedCount.value === 0 ? "link" : "link-off",
+  mcpEnabled.value && mcpSourceCount.value > 0 && mcpAttentionCount.value === 0 ? "link" : "link-off",
 );
 const mcpTooltip = computed(() => {
   if (!mcpEnabled.value) return "MCP 服务：已关闭（点击开启并配置）";
   if (mcpSourceCount.value === 0) return "MCP 服务：已开启（待勾选授权数据源）";
   if (mcpDriftedCount.value > 0) {
-    return `MCP 服务：${mcpDriftedCount.value} 个客户端配置已漂移，建议重新同步`;
+    return `MCP 服务：${mcpDriftedCount.value} 个客户端配置已失效，建议立即修复`;
+  }
+  if (mcpNeedsReloadCount.value > 0) {
+    return `MCP 服务：${mcpNeedsReloadCount.value} 个助手需强制重启以生效`;
+  }
+  if (mcpFailedCount.value > 0) {
+    return `MCP 服务：${mcpFailedCount.value} 个助手连接失败并已清理配置`;
   }
   return `MCP 服务：运行中（已授权 ${mcpSourceCount.value} 个数据源）`;
 });

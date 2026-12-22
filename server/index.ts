@@ -24,6 +24,8 @@ import { CliSupervisor, type CliRunOptions } from "./context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
 import {
   autoSyncConnectedClientsOnStartup,
+  resolveMcpStdioEntry,
+  writeStagedMcpBridge,
   writeWindowsHookWrapper,
   type StartupAutoSyncResult,
 } from "./hook-config";
@@ -433,6 +435,13 @@ export async function startArchiveServerAsync(
 
   await bound.mcpGateway.mailbox.recoverStaleRunning().catch(() => undefined);
   const launch = resolveBridgeLaunch(options);
+  if (fs.existsSync(resolveMcpStdioEntry(launch))) {
+    try {
+      writeStagedMcpBridge(launch);
+    } catch {
+      // 仅 best-effort 同步数据目录独立 mcp-bridge.mjs，不阻塞主服务启动
+    }
+  }
   if (process.platform === "win32" && fs.existsSync(launch.entry)) {
     try {
       writeWindowsHookWrapper(launch);

@@ -23,6 +23,7 @@ import AppHeader from "./components/AppHeader.vue";
 import AppTeachingTip, { type TeachingTipStep } from "./components/AppTeachingTip.vue";
 import AppToastHost from "./components/AppToastHost.vue";
 import AppearanceDialog from "./components/AppearanceDialog.vue";
+import ClientReloadBanner from "./components/ClientReloadBanner.vue";
 import ClosePromptDialog from "./components/ClosePromptDialog.vue";
 import CreateConversationDialog from "./components/CreateConversationDialog.vue";
 import McpConsoleDialog from "./components/McpConsoleDialog.vue";
@@ -753,6 +754,8 @@ onBeforeUnmount(() => {
 
     <main class="app-main">
       <div class="app-container page-main">
+        <ClientReloadBanner />
+
         <RouterView v-slot="{ Component, route }">
           <Transition name="md3e-page" appear>
             <KeepAlive include="SourceOverviewPage">

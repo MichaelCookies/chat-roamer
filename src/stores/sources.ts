@@ -10,6 +10,7 @@ import {
 import type {
   ArchiveListResponse,
   ClientConnectionsResponse,
+  ClientDeclineRestartResult,
   ClientRestartResult,
   ConversationDetail,
   ConversationMeta,
@@ -29,6 +30,7 @@ import type {
 } from "../../shared/types";
 import { clearPluginIcon, refreshPluginIcon } from "../components/PluginIcon.vue";
 import {
+  declineClientRestartApp,
   fetchClientConnections,
   fetchMailbox,
   fetchMcpStatus,
@@ -428,6 +430,7 @@ export function useSourcesStore() {
     harness: Harness,
     options: {
       confirmed: boolean;
+      immediateForce?: boolean;
       forceAfterTimeout?: boolean;
       resyncConfig?: boolean;
       relaunch?: boolean;
@@ -436,10 +439,26 @@ export function useSourcesStore() {
     const result = await restartClientApp({
       harness,
       confirmed: options.confirmed,
+      immediateForce: options.immediateForce,
       forceAfterTimeout: options.forceAfterTimeout,
       resyncConfig: options.resyncConfig,
       relaunch: options.relaunch,
     });
+    if (state.clientConnections && result.clients) {
+      state.clientConnections = {
+        ...state.clientConnections,
+        clients: result.clients,
+      };
+    } else {
+      await loadClientConnections();
+    }
+    return result;
+  }
+
+  async function declineClientRestart(
+    harness: Harness,
+  ): Promise<ClientDeclineRestartResult> {
+    const result = await declineClientRestartApp(harness);
     if (state.clientConnections && result.clients) {
       state.clientConnections = {
         ...state.clientConnections,
@@ -859,6 +878,7 @@ export function useSourcesStore() {
     loadClientConnections,
     connectClient,
     restartClient,
+    declineClientRestart,
     updateMcpConfig,
     loadList,
     loadDetail,

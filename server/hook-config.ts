@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -38,20 +39,163 @@ export interface BridgeLaunch {
   stdioCommand?: string;
   stdioArgs?: string[];
   stdioEnv?: Record<string, string>;
+  /**
+   * 显式覆盖外部独立 Node.js 可执行路径：
+   * - `undefined`：自动探测位于安装目录（$INSTDIR）之外的 Node >= 18
+   * - `string`：直接使用指定路径（用于测试或自定义运行时）
+   * - `null`：禁用独立 Node 探测，强制回退到应用内置运行时
+   */
+  standaloneNodeExecutable?: string | null;
+}
+
+const standaloneNodeCache = new Map<string, boolean>();
+
+function isPathInsideDir(targetPath: string, dirPath: string): boolean {
+  const normTarget = normalizePathKey(targetPath);
+  const normDir = normalizePathKey(dirPath).replace(/[\\/]+$/, "");
+  const sep = process.platform === "win32" ? "\\" : "/";
+  return normTarget === normDir || normTarget.startsWith(`${normDir}${sep}`);
+}
+
+function isSupportedNodeExecutable(candidate: string): boolean {
+  const key = normalizePathKey(candidate);
+  const cached = standaloneNodeCache.get(key);
+  if (cached !== undefined) return cached;
+  let ok = false;
+  try {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      const out = execFileSync(candidate, ["-p", "process.versions.node"], {
+        timeout: 1500,
+        windowsHide: true,
+        encoding: "utf8",
+      }).trim();
+      const major = Number.parseInt(out.split(".")[0] || "", 10);
+      ok = Number.isFinite(major) && major >= 18;
+    }
+  } catch {
+    ok = false;
+  }
+  standaloneNodeCache.set(key, ok);
+  return ok;
+}
+
+/**
+ * 探测位于应用安装目录（$INSTDIR）之外的独立 Node.js >= 18 运行时。
+ * 将长驻的 MCP stdio-bridge 运行在独立 Node 上可彻底与 NSIS 安装目录解耦，避免自动更新时被安装包强制终结。
+ */
+export function resolveStandaloneNodeExecutable(installDir?: string): string | undefined {
+  const blockedDir = installDir?.trim() ? path.resolve(installDir) : undefined;
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const add = (candidate?: string) => {
+    if (!candidate || !candidate.trim()) return;
+    const resolved = path.resolve(candidate.trim());
+    const key = normalizePathKey(resolved);
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (blockedDir && isPathInsideDir(resolved, blockedDir)) return;
+    candidates.push(resolved);
+  };
+
+  if (!process.versions.electron) {
+    add(process.execPath);
+  }
+
+  const binName = process.platform === "win32" ? "node.exe" : "node";
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (dir.trim()) add(path.join(dir.trim(), binName));
+  }
+
+  if (process.platform === "win32") {
+    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+    const localAppData = process.env.LOCALAPPDATA || "";
+    const nvmSymlink = process.env.NVM_SYMLINK || "";
+    const home = os.homedir();
+    add(path.join(programFiles, "nodejs", "node.exe"));
+    if (localAppData) add(path.join(localAppData, "Programs", "nodejs", "node.exe"));
+    if (nvmSymlink) add(path.join(nvmSymlink, "node.exe"));
+    add(path.join(home, ".volta", "bin", "node.exe"));
+    add(path.join(home, "scoop", "shims", "node.exe"));
+  } else {
+    add("/opt/homebrew/bin/node");
+    add("/usr/local/bin/node");
+    add("/usr/bin/node");
+  }
+
+  for (const candidate of candidates) {
+    if (isSupportedNodeExecutable(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 export function resolveMcpStdioEntry(launch: BridgeLaunch): string {
   return path.resolve(launch.stdioEntry || path.join(path.dirname(launch.entry), "mcp.mjs"));
 }
 
+export function stagedMcpBridgePath(dataDir: string): string {
+  return path.join(path.resolve(dataDir), "mcp-bridge.mjs");
+}
+
+/**
+ * 将主程序内置的 mcp.mjs 原子同步到数据目录（<dataDir>/mcp-bridge.mjs），
+ * 使外部助手配置彻底脱离应用安装目录（$INSTDIR），在自动更新期间保持脚本路径稳定且不锁安装包文件。
+ */
+export function writeStagedMcpBridge(launch: BridgeLaunch): string {
+  const source = resolveMcpStdioEntry(launch);
+  const target = stagedMcpBridgePath(launch.dataDir);
+  if (normalizePathKey(source) === normalizePathKey(target)) return target;
+  const content = fs.readFileSync(source, "utf8");
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  try {
+    if (fs.existsSync(target) && fs.readFileSync(target, "utf8") === content) {
+      return target;
+    }
+  } catch {
+    // 读取失败时尝试覆盖写入
+  }
+  const tmp = `${target}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, content, "utf8");
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    const lockCode = isFsLockError(err);
+    if (lockCode) {
+      throw new ConfigFileLockError(
+        target,
+        lockCode,
+        "无法更新 MCP 桥接脚本 mcp-bridge.mjs：文件正被占用，请稍后重试",
+      );
+    }
+    throw err;
+  }
+  return target;
+}
+
 export function resolveMcpStdioLaunch(launch: BridgeLaunch, client?: Harness): McpStdioLaunchSpec {
-  const stdioEntry = resolveMcpStdioEntry(launch);
+  const stagedScript = stagedMcpBridgePath(launch.dataDir);
+  const installDir = launch.electron ? path.dirname(path.resolve(launch.executable)) : undefined;
+  const standaloneNode =
+    launch.standaloneNodeExecutable === null
+      ? undefined
+      : typeof launch.standaloneNodeExecutable === "string" && launch.standaloneNodeExecutable.trim()
+        ? path.resolve(launch.standaloneNodeExecutable.trim())
+        : resolveStandaloneNodeExecutable(installDir);
+
+  if (standaloneNode) {
+    const args = ["--no-warnings", stagedScript, ...(client ? [`--client=${client}`] : [])];
+    return {
+      command: standaloneNode,
+      args,
+      env: {
+        ARCHIVE_DATA_DIR: path.resolve(launch.dataDir),
+      },
+    };
+  }
+
+  // 无独立 Node.js 时回退到应用内置 Electron/Node 运行时，仍指向数据目录内的 mcp-bridge.mjs
   const command = launch.stdioCommand || launch.executable;
-  const baseArgs = launch.stdioArgs && launch.stdioArgs.length > 0
-    ? [...launch.stdioArgs]
-    : launch.electron
-      ? [stdioEntry]
-      : ["--no-warnings", stdioEntry];
+  const baseArgs = launch.electron ? [stagedScript] : ["--no-warnings", stagedScript];
   const args = client ? [...baseArgs, `--client=${client}`] : baseArgs;
   const env: Record<string, string> = {
     ...(launch.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
@@ -180,6 +324,69 @@ async function planEdits(
   });
 }
 
+export interface ClientFailureRecord {
+  reason: string;
+  updatedAt: string;
+}
+
+function clientFailuresFilePath(dataDir: string): string {
+  return path.join(path.resolve(dataDir), "client-failures.json");
+}
+
+export function readClientFailures(dataDir?: string): Record<string, ClientFailureRecord> {
+  if (!dataDir) return {};
+  const filePath = clientFailuresFilePath(dataDir);
+  try {
+    if (!fs.existsSync(filePath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, ClientFailureRecord> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (val && typeof val === "object" && typeof (val as Record<string, unknown>).reason === "string") {
+        out[key] = {
+          reason: String((val as Record<string, unknown>).reason),
+          updatedAt:
+            typeof (val as Record<string, unknown>).updatedAt === "string"
+              ? String((val as Record<string, unknown>).updatedAt)
+              : new Date().toISOString(),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeClientFailures(dataDir: string, records: Record<string, ClientFailureRecord>): void {
+  const filePath = clientFailuresFilePath(dataDir);
+  if (Object.keys(records).length === 0) {
+    try {
+      fs.rmSync(filePath, { force: true });
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${randomUUID()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(records, null, 2), "utf8");
+  fs.renameSync(tmp, filePath);
+}
+
+export function recordClientFailure(dataDir: string, client: Harness, reason: string): void {
+  const current = readClientFailures(dataDir);
+  current[client] = { reason, updatedAt: new Date().toISOString() };
+  writeClientFailures(dataDir, current);
+}
+
+export function clearClientFailure(dataDir: string, client: Harness): void {
+  const current = readClientFailures(dataDir);
+  if (!(client in current)) return;
+  delete current[client];
+  writeClientFailures(dataDir, current);
+}
+
 export interface InspectClientRuntimeContext {
   expectedEndpoint?: string;
   expectedLaunch?: BridgeLaunch;
@@ -188,6 +395,7 @@ export interface InspectClientRuntimeContext {
   runningProcessesByClient?: ReadonlyMap<string, ClientProcessInfo[]>;
   autoSyncedClients?: ReadonlySet<string>;
   startupLockErrors?: ReadonlyMap<string, ClientFileLockDetails>;
+  clientFailures?: Readonly<Record<string, ClientFailureRecord>>;
 }
 
 function normalizePathKey(target: string): string {
@@ -196,7 +404,7 @@ function normalizePathKey(target: string): string {
 }
 
 function isScriptArg(arg: string): boolean {
-  return /[\\/]mcp\.(?:m?js|ts)$/i.test(arg);
+  return /[\\/]mcp(?:-bridge)?\.(?:m?js|ts)$/i.test(arg);
 }
 
 function stdioLaunchMatches(configured: McpStdioLaunchSpec, expected: McpStdioLaunchSpec): boolean {
@@ -299,16 +507,25 @@ export async function inspectClientConnections(
       const runningProcessNames = Array.from(new Set(runningProcesses.map((p) => p.name)));
       const autoSyncedOnStartup = Boolean(runtimeContext?.autoSyncedClients?.has(id));
       const lockError = runtimeContext?.startupLockErrors?.get(id);
+      const failureRecord =
+        runtimeContext?.clientFailures?.[id] ??
+        (runtimeContext?.expectedLaunch ? readClientFailures(runtimeContext.expectedLaunch.dataDir)[id] : undefined);
       const mcpConnected = status.mcpConnected === true, hookConnected = status.hookConnected === true;
       const connected = mcpConnected && hookConnected;
       const hasLiveSession = Boolean(runtimeContext?.activeClientIds?.has(id));
       const sessionStale = Boolean(runtimeContext?.staleSessionClientIds?.has(id));
       let driftReason: string | undefined;
       let reloadReason: string | undefined;
+      let failureReason: string | undefined;
       let healthState: ClientConnectionStatus["healthState"];
 
       if (!mcpConnected && !hookConnected) {
-        healthState = "unconfigured";
+        if (failureRecord) {
+          healthState = "failed";
+          failureReason = failureRecord.reason;
+        } else {
+          healthState = "unconfigured";
+        }
       } else if (mcpConnected !== hookConnected) {
         healthState = "drifted";
         driftReason = mcpConnected ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
@@ -359,6 +576,7 @@ export async function inspectClientConnections(
         healthState,
         driftReason,
         reloadReason,
+        failureReason,
         configuredEndpoint: status.configuredEndpoint,
         configuredTransport: status.configuredTransport,
         configuredStdio: status.configuredStdio,
@@ -389,7 +607,11 @@ export async function connectClientGlobal(
   const stdio = resolveMcpStdioLaunch(launch, client);
   const plans = await planEdits(host, client, root, "global", action, launch, endpoint, stdio);
   checkBridge(launch, action, true);
-  if (action === "install") writeWindowsHookWrapper(launch);
+  if (action === "install") {
+    writeStagedMcpBridge(launch);
+    writeWindowsHookWrapper(launch);
+    clearClientFailure(launch.dataDir, client);
+  }
   const backups = Array.from(commitPlans(plans).values());
   return {
     clients: await inspectClientConnections(root, host, {
@@ -400,6 +622,55 @@ export async function connectClientGlobal(
     }),
     backups,
   };
+}
+
+/**
+ * 用户拒绝强制重启目标客户端以完成 MCP 接入时：
+ * 1. 清除目标客户端配置文件中本应用的全部 MCP 与 Hook 条目（若已无任何其他已连接客户端，一并清理数据目录的 mcp-bridge.mjs）
+ * 2. 在数据目录写入持久化失败标记，界面持续标红提示「连接失败，已清理配置」，直至用户重新一键连接
+ */
+export async function declineClientRestartAndCleanup(
+  client: Harness,
+  launch: BridgeLaunch,
+  endpoint: string,
+  home = os.homedir(),
+  host = builtinHost,
+  activeClientIds?: ReadonlySet<string>,
+  runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
+): Promise<{
+  clients: Record<Harness, ClientConnectionStatus>;
+  backups: string[];
+}> {
+  const root = configRoot("global", undefined, home);
+  const manifest = host.manifest(client);
+  const label = manifest?.clientProcess?.displayName || manifest?.name || client;
+  const stdio = resolveMcpStdioLaunch(launch, client);
+  const plans = await planEdits(host, client, root, "global", "uninstall", launch, endpoint, stdio);
+  const backups = Array.from(commitPlans(plans).values());
+
+  recordClientFailure(
+    launch.dataDir,
+    client,
+    `未同意强制重启 ${label} 完成连接生效，已清除该助手的全部 MCP 与监听配置`,
+  );
+
+  const afterClients = await inspectClientConnections(root, host, {
+    ...runtimeContext,
+    expectedEndpoint: endpoint,
+    expectedLaunch: launch,
+    activeClientIds,
+  });
+
+  const anyRemainingMcp = Object.values(afterClients).some((c) => c.mcpConnected);
+  if (!anyRemainingMcp) {
+    try {
+      fs.rmSync(stagedMcpBridgePath(launch.dataDir), { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  }
+
+  return { clients: afterClients, backups };
 }
 
 export interface StartupAutoSyncResult {

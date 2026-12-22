@@ -10,8 +10,10 @@ import {
 } from "../client-process";
 import { availableCli, resolveMailWorkspaceCwd, type CliRunOptions } from "../context-cli";
 import {
+  clearClientFailure,
   configureHooks,
   connectClientGlobal,
+  declineClientRestartAndCleanup,
   inspectClientConnections,
   type BridgeLaunch,
   type StartupAutoSyncResult,
@@ -274,6 +276,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         sendJson(res, 400, { error: "退出并重启目标软件必须先获得用户明确授权确认" });
         return true;
       }
+      const immediateForce = body.immediateForce === true;
       const forceAfterTimeout = body.forceAfterTimeout === true;
       const resyncConfig = body.resyncConfig !== false;
       const relaunch = body.relaunch !== false;
@@ -284,6 +287,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           harness: client,
           driver: ctx.clientProcessDriver,
           confirmed: true,
+          immediateForce,
           forceAfterTimeout,
           resyncConfig,
           relaunch,
@@ -298,11 +302,49 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
               ctx.mcpGateway.getActiveClientHarnesses(),
             );
             ctx.startupSyncState.lockErrors.delete(client);
+            clearClientFailure(launch.dataDir, client);
             return { backups: syncOut.backups };
           },
           inspectFn: () => inspectLiveClients(ctx),
         });
+        if (result.ok) clearClientFailure(launch.dataDir, client);
         sendJson(res, 200, result);
+      } catch (err) {
+        if (err instanceof ConfigFileLockError) {
+          const lockError = await buildLockErrorPayload(ctx, client, err);
+          sendJson(res, 409, {
+            error: lockError.message,
+            code: lockError.code,
+            lockError,
+          });
+          return true;
+        }
+        throw err;
+      }
+    } else if (pathname === "/api/clients/decline-restart") {
+      const client = harness(body.harness, registry.pluginHost);
+      const endpoint = `${baseUrl}/mcp`;
+      const manifest = registry.pluginHost.manifest(client);
+      const label = manifest?.clientProcess?.displayName || manifest?.name || client;
+      try {
+        const result = await declineClientRestartAndCleanup(
+          client,
+          launch,
+          endpoint,
+          userHome,
+          registry.pluginHost,
+          ctx.mcpGateway.getActiveClientHarnesses(),
+        );
+        ctx.startupSyncState.lockErrors.delete(client);
+        ctx.startupSyncState.syncedClients.delete(client);
+        sendJson(res, 200, {
+          ok: true,
+          harness: client,
+          cleaned: true,
+          message: `已放弃重启并清除 ${label} 的全部 MCP 连接配置，当前标记为未连接（连接失败）。`,
+          clients: await inspectLiveClients(ctx),
+          backups: result.backups,
+        });
       } catch (err) {
         if (err instanceof ConfigFileLockError) {
           const lockError = await buildLockErrorPayload(ctx, client, err);

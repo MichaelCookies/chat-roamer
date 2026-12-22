@@ -122,6 +122,7 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
   try {
     const result = await sources.restartClient(harness, {
       confirmed: true,
+      immediateForce: forceAfterTimeout,
       forceAfterTimeout,
       resyncConfig: true,
       relaunch: true,
@@ -144,6 +145,26 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
       clientRestartState.value.feedbackError =
         err instanceof Error ? err.message : String(err);
     }
+  } finally {
+    clientRestartState.value.busy = false;
+  }
+}
+
+async function handleDeclineClientRestart() {
+  const harness = clientRestartState.value.harness;
+  if (!harness) return;
+  clientRestartState.value.busy = true;
+  clientRestartState.value.feedbackError = "";
+  emit("error", "");
+  emit("notice", "");
+  try {
+    const result = await sources.declineClientRestart(harness);
+    clientRestartState.value.open = false;
+    clientRestartState.value.retryManualFn = null;
+    emit("notice", result.message);
+  } catch (err) {
+    clientRestartState.value.feedbackError =
+      err instanceof Error ? err.message : String(err);
   } finally {
     clientRestartState.value.busy = false;
   }
@@ -229,13 +250,16 @@ async function handleClientResync(harness: Harness, label: string) {
 }
 
 function clientStatusColor(info?: ClientConnectionStatus): string {
-  if (info?.healthState === "drifted") return "var(--m3-error)";
-  if (info?.healthState === "needs_reload") return "var(--m3-primary)";
+  if (info?.healthState === "drifted" || info?.healthState === "failed") return "var(--m3-error)";
+  if (info?.healthState === "needs_reload") return "var(--m3-warning)";
   if (info?.healthState === "active") return "var(--m3-success)";
   return "var(--m3-on-surface-variant)";
 }
 
 function clientStatusSummary(info: ClientConnectionStatus | undefined, label: string): string {
+  if (info?.healthState === "failed") {
+    return "连接失败，已清理配置";
+  }
   if (!info || (!info.connected && info.healthState !== "drifted")) {
     return "未连接";
   }
@@ -243,7 +267,7 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
     return info.lockError ? "配置文件被占用，无法更新" : "连接配置已失效";
   }
   if (info.healthState === "needs_reload") {
-    return `配置已更新，重启 ${label} 后生效`;
+    return `需要强制重启 ${label} 才能生效`;
   }
   if (info.healthState === "active") {
     return "已连接";
@@ -383,5 +407,6 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
     @cancel="closeClientRestartDialog"
     @retry-manual="handleManualRetryAfterLock"
     @confirm-restart="handleConfirmClientRestart"
+    @decline-restart="handleDeclineClientRestart"
   />
 </template>

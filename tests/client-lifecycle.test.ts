@@ -7,6 +7,7 @@ import { validatePluginManifest } from "../core/plugin-manifest";
 import { commitPlans, ConfigFileLockError, planConfig } from "../core/config-patcher";
 import {
   deriveBaseLaunchUri,
+  isSafeAppInstallDir,
   parseWindowsCimProcessJson,
   restartClientSafely,
   type ClientProcessDriver,
@@ -15,6 +16,7 @@ import {
   buildWindowsHookWrapperContent,
   connectClientGlobal,
   inspectClientConnections,
+  stagedMcpBridgePath,
   windowsHookWrapperPath,
 } from "../server/hook-config";
 import { startArchiveServerAsync } from "../server/index";
@@ -22,6 +24,7 @@ import { McpConfigStore } from "../server/mcp-config";
 import { builtinHost } from "../core/plugin-host";
 import type {
   ClientConnectionsResponse,
+  ClientDeclineRestartResult,
   ClientProcessInfo,
   ClientRestartResult,
 } from "../shared/types";
@@ -527,5 +530,141 @@ test("commitPlans translates filesystem lock errors (EPERM/EACCES/EBUSY) into st
       // ignore cleanup error
     }
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("immediateForce skips graceful close and sweeps app install dir safely, while decline-restart cleans all MCP files and marks client failed", async () => {
+  // 1. 目录清扫白名单安全边界：拒绝系统目录、根目录、Programs 父目录、WindowsApps 与自身目录，放行具体客户端目录
+  if (process.platform === "win32") {
+    assert.equal(isSafeAppInstallDir("C:\\Windows", "win32"), false);
+    assert.equal(isSafeAppInstallDir("C:\\Program Files", "win32"), false);
+    assert.equal(isSafeAppInstallDir(path.join(os.homedir(), "AppData", "Local", "Programs"), "win32"), false);
+    assert.equal(isSafeAppInstallDir("C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.0", "win32"), false);
+    assert.equal(isSafeAppInstallDir(path.dirname(process.execPath), "win32"), false);
+    assert.equal(
+      isSafeAppInstallDir(path.join(os.homedir(), "AppData", "Local", "Programs", "antigravity"), "win32"),
+      true,
+    );
+  }
+
+  const fx = createIsolatedFixture("roamer-force-decline-");
+  const fakeAgyDir = path.join(fx.root, "Programs", "antigravity");
+  const fakeAgyExe = path.join(fakeAgyDir, "Antigravity.exe");
+  fs.mkdirSync(fakeAgyDir, { recursive: true });
+  fs.writeFileSync(fakeAgyExe, "", "utf8");
+
+  let running: ClientProcessInfo[] = [
+    { pid: 77101, name: "Antigravity.exe", executablePath: fakeAgyExe },
+  ];
+  const calls = {
+    graceful: 0,
+    forceKill: [] as number[][],
+    forceKillAppDir: [] as string[],
+    launchedExe: [] as string[],
+  };
+  const mockDriver: ClientProcessDriver = {
+    async listByNames(names) {
+      const lower = new Set(names.map((n) => n.toLowerCase()));
+      return running.filter((p) => lower.has(p.name.toLowerCase()));
+    },
+    async requestGracefulClose() {
+      calls.graceful += 1;
+    },
+    async forceKill(pids) {
+      calls.forceKill.push(pids);
+      running = running.filter((p) => !pids.includes(p.pid));
+    },
+    async forceKillAppDir(appDir) {
+      calls.forceKillAppDir.push(appDir);
+    },
+    async launchExecutable(exePath) {
+      calls.launchedExe.push(exePath);
+      return true;
+    },
+    async launchProtocol() {
+      return true;
+    },
+  };
+
+  const mcpStore = new McpConfigStore(fx.dataDir);
+  await mcpStore.updateConfig({ enabled: true, exposedSources: ["antigravity"] });
+  const srv = await startArchiveServerAsync({
+    port: 0,
+    writeRuntimeFile: false,
+    dataDir: fx.dataDir,
+    userHome: fx.homeDir,
+    stdioEntryPath: fx.stdioEntryPath,
+    clientDistDir: fx.clientDistDir,
+    mcpConfigStore: mcpStore,
+    clientProcessDriver: mockDriver,
+    autoSyncClients: false,
+  });
+
+  try {
+    // 接入 Antigravity -> 检测到运行中但无活跃会话 -> needs_reload
+    const connectRes = await fetch(`${srv.url}/api/clients/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: srv.url },
+      body: JSON.stringify({ harness: "antigravity", action: "install" }),
+    });
+    assert.equal(connectRes.status, 200);
+    assert.ok(fs.existsSync(stagedMcpBridgePath(fx.dataDir)));
+
+    // 2. 用户同意 immediateForce -> 绝不调用优雅关闭，直接强杀 + 清扫安装目录 + 重新拉起
+    const restartRes = await fetch(`${srv.url}/api/clients/restart`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: srv.url },
+      body: JSON.stringify({
+        harness: "antigravity",
+        confirmed: true,
+        immediateForce: true,
+        forceAfterTimeout: true,
+        resyncConfig: true,
+        relaunch: true,
+      }),
+    });
+    assert.equal(restartRes.status, 200);
+    const restartBody = (await restartRes.json()) as ClientRestartResult;
+    assert.equal(restartBody.ok, true);
+    assert.equal(calls.graceful, 0, "immediateForce 模式下必须跳过优雅等待直接强杀");
+    assert.deepEqual(calls.forceKill, [[77101]]);
+    assert.ok(calls.forceKillAppDir.length >= 1, "immediateForce 模式下必须清扫客户端专属安装目录残留子进程");
+    assert.deepEqual(calls.launchedExe, [fakeAgyExe]);
+
+    // 3. 用户不同意强制重启 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 保持未连接并留失败标记
+    const declineRes = await fetch(`${srv.url}/api/clients/decline-restart`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: srv.url },
+      body: JSON.stringify({ harness: "antigravity" }),
+    });
+    assert.equal(declineRes.status, 200);
+    const declineBody = (await declineRes.json()) as ClientDeclineRestartResult;
+    assert.equal(declineBody.ok, true);
+    assert.equal(declineBody.cleaned, true);
+    assert.equal(declineBody.clients.antigravity.connected, false);
+    assert.equal(declineBody.clients.antigravity.mcpConnected, false);
+    assert.equal(declineBody.clients.antigravity.hookConnected, false);
+    assert.equal(declineBody.clients.antigravity.healthState, "failed");
+    assert.match(declineBody.clients.antigravity.failureReason ?? "", /未同意强制重启/);
+
+    const agyMcp = JSON.parse(
+      fs.readFileSync(path.join(fx.homeDir, ".gemini", "config", "mcp_config.json"), "utf8"),
+    ) as { mcpServers?: Record<string, unknown> };
+    assert.equal(agyMcp.mcpServers?.["chat-roamer"], undefined);
+    assert.equal(fs.existsSync(stagedMcpBridgePath(fx.dataDir)), false, "无其他已连接客户端时应一并清理 mcp-bridge.mjs");
+
+    // 4. 再次连接时自动清除失败标记
+    const reconnectRes = await fetch(`${srv.url}/api/clients/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: srv.url },
+      body: JSON.stringify({ harness: "antigravity", action: "install" }),
+    });
+    assert.equal(reconnectRes.status, 200);
+    const reconnected = (await reconnectRes.json()) as { clients: ClientConnectionsResponse["clients"] };
+    assert.equal(reconnected.clients.antigravity.connected, true);
+    assert.notEqual(reconnected.clients.antigravity.healthState, "failed");
+  } finally {
+    await srv.shutdown();
+    fs.rmSync(fx.root, { recursive: true, force: true });
   }
 });

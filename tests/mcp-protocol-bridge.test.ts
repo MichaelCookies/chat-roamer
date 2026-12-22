@@ -6,7 +6,12 @@ import path from "node:path";
 import test from "node:test";
 import { parse as parseToml } from "smol-toml";
 import { builtinHost } from "../core/plugin-host";
-import { connectClientGlobal, inspectClientConnections } from "../server/hook-config";
+import {
+  connectClientGlobal,
+  inspectClientConnections,
+  resolveMcpStdioLaunch,
+  stagedMcpBridgePath,
+} from "../server/hook-config";
 import { startArchiveServerAsync } from "../server/index";
 import { McpConfigStore } from "../server/mcp-config";
 import { buildEffectiveMcpTools, UNIFIED_MCP_TOOLS } from "../server/mcp-queries";
@@ -347,6 +352,7 @@ test("Codex TOML 迁移兼容手写 [mcp_servers.chat-roamer.env] 子表并保�
       stdioEntry: path.join(root, "mcp.mjs"),
       dataDir: path.join(root, "data"),
       electron: true,
+      standaloneNodeExecutable: null as null,
     };
     fs.mkdirSync(launch.dataDir, { recursive: true });
     fs.writeFileSync(launch.entry, "");
@@ -408,6 +414,98 @@ test("Codex TOML 迁移兼容手写 [mcp_servers.chat-roamer.env] 子表并保�
     };
     assert.equal(afterUninstall.mcp_servers["chat-roamer"], undefined);
     assert.deepEqual(afterUninstall.mcp_servers.other, { command: "keep-me" });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("MCP stdio-bridge 运行时与安装目录($INSTDIR)彻底解耦：优先独立 Node + 数据目录 mcp-bridge.mjs，应用更新换目录不触发漂移", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-decoupled-bridge-"));
+  const installDirV1 = path.join(root, "ProgramFiles-v1");
+  const installDirV2 = path.join(root, "ProgramFiles-v2");
+  const dataDir = path.join(root, "AppData-ChatRoamer", "data");
+  const homeDir = path.join(root, "home");
+  try {
+    fs.mkdirSync(installDirV1, { recursive: true });
+    fs.mkdirSync(installDirV2, { recursive: true });
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(homeDir, { recursive: true });
+
+    const hookV1 = path.join(installDirV1, "hook-bridge.mjs");
+    const mcpV1 = path.join(installDirV1, "mcp.mjs");
+    const hookV2 = path.join(installDirV2, "hook-bridge.mjs");
+    const mcpV2 = path.join(installDirV2, "mcp.mjs");
+    fs.writeFileSync(hookV1, "// hook v1\n", "utf8");
+    fs.writeFileSync(mcpV1, "// mcp bridge v1\n", "utf8");
+    fs.writeFileSync(hookV2, "// hook v2\n", "utf8");
+    fs.writeFileSync(mcpV2, "// mcp bridge v2\n", "utf8");
+
+    const launchV1 = {
+      executable: path.join(installDirV1, "ChatRoamer.exe"),
+      entry: hookV1,
+      stdioEntry: mcpV1,
+      dataDir,
+      electron: true,
+      standaloneNodeExecutable: process.execPath,
+    };
+
+    // 1. 解析出的启动规格必须完全脱离 $INSTDIR，且不携带 ELECTRON_RUN_AS_NODE
+    const specV1 = resolveMcpStdioLaunch(launchV1, "antigravity");
+    assert.equal(specV1.command, process.execPath);
+    assert.deepEqual(specV1.args, ["--no-warnings", stagedMcpBridgePath(dataDir), "--client=antigravity"]);
+    assert.deepEqual(specV1.env, { ARCHIVE_DATA_DIR: path.resolve(dataDir) });
+    assert.ok(!specV1.command.includes("ProgramFiles-v1"), "command 不得落入应用安装目录");
+    assert.ok(!specV1.args.some((a) => a.includes("ProgramFiles-v1")), "args 不得落入应用安装目录");
+
+    // 2. 一键连接 Antigravity 写入解耦配置并同步独立脚本到 dataDir/mcp-bridge.mjs
+    await connectClientGlobal("antigravity", launchV1, "http://127.0.0.1:18180/mcp", "install", homeDir, builtinHost);
+    assert.equal(fs.readFileSync(stagedMcpBridgePath(dataDir), "utf8"), "// mcp bridge v1\n");
+
+    const agyCfg = JSON.parse(
+      fs.readFileSync(path.join(homeDir, ".gemini", "config", "mcp_config.json"), "utf8"),
+    ) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
+    assert.equal(agyCfg.mcpServers["chat-roamer"].command, process.execPath);
+    assert.deepEqual(agyCfg.mcpServers["chat-roamer"].args, [
+      "--no-warnings",
+      stagedMcpBridgePath(dataDir),
+      "--client=antigravity",
+    ]);
+    assert.equal(agyCfg.mcpServers["chat-roamer"].env.ELECTRON_RUN_AS_NODE, undefined);
+
+    // 3. 模拟应用升级到 v2（安装目录变化），仅检查 MCP 桥接规格完全一致、不需要改写 mcp_config.json
+    const launchV2 = {
+      executable: path.join(installDirV2, "ChatRoamer.exe"),
+      entry: hookV2,
+      stdioEntry: mcpV2,
+      dataDir,
+      electron: true,
+      standaloneNodeExecutable: process.execPath,
+    };
+    const specV2 = resolveMcpStdioLaunch(launchV2, "antigravity");
+    assert.deepEqual(specV2, specV1, "应用升级换安装目录后 MCP 桥接配置应保持完全不变");
+
+    // 4. 负向对照：当历史配置仍绑定在 $INSTDIR 内的主程序 .exe 时，必须检出漂移以便自动迁移解耦
+    fs.writeFileSync(
+      path.join(homeDir, ".gemini", "config", "mcp_config.json"),
+      JSON.stringify(
+        {
+          mcpServers: {
+            "chat-roamer": {
+              command: path.join(installDirV1, "ChatRoamer.exe"),
+              args: [mcpV1, "--client=antigravity"],
+              env: { ELECTRON_RUN_AS_NODE: "1", ARCHIVE_DATA_DIR: path.resolve(dataDir) },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+    const drifted = await inspectClientConnections(homeDir, builtinHost, {
+      expectedLaunch: launchV1,
+    });
+    assert.equal(drifted.antigravity.healthState, "drifted");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

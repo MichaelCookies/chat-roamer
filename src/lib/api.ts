@@ -2,6 +2,7 @@ import type {
   ActiveTaskProbe,
   ArchiveListResponse,
   ClientConnectionsResponse,
+  ClientDeclineRestartResult,
   ClientFileLockDetails,
   ClientRestartResult,
   ContextMail,
@@ -260,10 +261,13 @@ export const updateClientConnection = (harness: Harness, action: "install" | "un
 export const restartClientApp = (payload: {
   harness: Harness;
   confirmed: boolean;
+  immediateForce?: boolean;
   forceAfterTimeout?: boolean;
   resyncConfig?: boolean;
   relaunch?: boolean;
 }) => post<ClientRestartResult>("/api/clients/restart", payload);
+export const declineClientRestartApp = (harness: Harness) =>
+  post<ClientDeclineRestartResult>("/api/clients/decline-restart", { harness });
 export function fetchActiveTasks() {
   return requestJson<ActiveTaskProbe>("/api/system/active-tasks");
 }

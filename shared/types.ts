@@ -575,7 +575,8 @@ export type ClientHealthState =
   | "active"
   | "waiting_handshake"
   | "needs_reload"
-  | "drifted";
+  | "drifted"
+  | "failed";
 
 export interface ClientProcessInfo {
   pid: number;
@@ -614,6 +615,7 @@ export interface ClientConnectionStatus {
   healthState?: ClientHealthState;
   driftReason?: string;
   reloadReason?: string;
+  failureReason?: string;
   configuredEndpoint?: string;
   configuredTransport?: "stdio" | "http";
   configuredStdio?: McpStdioLaunchSpec;
@@ -624,6 +626,15 @@ export interface ClientConnectionStatus {
   runningProcessNames?: string[];
   canRestartClient?: boolean;
   lockError?: ClientFileLockDetails;
+}
+
+export interface ClientDeclineRestartResult {
+  ok: boolean;
+  harness: Harness;
+  cleaned: boolean;
+  message: string;
+  clients: Record<Harness, ClientConnectionStatus>;
+  backups?: string[];
 }
 
 export interface ClientConnectionsResponse {

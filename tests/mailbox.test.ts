@@ -511,17 +511,19 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /--client=codex/);
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /\[mcp_servers\.existing\]/);
   const claudeJson1 = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8"));
+  const stagedBridge = path.join(path.resolve(home), "mcp-bridge.mjs");
+  assert.ok(fs.existsSync(stagedBridge), "应同步独立 mcp-bridge.mjs 到数据目录");
   assert.deepEqual(claudeJson1.mcpServers["chat-roamer"], {
     type: "stdio",
     command: process.execPath,
-    args: ["--no-warnings", launch.stdioEntry, "--client=claude"],
+    args: ["--no-warnings", stagedBridge, "--client=claude"],
     env: { ARCHIVE_DATA_DIR: path.resolve(home) },
   });
   assert.equal(claudeJson1.theme, "dark");
   const agyJson1 = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8"));
   assert.deepEqual(agyJson1.mcpServers["chat-roamer"], {
     command: process.execPath,
-    args: ["--no-warnings", launch.stdioEntry, "--client=antigravity"],
+    args: ["--no-warnings", stagedBridge, "--client=antigravity"],
     env: { ARCHIVE_DATA_DIR: path.resolve(home) },
   });
 

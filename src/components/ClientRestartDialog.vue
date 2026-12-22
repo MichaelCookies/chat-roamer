@@ -29,6 +29,7 @@ const emit = defineEmits<{
   cancel: [];
   retryManual: [];
   confirmRestart: [forceAfterTimeout: boolean];
+  declineRestart: [];
 }>();
 
 const isFallbackStage = computed(
@@ -39,10 +40,7 @@ const dialogTitle = computed(() => {
   if (props.mode === "lock") {
     return `无法更新 ${props.clientLabel} 连接配置`;
   }
-  if (props.forceFallback) {
-    return `${props.clientLabel} 暂时无法自动关闭`;
-  }
-  return `重启 ${props.clientLabel} 以完成更新`;
+  return `强制重启 ${props.clientLabel} 以生效`;
 });
 
 const lockedFileName = computed(() => {
@@ -79,13 +77,10 @@ const hasRunningWarning = computed(() =>
       <template v-if="mode === 'lock'">
         {{ clientLabel }} 正在运行并占用配置文件<template v-if="lockedFileName">
           （{{ lockedFileName }}）</template
-        >，当前无法更新。建议先手动退出 {{ clientLabel }} 后重试，也可以直接强制关闭并重启。
-      </template>
-      <template v-else-if="forceFallback">
-        {{ clientLabel }} 仍在运行（可能有未保存的内容或后台任务），未能自动关闭。建议先手动退出后重试，也可以强制关闭并重启。
+        >，当前无法更新。确认后将直接强行结束 {{ clientLabel }} 全部相关进程并重新打开，或你也可以手动退出后重试。
       </template>
       <template v-else>
-        将先关闭正在运行的 {{ clientLabel }}，再自动重新打开。如果里面有未保存的内容或正在生成的对话，请先处理后再继续。
+        由于 {{ clientLabel }} 关闭窗口后仍会驻留后台进程且不会自动重载 MCP 配置，必须直接强行结束其全部相关进程并重新启动才能生效。如有未保存内容或正在生成的回复，请先保存后再继续。
       </template>
     </p>
 
@@ -114,15 +109,15 @@ const hasRunningWarning = computed(() =>
           :disabled="busy"
           @click="emit('confirmRestart', true)"
         >
-          {{ busy ? "正在处理..." : "强制关闭并重启" }}
+          {{ busy ? "正在处理..." : "强制结束并重启" }}
         </UiButton>
         <UiButton
           variant="outlined"
           size="md"
           :disabled="busy"
-          @click="emit('retryManual')"
+          @click="emit('declineRestart')"
         >
-          手动关闭后重试
+          不同意，断开并清理配置
         </UiButton>
         <UiButton variant="outlined" size="md" :disabled="busy" @click="emit('cancel')">
           取消
@@ -132,14 +127,20 @@ const hasRunningWarning = computed(() =>
         <UiButton
           v-if="canRestartClient"
           variant="filled"
+          tone="danger"
           size="md"
           :disabled="busy"
-          @click="emit('confirmRestart', false)"
+          @click="emit('confirmRestart', true)"
         >
-          {{ busy ? "正在重启..." : "关闭并重启" }}
+          {{ busy ? "正在强制重启..." : "强制结束并重启" }}
         </UiButton>
-        <UiButton variant="outlined" size="md" :disabled="busy" @click="emit('cancel')">
-          稍后自己重启
+        <UiButton
+          variant="outlined"
+          size="md"
+          :disabled="busy"
+          @click="emit('declineRestart')"
+        >
+          不同意，断开并清理配置
         </UiButton>
       </template>
     </template>

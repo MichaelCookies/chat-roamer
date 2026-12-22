@@ -65,6 +65,17 @@
     display: grid;
     gap: 24px;
   }
+  .app-client-reload-bar {
+    margin-bottom: 12px;
+    flex-shrink: 0;
+  }
+  .app-client-reload-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
 
   /* 桌面固定顶栏与 Windows titleBarOverlay 无缝融合（MD3E 无框软容器） */
   .app-header {

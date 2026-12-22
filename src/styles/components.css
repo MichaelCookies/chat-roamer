@@ -384,10 +384,11 @@
   .md3e-alert--warning {
     background-color: color-mix(
       in srgb,
-      var(--m3-tertiary-container) 78%,
+      var(--m3-warning) 14%,
       var(--m3-surface-container-low)
     );
-    color: var(--m3-on-tertiary-container);
+    border-color: color-mix(in srgb, var(--m3-warning) 32%, transparent);
+    color: var(--m3-on-surface);
   }
   .md3e-alert--error {
     background-color: var(--m3-error-container);
