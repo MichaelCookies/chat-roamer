@@ -290,7 +290,7 @@ function handleTogglePrerelease(checked: boolean) {
               </UiBadge>
             </div>
             <p class="update-status-meta md3e-tabular" :class="{ 'is-error': isError }">
-              <UiSpinner v-if="isChecking" size="inline" />
+              <UiSpinner v-if="isChecking" inline />
               <span>{{ statusSubtitle }}</span>
             </p>
           </div>

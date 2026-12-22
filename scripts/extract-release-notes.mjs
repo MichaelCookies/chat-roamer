@@ -30,12 +30,13 @@ if (entry) {
   lines.push(`会话漫游机 (ChatRoamer) v${version} 自动构建发布。`, "");
 }
 
+const manifestName = version.includes("-") ? "beta.yml" : "latest.yml";
 lines.push(
   "## 安装包说明",
   "",
-  `- Windows x64 安装程序：\`ChatRoamer-Setup-${version}.exe\``,
-  `- 增量更新校验块映射：\`ChatRoamer-Setup-${version}.exe.blockmap\``,
+  `- **直接下载并运行**：\`ChatRoamer-Setup-${version}.exe\`（Windows x64 安装程序）`,
   `- 文件校验和：\`SHA256SUMS.txt\``,
+  `- 自动更新元数据（无需手动下载）：\`ChatRoamer-Setup-${version}.exe.blockmap\`、\`${manifestName}\``,
   "",
 );
 

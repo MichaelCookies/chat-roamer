@@ -2,6 +2,7 @@ import type { AppUpdater, ProgressInfo, UpdateInfo } from "electron-updater";
 import type { ProductUpdateConfig } from "../shared/product";
 import {
   createInitialAppUpdateState,
+  isMissingManifestError,
   isPrereleaseVersion,
   sanitizeUpdateErrorMessage,
   type AppUpdateActionResult,
@@ -188,9 +189,25 @@ export function createDesktopUpdaterController(
       });
 
       activeUpdater.on("error", (err: Error) => {
-        console.error("[updater]", err);
         const wasSilent = silentCheckActive;
         silentCheckActive = false;
+        if (!downloadingPromise && isMissingManifestError(err)) {
+          console.info("[updater] target release manifest unavailable, treating as up-to-date");
+          patchState({
+            status: "not-available",
+            availableVersion: null,
+            releaseDate: null,
+            releaseSummary: null,
+            progressPercent: null,
+            transferredBytes: 0,
+            totalBytes: 0,
+            bytesPerSecond: 0,
+            lastCheckedAt: new Date().toISOString(),
+            errorMessage: null,
+          });
+          return;
+        }
+        console.error("[updater]", err);
         if (wasSilent) {
           // 启动静默检查失败不打扰用户，不向界面弹错
           return;
@@ -264,6 +281,22 @@ export function createDesktopUpdaterController(
         await updater.checkForUpdates();
         return { ok: true };
       } catch (err) {
+        if (isMissingManifestError(err)) {
+          console.info("[updater] checkForUpdates found no newer manifest, treating as up-to-date");
+          patchState({
+            status: "not-available",
+            availableVersion: null,
+            releaseDate: null,
+            releaseSummary: null,
+            progressPercent: null,
+            transferredBytes: 0,
+            totalBytes: 0,
+            bytesPerSecond: 0,
+            lastCheckedAt: new Date().toISOString(),
+            errorMessage: null,
+          });
+          return { ok: true };
+        }
         console.error("[updater] checkForUpdates failed:", err);
         const msg = sanitizeUpdateErrorMessage(err);
         if (!silent) {

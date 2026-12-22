@@ -66,6 +66,22 @@ export function formatCheckedAtLabel(iso: string | null, now: Date = new Date())
 }
 
 /**
+ * 判断异常是否属于“目标发布尚无更新清单（如旧版未附 latest.yml / 尚无对应预发布清单）”。
+ * 检查阶段遇到此类 404 时应平静视作“当前已是最新版本”，绝不向用户抛红报错。
+ */
+export function isMissingManifestError(err: unknown): boolean {
+  const raw =
+    err instanceof Error
+      ? `${(err as { code?: string }).code ?? ""} ${err.message}`
+      : typeof err === "string"
+        ? err
+        : "";
+  return /channel_file_not_found|no_published_versions|cannot find (?:latest|beta|alpha)[\w.-]*\.yml|\b404\b|not found/i.test(
+    raw,
+  );
+}
+
+/**
  * 将底层网络/校验/安装异常脱敏为自然中文提示，
  * 严禁将 ERR_CONNECTION_TIMED_OUT、ENOTFOUND、堆栈或 URL 暴露到前端界面。
  */
@@ -89,7 +105,7 @@ export function sanitizeUpdateErrorMessage(err: unknown): string {
     return "更新文件完整性校验未通过，请重新下载。";
   }
   if (/channel_file_not_found|no_published_versions|404|not found/.test(lower)) {
-    return "暂未获取到对应通道的更新清单，请稍后再试。";
+    return "更新包暂不可用，请稍后重试。";
   }
   if (/eacces|eperm|ebusy|enospc|space|permission|elevat|install/.test(lower)) {
     return "当前无法写入或启动更新安装，请检查磁盘空间后重试。";
