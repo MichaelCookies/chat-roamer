@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 let closeListenerCount = 0;
+let activeTaskConfirmListenerCount = 0;
 
 contextBridge.exposeInMainWorld("archiveDesktop", {
   isDesktop: true,
@@ -14,6 +15,25 @@ contextBridge.exposeInMainWorld("archiveDesktop", {
   getTraySettings: () => ipcRenderer.invoke("archive:get-tray-settings"),
   setTraySettings: (patch) => ipcRenderer.invoke("archive:set-tray-settings", patch),
   resolveClosePrompt: (payload) => ipcRenderer.invoke("archive:resolve-close-prompt", payload),
+  resolveActiveTaskConfirm: (payload) =>
+    ipcRenderer.invoke("archive:resolve-active-task-confirm", payload),
+  onActiveTaskConfirmRequested: (listener) => {
+    if (typeof listener !== "function") return () => undefined;
+    const handler = (_event, payload) =>
+      listener(payload || { requestId: "", action: "quit", runningTaskCount: 1 });
+    ipcRenderer.on("archive:active-task-confirm-requested", handler);
+    activeTaskConfirmListenerCount += 1;
+    if (activeTaskConfirmListenerCount === 1) {
+      ipcRenderer.send("archive:active-task-confirm-listener-ready", true);
+    }
+    return () => {
+      ipcRenderer.removeListener("archive:active-task-confirm-requested", handler);
+      activeTaskConfirmListenerCount = Math.max(0, activeTaskConfirmListenerCount - 1);
+      if (activeTaskConfirmListenerCount === 0) {
+        ipcRenderer.send("archive:active-task-confirm-listener-ready", false);
+      }
+    };
+  },
   onCloseRequested: (listener) => {
     if (typeof listener !== "function") return () => undefined;
     const handler = (_event, payload) => listener(payload || { runningTaskCount: 0 });

@@ -7,7 +7,9 @@ import { Worker } from "node:worker_threads";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session, shell, Tray } from "electron";
 import {
   buildProxiedApiHeaders,
+  createActiveTaskConfirmCoordinator,
   filterProxiedResponseHeaders,
+  formatActiveTaskConfirmFallback,
   isCanonicalRoamerAppUrl,
   mergeDesktopPrefsPatch,
   normalizeDesktopPrefsRecord,
@@ -128,6 +130,7 @@ let isQuitting = false;
 let sessionEnding = false;
 let serviceStartPromise = null;
 let updaterController = null;
+const activeTaskConfirmCoordinator = createActiveTaskConfirmCoordinator();
 
 function hasTrayArg(argv) {
   return Array.isArray(argv) && argv.some((arg) => arg === "--tray" || arg === "--background");
@@ -777,25 +780,45 @@ function ensureTray() {
   return tray;
 }
 
-async function confirmProceedWithActiveTasks(actionLabel) {
+async function confirmProceedWithActiveTasks(action = "quit") {
   if (runningTaskCount <= 0) return true;
-  const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
-  const result = await dialog.showMessageBox(owner, {
-    type: "warning",
-    buttons: ["继续并中断任务", "取消"],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-    title: `${PRODUCT.productName}正在执行后台任务`,
-    message: `当前有 ${runningTaskCount} 个本地 CLI 续跑或新建任务正在运行，${actionLabel}将中断这些任务。是否继续？`,
+  return await activeTaskConfirmCoordinator.requestConfirm({
+    action,
+    runningTaskCount,
+    ensureVisibleWindow: async () => {
+      await ensureWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    },
+    sendToRenderer: (payload) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      mainWindow.webContents.send("archive:active-task-confirm-requested", payload);
+      return true;
+    },
+    fallbackConfirm: async (fallbackAction, count) => {
+      const owner = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const copy = formatActiveTaskConfirmFallback(fallbackAction, count);
+      const result = await dialog.showMessageBox(owner, {
+        type: "warning",
+        buttons: [copy.confirmLabel, copy.cancelLabel],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: copy.title,
+        message: copy.message,
+      });
+      return result.response === 0;
+    },
   });
-  return result.response === 0;
 }
 
 async function requestQuit(options = {}) {
   if (isQuitting) return;
   if (!options.skipTaskConfirm) {
-    const proceed = await confirmProceedWithActiveTasks("退出程序");
+    const proceed = await confirmProceedWithActiveTasks("quit");
     if (!proceed) return;
   }
   isQuitting = true;
@@ -869,13 +892,16 @@ async function ensureWindow() {
   });
 
   closePromptListenerReady = false;
+  activeTaskConfirmCoordinator.setListenerReady(false);
   mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (shouldResetCloseListenerOnNavigation({ isMainFrame, isInPlace })) {
       closePromptListenerReady = false;
+      activeTaskConfirmCoordinator.setListenerReady(false);
     }
   });
   mainWindow.webContents.on("render-process-gone", () => {
     closePromptListenerReady = false;
+    activeTaskConfirmCoordinator.setListenerReady(false);
   });
 
   mainWindow.once("ready-to-show", () => {
@@ -913,6 +939,7 @@ async function ensureWindow() {
 
   mainWindow.on("closed", () => {
     closePromptListenerReady = false;
+    activeTaskConfirmCoordinator.setListenerReady(false);
     mainWindow = null;
   });
 
@@ -1080,7 +1107,7 @@ ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
     return { ok: true, restarted: false };
   }
 
-  const proceed = await confirmProceedWithActiveTasks("切换数据目录并重启");
+  const proceed = await confirmProceedWithActiveTasks("switch-data-dir");
   if (!proceed) {
     return { ok: false, error: "已取消操作，后台任务仍在运行" };
   }
@@ -1138,6 +1165,20 @@ ipcMain.handle("archive:set-data-dir", async (event, targetDir) => {
 ipcMain.on("archive:close-listener-ready", (event, ready) => {
   if (!isTrustedIpcSender(event)) return;
   closePromptListenerReady = Boolean(ready);
+});
+
+ipcMain.on("archive:active-task-confirm-listener-ready", (event, ready) => {
+  if (!isTrustedIpcSender(event)) return;
+  activeTaskConfirmCoordinator.setListenerReady(Boolean(ready));
+});
+
+ipcMain.handle("archive:resolve-active-task-confirm", (event, payload) => {
+  if (!isTrustedIpcSender(event) || !payload || typeof payload !== "object") {
+    return { ok: false };
+  }
+  const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
+  const ok = activeTaskConfirmCoordinator.resolveReply(requestId, Boolean(payload.proceed));
+  return { ok };
 });
 
 ipcMain.handle("archive:get-tray-settings", (event) => {
@@ -1303,7 +1344,7 @@ ipcMain.handle("archive:open-external", async (event, targetUrl) => {
 
 ipcMain.handle("archive:restart-app", async (event) => {
   if (!isTrustedIpcSender(event)) return;
-  const proceed = await confirmProceedWithActiveTasks("重启应用");
+  const proceed = await confirmProceedWithActiveTasks("restart");
   if (!proceed) return;
   isQuitting = true;
   if (tray && !tray.isDestroyed()) {
@@ -1346,7 +1387,7 @@ async function initDesktopUpdaterIfBuilt() {
         }
       },
       beforeQuitAndInstall: async () => {
-        const proceed = await confirmProceedWithActiveTasks("安装更新并重启");
+        const proceed = await confirmProceedWithActiveTasks("update");
         if (!proceed) return false;
         isQuitting = true;
         quitHandled = true;

@@ -1043,10 +1043,19 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
       `${relPath} 确认弹窗必须使用 <UiDialog variant="confirm">（WinUI 3 ContentDialog / M3 Basic Dialog）`,
     );
   }
+  assert.equal(
+    fs.existsSync(path.join(ROOT, "src/components/ActiveTaskConfirmDialog.vue")),
+    false,
+    "所有退出/活跃任务确认统一收口到 ClosePromptDialog.vue，禁止并存多套退出提示组件",
+  );
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   const fluentCss = readStripCssComments(path.join(ROOT, "src/styles/fluent2.css"));
   assert.ok(
     !componentsCss.includes(".md3e-dialog--sm") && !fluentCss.includes(".md3e-dialog--sm"),
     "禁止在样式表中私造 .md3e-dialog--sm 绕过 UiDialog confirm 官方变体",
+  );
+  assert.ok(
+    !componentsCss.includes(".md3e-confirm-task-warn") && !fluentCss.includes(".md3e-confirm-task-warn"),
+    "旧版 .md3e-confirm-task-warn 告警条已由新版任务摘要卡取代，禁止残留死样式",
   );
 });

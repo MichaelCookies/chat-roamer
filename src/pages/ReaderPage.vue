@@ -478,6 +478,7 @@ async function refreshConversationNow() {
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
+  if (document.querySelector("dialog[open]")) return;
   const target = event.target as Node | null;
   const path = typeof event.composedPath === "function" ? event.composedPath() : [];
   const insideFloating = Boolean(
@@ -491,6 +492,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 function onKeyDown(event: KeyboardEvent) {
   if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) viewport.unlockManualScroll();
   if (event.key !== "Escape") return;
+  if (document.querySelector("dialog[open]")) return;
   const hasChildDialog =
     quoteCreateOpen.value || refPickerOpen.value || renameState.value.open || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
   if (hasChildDialog) return;

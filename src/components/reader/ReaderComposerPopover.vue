@@ -206,7 +206,7 @@ watch(
               v-if="!supportsDirectWake"
               variant="ghost"
               class="md3e-tabular"
-              @click="emit('close'); emit('openGlobalQueue')"
+              @click="emit('openGlobalQueue')"
             >
               <UiIcon name="tasks" :size="15" />
               <span>全局队列 ({{ sources.activeCollabCount.value }})</span>
@@ -333,7 +333,7 @@ watch(
                     variant="ghost"
                     size="sm"
                     :disabled="composerBusy"
-                    @click="emit('close'); emit('openCreateFromRef')"
+                    @click="emit('openCreateFromRef')"
                   >
                     <span>引用新建</span>
                   </UiButton>
@@ -449,7 +449,7 @@ watch(
                     variant="ghost"
                     tone="primary"
                     :disabled="composerBusy"
-                    @click="emit('close'); emit('openCreateFromRef')"
+                    @click="emit('openCreateFromRef')"
                   >
                     <span>引用本文新建对话</span>
                   </UiButton>
@@ -491,7 +491,7 @@ watch(
                   variant="ghost"
                   tone="primary"
                   class="md3e-tabular"
-                  @click="emit('close'); emit('openGlobalQueue')"
+                  @click="emit('openGlobalQueue')"
                 >
                   <UiIcon name="tasks" :size="15" />
                   <span>全局协作队列 ({{ sources.activeCollabCount.value }})</span>

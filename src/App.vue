@@ -7,6 +7,7 @@ import {
   onMounted,
   provide,
   ref,
+  watch,
 } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../shared/product";
@@ -35,7 +36,11 @@ import {
   fetchUserPreferences,
   patchUserPreferences,
 } from "./lib/api";
-import { executeCloseChoice, type CloseChoicePayload } from "../shared/desktop-close";
+import {
+  executeCloseChoice,
+  type ActiveTaskConfirmRequest,
+  type CloseChoicePayload,
+} from "../shared/desktop-close";
 import { launchExternalUri } from "./lib/external-open";
 import { useSourcesStore } from "./stores/sources";
 import { UiBadge, UiCard } from "./components/ui";
@@ -82,6 +87,8 @@ const refillDraft = ref<CreateConversationDraft | null>(null);
 const closePromptOpen = ref(false);
 const closeRunningTasks = ref(0);
 let unsubscribeClosePrompt: (() => void) | null = null;
+const activeTaskConfirmReq = ref<ActiveTaskConfirmRequest | null>(null);
+let unsubscribeActiveTaskConfirm: (() => void) | null = null;
 
 const hasUpgradeNotice = ref(false);
 const tourSteps = ref<TeachingTipStep[]>([]);
@@ -115,7 +122,6 @@ provide("openQueueDialog", () => {
   queueOpen.value = true;
 });
 provide("openCreateWithDraft", (draft: CreateConversationDraft) => {
-  queueOpen.value = false;
   refillDraft.value = draft;
   createRefillOpen.value = true;
 });
@@ -290,8 +296,6 @@ function dismissReleaseNotes() {
 
 async function handleReleaseItemAction(item: ReleaseNoteItem) {
   const act = item.action;
-  releaseNotesOpen.value = false;
-  aboutOpen.value = false;
   hasUpgradeNotice.value = false;
   void markOnboardingSeen();
   if (!act) return;
@@ -312,10 +316,13 @@ async function handleReleaseItemAction(item: ReleaseNoteItem) {
   } else if (act === "open:update") {
     handleOpenUpdateDialog();
   } else if (act === "spotlight:sources") {
+    releaseNotesOpen.value = false;
     await startFeatureSpotlight("sources");
   } else if (act === "spotlight:mcp") {
+    releaseNotesOpen.value = false;
     await startFeatureSpotlight("mcp");
   } else if (act === "spotlight:settings") {
+    releaseNotesOpen.value = false;
     await startFeatureSpotlight("settings");
   }
 }
@@ -446,6 +453,18 @@ function waitForCleanPaint(): Promise<void> {
   });
 }
 
+const exitDialogMode = computed<"close-window" | "active-task">(() =>
+  activeTaskConfirmReq.value ? "active-task" : "close-window",
+);
+const exitDialogOpen = computed(() =>
+  Boolean(activeTaskConfirmReq.value) || closePromptOpen.value,
+);
+const exitDialogRunningCount = computed(() =>
+  activeTaskConfirmReq.value
+    ? activeTaskConfirmReq.value.runningTaskCount
+    : closeRunningTasks.value,
+);
+
 async function handleCloseChoice(payload: CloseChoicePayload) {
   await executeCloseChoice(payload, {
     closeDialog: () => {
@@ -457,9 +476,59 @@ async function handleCloseChoice(payload: CloseChoicePayload) {
   });
 }
 
+async function resolveActiveTaskConfirm(proceed: boolean) {
+  const req = activeTaskConfirmReq.value;
+  activeTaskConfirmReq.value = null;
+  if (req) {
+    await window.archiveDesktop?.resolveActiveTaskConfirm?.({
+      requestId: req.requestId,
+      proceed,
+    });
+  }
+}
+
+function handleExitDialogInspectQueue() {
+  queueOpen.value = true;
+}
+
+function handleCloseQueueDialog() {
+  queueOpen.value = false;
+  if (exitDialogOpen.value) {
+    void sources.loadMailbox();
+  }
+}
+
+async function dismissStackedModalsForNavigation() {
+  if (activeTaskConfirmReq.value) {
+    await resolveActiveTaskConfirm(false);
+  }
+  if (closePromptOpen.value) {
+    await handleCloseChoice({ action: "cancel", remember: false });
+  }
+  queueOpen.value = false;
+  searchOpen.value = false;
+  updateOpen.value = false;
+  aboutOpen.value = false;
+  appearanceOpen.value = false;
+  releaseNotesOpen.value = false;
+  pluginsOpen.value = false;
+  mcpOpen.value = false;
+}
+
+watch(
+  () => currentRoute.fullPath,
+  (nextPath, prevPath) => {
+    if (!prevPath || nextPath === prevPath) return;
+    if (currentRoute.name === "reader") {
+      void dismissStackedModalsForNavigation();
+    }
+  },
+);
+
 function onRefillCreated(payload: { sourceId: string; conversationId?: string; openAfter: boolean }) {
   createRefillOpen.value = false;
   if (payload.openAfter && payload.conversationId) {
+    void dismissStackedModalsForNavigation();
     void router.push({
       path: `/read/${encodeURIComponent(payload.sourceId)}/${encodeURIComponent(payload.conversationId)}`,
       query: { creating: "1" },
@@ -581,7 +650,6 @@ async function handleTogglePrerelease(enabled: boolean) {
 function handleOpenUpdateDialog() {
   if (!UPDATER_BUILT || !updateState.value?.enabled) return;
   tourSteps.value = [];
-  aboutOpen.value = false;
   updateOpen.value = true;
 }
 
@@ -604,6 +672,21 @@ onMounted(() => {
       tourSteps.value = [];
       closeRunningTasks.value = Math.max(0, Number(payload?.runningTaskCount) || 0);
       closePromptOpen.value = true;
+      if (closeRunningTasks.value > 0) {
+        void sources.loadMailbox();
+      }
+    });
+  }
+  if (window.archiveDesktop?.onActiveTaskConfirmRequested) {
+    unsubscribeActiveTaskConfirm = window.archiveDesktop.onActiveTaskConfirmRequested((payload) => {
+      tourSteps.value = [];
+      closePromptOpen.value = false;
+      activeTaskConfirmReq.value = {
+        requestId: String(payload?.requestId || ""),
+        action: payload?.action || "quit",
+        runningTaskCount: Math.max(1, Number(payload?.runningTaskCount) || 1),
+      };
+      void sources.loadMailbox();
     });
   }
   window.addEventListener("resize", updateViewport);
@@ -613,6 +696,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unsubscribeClosePrompt?.();
   unsubscribeClosePrompt = null;
+  unsubscribeActiveTaskConfirm?.();
+  unsubscribeActiveTaskConfirm = null;
   unsubscribeUpdateState?.();
   unsubscribeUpdateState = null;
   window.removeEventListener("resize", updateViewport);
@@ -726,16 +811,21 @@ onBeforeUnmount(() => {
     />
     <SearchDialog :open="searchOpen" @close="searchOpen = false" />
     <SourcePluginsDialog :open="pluginsOpen" @close="pluginsOpen = false" />
-    <QueueDialog :open="queueOpen" @close="queueOpen = false" />
+    <QueueDialog :open="queueOpen" @close="handleCloseQueueDialog" />
     <McpConsoleDialog :open="mcpOpen" @close="mcpOpen = false" />
     <AppearanceDialog
       :open="appearanceOpen"
       @close="appearanceOpen = false"
     />
     <ClosePromptDialog
-      :open="closePromptOpen"
-      :running-task-count="closeRunningTasks"
+      :open="exitDialogOpen"
+      :mode="exitDialogMode"
+      :action="activeTaskConfirmReq?.action ?? 'quit'"
+      :running-task-count="exitDialogRunningCount"
       @choose="handleCloseChoice"
+      @confirm-active-task="resolveActiveTaskConfirm(true)"
+      @cancel-active-task="resolveActiveTaskConfirm(false)"
+      @inspect-queue="handleExitDialogInspectQueue"
     />
     <CreateConversationDialog
       :open="createRefillOpen"

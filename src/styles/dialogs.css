@@ -821,22 +821,71 @@
     font-size: 12.5px;
   }
 
-  /* 重启活跃任务清单卡 */
-  .restart-probe-card {
-    padding: 12px 14px;
+  /* 桌面端退出与活跃任务二次确认弹窗 */
+  .active-task-confirm-desc {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--m3-on-surface-variant);
+  }
+  .active-task-summary-card {
+    padding: 10px 12px;
     display: grid;
     gap: 8px;
+  }
+  .active-task-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
     font-size: 13px;
+    line-height: 1.4;
   }
-  .restart-probe-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--m3-shape-full);
+  .active-task-summary-main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .active-task-summary-source {
+    font-weight: 600;
+    color: var(--m3-on-surface);
     flex-shrink: 0;
-    background-color: var(--m3-primary);
   }
-  .restart-probe-dot.is-muted {
-    background-color: var(--m3-outline);
+  .active-task-summary-title {
+    color: var(--m3-on-surface-variant);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .active-task-summary-status {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m3-primary);
+    flex-shrink: 0;
+  }
+  .active-task-summary-more {
+    font-size: 12.5px;
+    color: var(--m3-on-surface-variant);
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+  }
+  .active-task-summary-more:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .active-task-queue-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    margin-inline-start: -10px;
+    margin-block: -4px;
+  }
+  .close-prompt-remember {
+    margin-top: 2px;
   }
 
   /* 跨助手结对引导卡与预览卡 */

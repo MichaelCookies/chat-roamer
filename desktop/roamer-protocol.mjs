@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -593,4 +594,154 @@ export function sanitizeExportPdfFilename(rawTitle, fallbackBase = "conversation
     base = fallbackBase;
   }
   return `${base}.pdf`;
+}
+
+/**
+ * 渲染层不可用时的兜底文案（仅在窗口彻底崩溃或未挂载时使用，禁止暴露后端黑话）。
+ */
+export function formatActiveTaskConfirmFallback(action, runningTaskCount) {
+  const count = Math.max(1, Math.floor(Number(runningTaskCount) || 0));
+  const title = `仍有 ${count} 个任务正在后台执行`;
+  switch (action) {
+    case "update":
+      return {
+        title,
+        message: "立即重启安装更新会中断正在运行的助手任务，建议等任务完成后再重启。",
+        confirmLabel: "中断并重启",
+        cancelLabel: "稍后再重启",
+      };
+    case "restart":
+      return {
+        title,
+        message: "现在重启会直接中断正在运行的助手任务，建议等任务完成后再操作。",
+        confirmLabel: "中断并重启",
+        cancelLabel: "暂不重启",
+      };
+    case "switch-data-dir":
+      return {
+        title,
+        message: "切换数据目录需要重启应用，现在继续会直接中断正在运行的助手任务。",
+        confirmLabel: "中断并切换",
+        cancelLabel: "暂不切换",
+      };
+    case "quit":
+    default:
+      return {
+        title,
+        message: "现在退出会直接中断正在运行的助手任务，未落盘的进度可能丢失。",
+        confirmLabel: "中断并退出",
+        cancelLabel: "暂不退出",
+      };
+  }
+}
+
+/**
+ * Electron 主进程活跃任务二次确认协调器：
+ * 统一负责唤起主窗口、等待渲染层监听就绪、请求/应答配对与崩溃防死锁回收。
+ */
+export function createActiveTaskConfirmCoordinator() {
+  let listenerReady = false;
+  let pending = null;
+  const readyWaiters = new Set();
+
+  function notifyReadyWaiters() {
+    for (const waiter of readyWaiters) {
+      waiter();
+    }
+    readyWaiters.clear();
+  }
+
+  function cancelPending() {
+    if (!pending) return;
+    const current = pending;
+    pending = null;
+    current.resolve(false);
+  }
+
+  function setListenerReady(ready) {
+    const next = Boolean(ready);
+    listenerReady = next;
+    if (next) {
+      notifyReadyWaiters();
+    } else {
+      cancelPending();
+    }
+  }
+
+  function waitForListenerReady(timeoutMs = 5000) {
+    if (listenerReady) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        readyWaiters.delete(onReady);
+        resolve(ok);
+      };
+      const onReady = () => done(true);
+      const timer = setTimeout(() => done(listenerReady), Math.max(0, Number(timeoutMs) || 0));
+      readyWaiters.add(onReady);
+    });
+  }
+
+  function resolveReply(requestId, proceed) {
+    if (!pending || !requestId || pending.requestId !== requestId) {
+      return false;
+    }
+    const current = pending;
+    pending = null;
+    current.resolve(Boolean(proceed));
+    return true;
+  }
+
+  async function requestConfirm(options) {
+    const count = Math.max(0, Math.floor(Number(options?.runningTaskCount) || 0));
+    if (count <= 0) return true;
+
+    const action = options?.action || "quit";
+    cancelPending();
+
+    if (typeof options?.ensureVisibleWindow === "function") {
+      try {
+        await options.ensureVisibleWindow();
+      } catch {
+        // 交由下方就绪检测决定是否回退
+      }
+    }
+
+    const ready = await waitForListenerReady(options?.waitTimeoutMs ?? 5000);
+    if (!ready || typeof options?.sendToRenderer !== "function") {
+      if (typeof options?.fallbackConfirm === "function") {
+        return Boolean(await options.fallbackConfirm(action, count));
+      }
+      return false;
+    }
+
+    const requestId = crypto.randomUUID();
+    return await new Promise((resolve) => {
+      pending = { requestId, resolve };
+      try {
+        const dispatched = options.sendToRenderer({
+          requestId,
+          action,
+          runningTaskCount: count,
+        });
+        if (dispatched === false) {
+          cancelPending();
+        }
+      } catch {
+        cancelPending();
+      }
+    });
+  }
+
+  return {
+    isListenerReady: () => listenerReady,
+    hasPending: () => Boolean(pending),
+    setListenerReady,
+    cancelPending,
+    resolveReply,
+    requestConfirm,
+  };
 }

@@ -1,3 +1,7 @@
+import type {
+  ActiveTaskConfirmReply,
+  ActiveTaskConfirmRequest,
+} from "../../shared/desktop-close";
 import type { AppUpdateActionResult, AppUpdateState } from "../../shared/updater";
 
 export interface DesktopDataStorageInfo {
@@ -40,6 +44,10 @@ export interface ArchiveDesktopBridge {
     action: "tray" | "quit" | "cancel";
     remember: boolean;
   }) => Promise<{ ok: boolean }>;
+  resolveActiveTaskConfirm?: (payload: ActiveTaskConfirmReply) => Promise<{ ok: boolean }>;
+  onActiveTaskConfirmRequested?: (
+    listener: (payload: ActiveTaskConfirmRequest) => void,
+  ) => () => void;
   onCloseRequested?: (
     listener: (payload: { runningTaskCount: number }) => void,
   ) => () => void;

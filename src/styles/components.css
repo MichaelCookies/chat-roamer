@@ -155,17 +155,34 @@
     border-bottom-color: var(--ui-btn-filled-border-bottom);
     font-weight: var(--ui-btn-filled-weight);
   }
+  .md3e-btn--filled.md3e-btn--tone-error {
+    background-color: var(--m3-error);
+    color: var(--m3-on-error);
+    border-color: color-mix(in srgb, var(--m3-error) 88%, var(--m3-on-surface));
+    border-bottom-color: color-mix(in srgb, var(--m3-error) 72%, var(--m3-on-surface));
+  }
   .md3e-btn--tonal {
     background-color: var(--ui-btn-tonal-bg);
     color: var(--ui-btn-tonal-color);
     border: var(--ui-btn-tonal-border);
     border-bottom-color: var(--ui-btn-tonal-border-bottom);
   }
+  .md3e-btn--tonal.md3e-btn--tone-error {
+    background-color: var(--m3-error-container);
+    color: var(--m3-on-error-container);
+    border-color: color-mix(in srgb, var(--m3-error) 24%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--m3-error) 34%, transparent);
+  }
   .md3e-btn--outlined {
     background-color: var(--ui-btn-outlined-bg);
     color: var(--m3-on-surface);
     border: var(--ui-btn-outlined-border);
     border-bottom-color: var(--ui-btn-outlined-border-bottom);
+  }
+  .md3e-btn--outlined.md3e-btn--tone-error {
+    color: var(--m3-error);
+    border-color: color-mix(in srgb, var(--m3-error) 44%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--m3-error) 58%, transparent);
   }
   .md3e-btn--text {
     background-color: transparent;
@@ -944,15 +961,6 @@
     font-size: 14px;
     line-height: 20px;
     color: var(--m3-on-surface-variant);
-  }
-  .md3e-confirm-task-warn {
-    padding: 10px 12px;
-    border-radius: var(--m3-shape-md);
-    background-color: color-mix(in srgb, var(--m3-error) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--m3-error) 24%, transparent);
-    color: var(--m3-error);
-    font-size: 12.5px;
-    line-height: 1.45;
   }
   .md3e-confirm-footer--choice {
     display: flex;

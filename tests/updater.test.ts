@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { AppUpdater } from "electron-updater";
 import { createDesktopUpdaterController } from "../desktop/updater";
 import {
+  createActiveTaskConfirmCoordinator,
+  formatActiveTaskConfirmFallback,
   mergeDesktopPrefsPatch,
   normalizeDesktopPrefsRecord,
 } from "../desktop/roamer-protocol.mjs";
+import { describeActiveTaskConfirm } from "../shared/desktop-close";
 import {
   buildElectronBuilderConfig,
   validateProductConfig,
 } from "../scripts/product-config.mjs";
+import { verifyReleaseArtifacts } from "../scripts/verify-release-artifacts.mjs";
 import {
   formatBytesCompact,
   formatCheckedAtLabel,
@@ -435,4 +440,217 @@ test("MD3E 与 Fluent / WinUI 3 双图标集物理分离且更新器图标各自
       `图标 "${name}" 在 Fluent 与 MD3E 体系下不得混用同一路径`,
     );
   }
+});
+
+test("CI 与本地仿真守卫：.gitattributes 锁定 LF，发布产物校验覆盖正负向门禁", () => {
+  const gitattributes = fs.readFileSync(path.join(ROOT, ".gitattributes"), "utf8");
+  assert.match(gitattributes, /^\*\s+text=auto\s+eol=lf/m, ".gitattributes 必须锁定文本文件为 LF");
+
+  const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/release.yml"), "utf8");
+  assert.ok(workflow.includes("workflow_dispatch:"), "发布工作流须保留手动 workflow_dispatch 演练入口");
+  assert.ok(workflow.includes("scripts/verify-release-artifacts.mjs"), "发布工作流须复用统一产物校验脚本");
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-release-verify-"));
+  try {
+    const releaseDir = path.join(tmpRoot, "build", "default", "release");
+    fs.mkdirSync(path.join(tmpRoot, "shared"), { recursive: true });
+    fs.mkdirSync(releaseDir, { recursive: true });
+
+    const ver = "1.3.6-beta.2";
+    const exeName = `ChatRoamer-Setup-${ver}.exe`;
+    fs.writeFileSync(path.join(tmpRoot, "package.json"), JSON.stringify({ version: ver }), "utf8");
+    fs.writeFileSync(
+      path.join(tmpRoot, "product.json"),
+      JSON.stringify({ update: { provider: "github", owner: "MichaelCookies", repo: "chat-roamer" } }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tmpRoot, "shared", "release-notes.json"),
+      JSON.stringify({
+        releases: {
+          [ver]: {
+            subtitle: "测试说明",
+            items: [{ badge: "修复", title: "测试项", summary: "内容" }],
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const exePath = path.join(releaseDir, exeName);
+    const blockmapPath = path.join(releaseDir, `${exeName}.blockmap`);
+    const manifestPath = path.join(releaseDir, "beta.yml");
+    fs.writeFileSync(exePath, Buffer.from("fake-nsis-binary-content"));
+    fs.writeFileSync(blockmapPath, Buffer.from("fake-blockmap-content"));
+    fs.writeFileSync(
+      manifestPath,
+      `version: ${ver}\npath: ${exeName}\nsha512: abcdef123456==\n`,
+      "utf8",
+    );
+
+    // 1. 正向：启用更新器的预发布完整产物
+    const ok = verifyReleaseArtifacts({ rootDir: tmpRoot, expectedTag: `v${ver}` });
+    assert.equal(ok.version, ver);
+    assert.equal(ok.isPrerelease, true);
+    assert.equal(ok.manifestName, "beta.yml");
+    assert.equal(ok.assets.length, 4);
+    assert.ok(fs.existsSync(path.join(releaseDir, "SHA256SUMS.txt")));
+    assert.ok(fs.existsSync(path.join(releaseDir, "RELEASE_NOTES.md")));
+
+    // 2. 正向：Buildroot 关闭更新器时无需 .blockmap 与 .yml
+    const stripped = verifyReleaseArtifacts({
+      rootDir: tmpRoot,
+      hasUpdater: false,
+      expectedTag: `v${ver}`,
+    });
+    assert.equal(stripped.manifestName, null);
+    assert.equal(stripped.assets.length, 2);
+
+    // 3. 负向：Tag 与版本不一致
+    assert.throws(() => verifyReleaseArtifacts({ rootDir: tmpRoot, expectedTag: "v1.3.7" }), /does not match/);
+
+    // 4. 负向：beta.yml 内版本号篡改或缺失 sha512
+    fs.writeFileSync(manifestPath, `version: 9.9.9\npath: ${exeName}\nsha512: abc==\n`, "utf8");
+    assert.throws(() => verifyReleaseArtifacts({ rootDir: tmpRoot }), /version mismatch/);
+
+    fs.writeFileSync(manifestPath, `version: ${ver}\npath: ${exeName}\n`, "utf8");
+    assert.throws(() => verifyReleaseArtifacts({ rootDir: tmpRoot }), /missing sha512/);
+
+    // 恢复 manifest，测试缺失 .blockmap
+    fs.writeFileSync(manifestPath, `version: ${ver}\npath: ${exeName}\nsha512: abc==\n`, "utf8");
+    fs.rmSync(blockmapPath);
+    assert.throws(() => verifyReleaseArtifacts({ rootDir: tmpRoot }), /blockmap/);
+
+    // 5. 负向：缺少对应版本的更新说明（严格模式下拦截）
+    fs.writeFileSync(blockmapPath, Buffer.from("fake-blockmap-content"));
+    fs.writeFileSync(path.join(tmpRoot, "shared", "release-notes.json"), JSON.stringify({ releases: {} }), "utf8");
+    assert.throws(
+      () => verifyReleaseArtifacts({ rootDir: tmpRoot, expectedTag: `v${ver}`, requireReleaseNotes: true }),
+      /release-notes\.json/,
+    );
+
+    // 6. 负向：安装包缺失
+    fs.rmSync(exePath);
+    assert.throws(() => verifyReleaseArtifacts({ rootDir: tmpRoot, requireReleaseNotes: false }), /NSIS installer/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("活跃任务二次确认协调器与人话文案：支持托盘唤醒等待、拒绝错配请求与崩溃回收", async () => {
+  const mainSrc = fs.readFileSync(path.join(ROOT, "desktop/main.mjs"), "utf8");
+  assert.ok(!mainSrc.includes("本地 CLI 续跑或新建"), "desktop/main.mjs 禁止保留内部术语黑话");
+  assert.ok(mainSrc.includes("archive:active-task-confirm-requested"), "desktop/main.mjs 须优先通过 IPC 弹出应用内确认弹窗");
+
+  for (const action of ["quit", "update", "restart", "switch-data-dir"] as const) {
+    const copy = describeActiveTaskConfirm(action, 2);
+    const fb = formatActiveTaskConfirmFallback(action, 2);
+    assert.equal(copy.title, "仍有 2 个任务正在后台执行");
+    assert.equal(fb.title, copy.title);
+    for (const text of [copy.title, copy.description, copy.confirmLabel, copy.cancelLabel, fb.message]) {
+      assert.ok(!/CLI|续跑|新建|·/.test(text), `活跃任务确认文案不得出现后端黑话或中点: ${text}`);
+    }
+  }
+
+  const coordinator = createActiveTaskConfirmCoordinator();
+
+  // 1. 无运行中任务时直接放行，不唤起窗口
+  let woke = 0;
+  const passZero = await coordinator.requestConfirm({
+    action: "quit",
+    runningTaskCount: 0,
+    ensureVisibleWindow: () => {
+      woke += 1;
+    },
+  });
+  assert.equal(passZero, true);
+  assert.equal(woke, 0);
+
+  // 2. 托盘冷启动场景：先唤起窗口并等待监听就绪，再收发配对确认；错配 requestId 必须被拒
+  let dispatchedId = "";
+  let dispatchedAction = "";
+  const pendingPromise = coordinator.requestConfirm({
+    action: "update",
+    runningTaskCount: 1,
+    waitTimeoutMs: 1000,
+    ensureVisibleWindow: () => {
+      woke += 1;
+      setTimeout(() => coordinator.setListenerReady(true), 15);
+    },
+    sendToRenderer: (payload) => {
+      dispatchedId = payload.requestId;
+      dispatchedAction = payload.action;
+      return true;
+    },
+  });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(woke, 1);
+  assert.equal(dispatchedAction, "update");
+  assert.ok(dispatchedId.length > 0);
+  assert.equal(coordinator.resolveReply("wrong-id", true), false, "错配 requestId 不得结算");
+  assert.equal(coordinator.hasPending(), true);
+  assert.equal(coordinator.resolveReply(dispatchedId, true), true);
+  assert.equal(await pendingPromise, true);
+
+  // 3. 渲染进程重载/崩溃时自动安全取消，绝不死锁
+  const crashPromise = coordinator.requestConfirm({
+    action: "quit",
+    runningTaskCount: 3,
+    sendToRenderer: () => true,
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(coordinator.hasPending(), true);
+  coordinator.setListenerReady(false);
+  assert.equal(await crashPromise, false);
+  assert.equal(coordinator.hasPending(), false);
+
+  // 4. 渲染层彻底不可用超时时走兜底回调（仍为安全无黑话文案）
+  let fallbackUsed = false;
+  const fbRes = await coordinator.requestConfirm({
+    action: "restart",
+    runningTaskCount: 1,
+    waitTimeoutMs: 25,
+    fallbackConfirm: (action, count) => {
+      fallbackUsed = action === "restart" && count === 1;
+      return false;
+    },
+  });
+  assert.equal(fallbackUsed, true);
+  assert.equal(fbRes, false);
+
+  // 5. 模态栈回归守卫：从退出确认/关于/重启确认打开子弹窗不得强行关闭父弹窗
+  const appVue = fs.readFileSync(path.join(ROOT, "src/App.vue"), "utf8");
+  const updateOpenBlock = appVue.match(/function handleOpenUpdateDialog\(\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(updateOpenBlock && !updateOpenBlock.includes("aboutOpen.value = false"), "从关于弹窗打开检查更新时不得关闭关于弹窗");
+
+  const inspectBlock = appVue.match(/function handleExitDialogInspectQueue\(\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(
+    inspectBlock && !inspectBlock.includes("resolveActiveTaskConfirm") && !inspectBlock.includes("closePromptOpen.value = false"),
+    "退出确认弹窗点击查看任务队列时应保持原确认弹窗在栈底，不得提前取消或关闭",
+  );
+
+  const restartConfirmVue = fs.readFileSync(path.join(ROOT, "src/components/RestartConfirmDialog.vue"), "utf8");
+  const restartInspect = restartConfirmVue.match(/function handleInspectQueue\(\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(restartInspect && !restartInspect.includes('emit("cancel")'), "服务重启确认弹窗点击查看队列不得自动取消原确认框");
+
+  const composerVue = fs.readFileSync(
+    path.join(ROOT, "src/components/reader/ReaderComposerPopover.vue"),
+    "utf8",
+  );
+  assert.ok(
+    !/emit\(['"]close['"]\);\s*emit\(['"](?:openGlobalQueue|openCreateFromRef)['"]\)/.test(composerVue),
+    "续聊面板打开全局队列或引用新建时不得收起续聊面板",
+  );
+
+  const readerVue = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
+  assert.ok(
+    readerVue.includes('document.querySelector("dialog[open]")'),
+    "ReaderPage 键盘/外部点击监听须在任意顶层模态窗开启时让出控制权",
+  );
+
+  const closePromptVue = fs.readFileSync(path.join(ROOT, "src/components/ClosePromptDialog.vue"), "utf8");
+  assert.ok(
+    closePromptVue.includes("renderedMode") && closePromptVue.includes("if (!isOpen) return;"),
+    "ClosePromptDialog 关闭退场过渡期间须冻结 mode/action/runningTaskCount，禁止退场瞬间闪变成「关闭窗口」",
+  );
 });

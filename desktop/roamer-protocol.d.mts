@@ -65,3 +65,40 @@ export function sanitizeExportPdfFilename(
   rawTitle: unknown,
   fallbackBase?: string,
 ): string;
+
+export interface ActiveTaskConfirmFallbackCopy {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+}
+
+export function formatActiveTaskConfirmFallback(
+  action: "quit" | "update" | "restart" | "switch-data-dir",
+  runningTaskCount: number,
+): ActiveTaskConfirmFallbackCopy;
+
+export interface ActiveTaskConfirmCoordinator {
+  isListenerReady(): boolean;
+  hasPending(): boolean;
+  setListenerReady(ready: boolean): void;
+  cancelPending(): void;
+  resolveReply(requestId: string, proceed: boolean): boolean;
+  requestConfirm(options: {
+    action: "quit" | "update" | "restart" | "switch-data-dir";
+    runningTaskCount: number;
+    ensureVisibleWindow?: () => Promise<unknown> | unknown;
+    sendToRenderer?: (payload: {
+      requestId: string;
+      action: "quit" | "update" | "restart" | "switch-data-dir";
+      runningTaskCount: number;
+    }) => boolean | void;
+    waitTimeoutMs?: number;
+    fallbackConfirm?: (
+      action: "quit" | "update" | "restart" | "switch-data-dir",
+      runningTaskCount: number,
+    ) => Promise<boolean> | boolean;
+  }): Promise<boolean>;
+}
+
+export function createActiveTaskConfirmCoordinator(): ActiveTaskConfirmCoordinator;
