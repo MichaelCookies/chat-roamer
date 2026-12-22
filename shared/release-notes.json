@@ -1,6 +1,29 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "1.3.6-beta.3": {
+      "noticeId": "1.3.6-beta.3",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "全面重构本地 MCP 接入与协议兼容性以解决助手反复掉线与工具未挂载问题，同时统一程序内退出确认弹窗并修复弹窗堆叠穿透。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "mcp-stdio-bridge-and-protocol-hardening",
+          "title": "本地助手一键接入升级为自动重连桥接",
+          "summary": "Antigravity、Claude 与 Codex 一键连接默认切换为支持离线握手、换端口自愈与主程序重启无缝续接的本地桥接方式，启动时自动平滑升级旧配置；同步补全现代 MCP 协议协商、会话失效规范响应，并清理导致部分助手拒载工具的参数定义。",
+          "badge": "改进",
+          "actionLabel": "打开 MCP 控制台",
+          "action": "open:mcp"
+        },
+        {
+          "id": "unified-in-app-exit-confirm-and-modal-stack",
+          "title": "统一程序内退出确认弹窗并修复弹窗连带关闭",
+          "summary": "将退出、重启、安装更新与切换目录时的后台任务提醒全部收口为统一的程序内确认弹窗，替换旧系统弹窗并去除底层术语；修复打开子弹窗或查看任务队列时误将父级弹窗连带关闭的问题。",
+          "badge": "修复"
+        }
+      ]
+    },
     "1.3.6-beta.2": {
       "noticeId": "1.3.6-beta.2",
       "autoPopup": true,

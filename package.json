@@ -1,6 +1,6 @@
 {
   "name": "chat-roamer",
-  "version": "1.3.6-beta.2",
+  "version": "1.3.6-beta.3",
   "description": "本地多源 AI 会话记忆库与跨助手漫游协作桌面端（支持 AI Studio、Codex、Claude Code、Antigravity）",
   "author": "Michael Cookies",
   "homepage": "https://github.com/MichaelCookies/chat-roamer",
