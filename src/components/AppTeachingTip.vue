@@ -7,7 +7,7 @@ export interface TeachingTipStep {
   anchor: "brand" | "sources" | "search" | "queue" | "mcp" | "settings";
   title: string;
   body: string;
-  actionKey?: "plugins" | "mcp" | "settings";
+  actionKey?: "plugins" | "mcp" | "settings" | "queue" | "update" | "about";
   actionLabel?: string;
 }
 

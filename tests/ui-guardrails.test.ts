@@ -996,10 +996,14 @@ test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、�
   const aboutSrc = fs.readFileSync(path.join(ROOT, "src/components/AboutDialog.vue"), "utf8");
   assert.ok(
     !aboutSrc.includes("const releaseHighlights") &&
-      aboutSrc.includes("releaseCard.items") &&
       !aboutSrc.includes("settings-group") &&
-      aboutSrc.includes("查看本版新增功能"),
-    "AboutDialog.vue 须精简掉重复的 settings-group 更新表格，改用「查看本版新增功能」通栏按钮唤起独立弹窗",
+      aboutSrc.includes("replayOnboarding") &&
+      aboutSrc.includes("replayFeatureGuide") &&
+      aboutSrc.includes("重新开始新手引导") &&
+      aboutSrc.includes("查看新版本新增功能引导") &&
+      aboutSrc.includes("隐私政策") &&
+      aboutSrc.includes("开源许可"),
+    "AboutDialog.vue 须将新手引导、新版本功能气泡引导、隐私政策与开源许可归入同级列表",
   );
   const releaseDialogPath = path.join(ROOT, "src/components/ReleaseNotesDialog.vue");
   assert.equal(fs.existsSync(releaseDialogPath), true, "须提供独立 ReleaseNotesDialog.vue 组件");

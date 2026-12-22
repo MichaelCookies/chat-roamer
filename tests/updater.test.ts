@@ -16,11 +16,19 @@ import {
 import {
   formatBytesCompact,
   formatCheckedAtLabel,
+  isMissingManifestError,
   isPrereleaseVersion,
   resolveReleaseChannelForVersion,
   sanitizeUpdateErrorMessage,
   type AppUpdateState,
 } from "../shared/updater";
+import {
+  getPrivacyPolicySections,
+  getVisibleOpenSourceNotices,
+  renderPrivacyMarkdown,
+  type OpenSourceNoticesManifest,
+} from "../shared/compliance";
+import thirdPartyNoticesJson from "../shared/third-party-notices.json";
 import { listBuiltinReleaseHistory } from "../shared/release-notes";
 import {
   FLUENT_ICON_PATHS,
@@ -113,8 +121,10 @@ test("更新错误文案脱敏：绝不泄露底层网络码、堆栈或原始 U
   );
   assert.match(
     sanitizeUpdateErrorMessage(new Error("404 channel_file_not_found")),
-    /清单/,
+    /更新包暂不可用/,
   );
+  assert.equal(isMissingManifestError(new Error("Cannot find latest.yml in the latest release artifacts (404)")), true);
+  assert.equal(isMissingManifestError(new Error("net::ERR_CONNECTION_TIMED_OUT")), false);
 });
 
 test("版本通道判断、字节与检查时间格式化准确", () => {
@@ -343,9 +353,11 @@ test("桌面更新控制器：发现更新不自动下载、切换预览版立�
   assert.equal(installRes.ok, true);
   assert.deepEqual(mockUpdater.quitAndInstallCalls, [[true, true]]);
 
-  // 6. 关闭预览版开关：持久化为 false、切回 latest 且 allowDowngrade = false，并立即重查
+  // 6. 关闭预览版开关：持久化为 false、切回 latest 且 allowDowngrade = false；若旧正式版尚无 latest.yml (404) 必须平静归为 not-available 而非 error
   mockUpdater.nextCheckHandler = async () => {
-    mockUpdater.emit("update-not-available", { version: "1.3.5" });
+    const err = new Error("Cannot find latest.yml in the latest release artifacts (404 Not Found)");
+    mockUpdater.emit("error", err);
+    throw err;
   };
   const offRes = await controller.setReceivePrerelease(false);
   assert.equal(offRes.ok, true);
@@ -354,8 +366,40 @@ test("桌面更新控制器：发现更新不自动下载、切换预览版立�
   assert.equal(mockUpdater.allowDowngrade, false);
   assert.equal(mockUpdater.channel, "latest");
   assert.equal(controller.getState().status, "not-available");
+  assert.equal(controller.getState().errorMessage, null);
+  assert.ok(controller.getState().lastCheckedAt);
 
   controller.dispose();
+});
+
+test("合规模块与界面守卫：行内 Spinner、零裸锚点、隐私条款与开源清单随更新器裁剪同步", () => {
+  const updateVue = fs.readFileSync(path.join(ROOT, "src/components/UpdateDialog.vue"), "utf8");
+  assert.ok(updateVue.includes("<UiSpinner v-if=\"isChecking\" inline />"), "UpdateDialog 必须使用 UiSpinner 的 inline 属性");
+  assert.ok(!updateVue.includes('size="inline"'), "UpdateDialog 不得传入无效的 size=\"inline\" 导致大圈渲染");
+
+  const aboutVue = fs.readFileSync(path.join(ROOT, "src/components/AboutDialog.vue"), "utf8");
+  assert.ok(!/<a\b/i.test(aboutVue), "AboutDialog 禁止使用可拖拽裸 <a> 标签，外链须走 UiButton + launchExternalUri");
+  assert.ok(!aboutVue.includes("本地只读解析"), "AboutDialog 不得保留已过时的「本地只读解析」静态行");
+
+  const manifest = thirdPartyNoticesJson as OpenSourceNoticesManifest;
+  assert.ok(manifest.items.length >= 12, "自动采集的第三方开源组件清单不应为空");
+  const withUpdater = getVisibleOpenSourceNotices(manifest.items, { hasUpdater: true });
+  const withoutUpdater = getVisibleOpenSourceNotices(manifest.items, { hasUpdater: false });
+  assert.ok(withUpdater.some((item) => item.id === "electron-updater"));
+  assert.ok(!withoutUpdater.some((item) => item.id === "electron-updater"), "裁剪更新器后开源清单须自动隐藏 electron-updater");
+  assert.ok(withoutUpdater.some((item) => item.id === "fluentui-system-icons"));
+  assert.ok(withoutUpdater.some((item) => item.id === "electron"));
+
+  const privacyWithUpdater = getPrivacyPolicySections(BASE_PRODUCT, { hasUpdater: true });
+  const privacyWithoutUpdater = getPrivacyPolicySections(BASE_PRODUCT, { hasUpdater: false });
+  assert.equal(privacyWithUpdater.length, 6);
+  assert.ok(privacyWithUpdater[3].points.some((p) => p.includes("更新托管服务")));
+  assert.ok(!privacyWithoutUpdater[3].points.some((p) => p.includes("更新托管服务")), "裁剪更新器后隐私政策不应包含更新源联网条款");
+  assert.ok(privacyWithUpdater[3].points.some((p) => p.includes("第三方 AI 助手调用")));
+
+  const privacyMd = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
+  assert.equal(privacyMd.trim(), renderPrivacyMarkdown(BASE_PRODUCT, { hasUpdater: true }).trim());
+  assert.ok(fs.existsSync(path.join(ROOT, "THIRD-PARTY-NOTICES.md")));
 });
 
 test("MD3E 与 Fluent / WinUI 3 双图标集物理分离且更新器图标各自完整维护", () => {
@@ -374,9 +418,11 @@ test("MD3E 与 Fluent / WinUI 3 双图标集物理分离且更新器图标各自
     "check-circle",
     "check-circle-filled",
     "alert",
+    "chevron-down",
     "chevron-right",
     "chevron-left",
     "close",
+    "external-link",
     "refresh",
   ];
 

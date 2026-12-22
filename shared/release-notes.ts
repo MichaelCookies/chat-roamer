@@ -7,7 +7,9 @@ export type ReleaseInternalAction =
   | "open:plugins"
   | "open:mcp"
   | "open:settings"
-  | "open:search";
+  | "open:search"
+  | "open:queue"
+  | "open:update";
 
 export interface ReleaseNoteItem {
   id: string;
@@ -38,6 +40,8 @@ const INTERNAL_ACTIONS = new Set<string>([
   "open:mcp",
   "open:settings",
   "open:search",
+  "open:queue",
+  "open:update",
 ]);
 
 const LEGACY_SPOTLIGHT_MAP: Record<string, ReleaseInternalAction> = {

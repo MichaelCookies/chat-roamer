@@ -207,11 +207,62 @@ function nextTourStep() {
   finishTour();
 }
 
+function buildVersionFeatureGuideSteps(): TeachingTipStep[] {
+  const brandStep: TeachingTipStep = showUpdateEntry.value
+    ? {
+        id: "feature-updater-compliance",
+        anchor: "brand",
+        title: "增量自动更新与隐私许可",
+        body: "点此进入关于页，可随时检查增量更新、切换预览版，或查阅隐私政策与开源许可。",
+        actionKey: "update",
+        actionLabel: "检查更新",
+      }
+    : {
+        id: "feature-compliance",
+        anchor: "brand",
+        title: "隐私政策与开源许可",
+        body: "点击应用图标进入关于页，可随时离线查阅本软件的隐私政策与开源组件许可。",
+        actionKey: "about",
+        actionLabel: "打开关于",
+      };
+
+  return [
+    brandStep,
+    {
+      id: "feature-grouped-queue",
+      anchor: "queue",
+      title: "分组协作队列与智能超时",
+      body: "按目标对话归组查看跨助手任务，支持合并多条待发消息一次发出，连续 15 分钟无进展自动暂停。",
+      actionKey: "queue",
+      actionLabel: "打开队列",
+    },
+    {
+      id: "feature-mcp-sync",
+      anchor: "mcp",
+      title: "MCP 自检与助手一键重启",
+      body: "自动检测已连接编程助手的配置漂移，修复后支持在确认下直接重启对应助手生效。",
+      actionKey: "mcp",
+      actionLabel: "打开 MCP",
+    },
+    {
+      id: "feature-dual-icons",
+      anchor: "settings",
+      title: "WinUI 3 与 MD3E 双主题图标",
+      body: "在设置中切换 WinUI 3 与 Material You 风格，控件与两套官方图标集各自独立适配。",
+      actionKey: "settings",
+      actionLabel: "打开设置",
+    },
+  ];
+}
+
 function handleTourAction(actionKey: NonNullable<TeachingTipStep["actionKey"]>) {
   finishTour();
   if (actionKey === "plugins") pluginsOpen.value = true;
   else if (actionKey === "mcp") mcpOpen.value = true;
   else if (actionKey === "settings") appearanceOpen.value = true;
+  else if (actionKey === "queue") queueOpen.value = true;
+  else if (actionKey === "update") handleOpenUpdateDialog();
+  else if (actionKey === "about") aboutOpen.value = true;
 }
 
 async function ensureOverviewForTour() {
@@ -256,6 +307,10 @@ async function handleReleaseItemAction(item: ReleaseNoteItem) {
     appearanceOpen.value = true;
   } else if (act === "open:search") {
     searchOpen.value = true;
+  } else if (act === "open:queue") {
+    queueOpen.value = true;
+  } else if (act === "open:update") {
+    handleOpenUpdateDialog();
   } else if (act === "spotlight:sources") {
     await startFeatureSpotlight("sources");
   } else if (act === "spotlight:mcp") {
@@ -271,6 +326,14 @@ async function startReplayOnboarding() {
   tourPersistOnFinish.value = false;
   tourIndex.value = 0;
   tourSteps.value = buildOnboardingSteps();
+}
+
+async function startVersionFeatureGuide() {
+  aboutOpen.value = false;
+  await ensureOverviewForTour();
+  tourPersistOnFinish.value = false;
+  tourIndex.value = 0;
+  tourSteps.value = buildVersionFeatureGuideSteps();
 }
 
 async function startFeatureSpotlight(target: "sources" | "mcp" | "settings") {
@@ -636,12 +699,11 @@ onBeforeUnmount(() => {
 
     <AboutDialog
       :open="aboutOpen"
-      :release-card="releaseCard"
       :show-update-entry="showUpdateEntry"
       :update-entry-label="aboutUpdateLabel"
       @close="aboutOpen = false"
       @replay-onboarding="startReplayOnboarding"
-      @open-release-notes="aboutOpen = false; releaseNotesOpen = true"
+      @replay-feature-guide="startVersionFeatureGuide"
       @open-update="handleOpenUpdateFromAbout"
     />
     <component

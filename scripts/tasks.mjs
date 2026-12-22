@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { build } from "esbuild";
 import path from "node:path";
+import { writeComplianceArtifacts } from "./generate-notices.mjs";
 import {
   applyBuildCleanup,
   parseProductCliArgs,
@@ -137,6 +138,7 @@ async function buildDesktopUpdater(targetDistDir = "dist", product = null) {
 }
 
 async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeClient = true, includeServer = true } = {}) {
+  writeComplianceArtifacts({ writeRootDocs: false });
   await buildPluginWorker(buildPaths.distDir);
   if (includeServer) {
     await buildCli(buildPaths.distDir, roamerDefine);

@@ -517,8 +517,8 @@
 
   /* 对标微软商店 What's new 的纵向阅读更新弹窗与紧凑关于弹窗 */
   .md3e-dialog.about-dialog {
-    width: min(100% - 32px, 480px);
-    max-width: 480px;
+    width: min(100% - 32px, 540px);
+    max-width: 540px;
   }
   .md3e-dialog.release-notes-dialog {
     width: min(100% - 32px, 548px);
@@ -883,11 +883,234 @@
     gap: 8px;
   }
 
-  /* 关于弹窗操作行与紧凑软件更新弹窗（融入产品身份 + MD3E / Fluent 2 双主题契约） */
-  .about-action-row {
+  /* 关于弹窗主视图、合规子页与紧凑软件更新弹窗（MD3E / Fluent 2 双主题契约） */
+  .about-dialog-stack {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px;
+  }
+  .about-brand-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .about-brand-lead {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .about-brand-copy {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .about-brand-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .about-brand-name {
+    font-size: 18px;
+    line-height: 1.2;
+    color: var(--m3-on-surface);
+  }
+  .about-brand-version {
+    font-size: 13px;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-brand-desc {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-update-btn {
+    flex-shrink: 0;
+  }
+  .about-info-card {
+    padding: 12px 16px;
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .about-info-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+    min-width: 0;
+  }
+  .about-info-label {
+    color: var(--m3-on-surface-variant);
+    flex-shrink: 0;
+  }
+  .about-info-value {
+    font-weight: 500;
+    color: var(--m3-on-surface);
+    text-align: end;
+    min-width: 0;
+  }
+  .about-inline-trigger {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 8px;
+    margin-inline-end: -8px;
+    gap: 5px;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+  .about-inline-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .about-storage-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .about-storage-path {
+    font-family: var(--m3-font-mono);
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .about-guide-row .settings-row-info {
+    flex: 0 0 auto;
+  }
+  .about-guide-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .about-guide-btn {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .about-guide-actions .about-guide-btn:last-child {
+    margin-inline-end: -8px;
+  }
+  .about-footer-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+    padding: 0 2px;
+  }
+  .about-subview-stack {
+    display: grid;
     gap: 10px;
+  }
+  .about-privacy-meta {
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+    padding: 0 2px;
+  }
+  .about-compliance-card {
+    display: grid;
+    gap: 8px;
+    padding: 14px 16px;
+  }
+  .about-compliance-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--m3-on-surface);
+  }
+  .about-compliance-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-license-project-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .about-license-project-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .about-license-meta {
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-license-toggle-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-license-section-head {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--m3-on-surface-variant);
+    padding: 2px 2px 0;
+  }
+  .about-license-list {
+    display: grid;
+    gap: 8px;
+  }
+  .about-license-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .about-license-summary-main {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .about-license-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--m3-on-surface);
+  }
+  .about-license-ver {
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+  }
+  .about-license-detail {
+    display: grid;
+    gap: 8px;
+    padding-top: 4px;
+  }
+  .about-license-detail-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .about-license-pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11.5px;
+    line-height: 1.5;
   }
 
   .md3e-dialog.update-dialog {

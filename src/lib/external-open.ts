@@ -18,6 +18,9 @@ export async function launchExternalUri(
   if (typeof document !== "undefined") {
     const a = document.createElement("a");
     a.href = url;
+    if (/^https?:\/\//i.test(url)) {
+      a.target = "_blank";
+    }
     a.rel = "noopener noreferrer";
     a.style.display = "none";
     document.body.appendChild(a);
