@@ -281,9 +281,16 @@ export interface McpCapabilitiesResponse {
   privacy: McpPrivacyPolicy;
 }
 
+export interface McpStdioLaunchSpec {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
 export interface McpClientSessionSummary {
   sessionId: string;
   clientName: string;
+  clientHint?: string;
   clientVersion?: string;
   transport: "streamable-http" | "sse" | "stdio-bridge";
   connectedAt: string;
@@ -608,6 +615,8 @@ export interface ClientConnectionStatus {
   driftReason?: string;
   reloadReason?: string;
   configuredEndpoint?: string;
+  configuredTransport?: "stdio" | "http";
+  configuredStdio?: McpStdioLaunchSpec;
   configuredHookCommand?: string;
   hasLiveSession?: boolean;
   autoSyncedOnStartup?: boolean;

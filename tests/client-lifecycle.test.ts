@@ -225,10 +225,11 @@ test("Windows hook-bridge.cmd content drift is detected instead of path-only mat
 
 test("startup auto-sync repairs drifted configs, flags running client as needs_reload, detects stale tools, and restarts safely with consent", async () => {
   const fx = createIsolatedFixture("roamer-lifecycle-");
-  // 1. 预置旧版已连接的 Codex 配置（指向过期端口 19999 与旧路径脚本）
+  // 1. 预置旧版已连接的 Codex 配置（旧版 HTTP 直连端口 19999 与旧路径脚本）
   const oldLaunch = {
     executable: "C:\\OldInstall\\LiaoNiMa.exe",
     entry: fx.hookBridgePath,
+    stdioEntry: fx.stdioEntryPath,
     dataDir: fx.dataDir,
     electron: true,
   };
@@ -239,6 +240,17 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     "install",
     fx.homeDir,
     builtinHost,
+  );
+  // 进一步模拟旧版残留的 HTTP URL 配置，验证启动自动对齐会平滑升级为 stdio-bridge
+  const codexTomlPre = path.join(fx.homeDir, ".codex", "config.toml");
+  const preText = fs.readFileSync(codexTomlPre, "utf8");
+  fs.writeFileSync(
+    codexTomlPre,
+    preText.replace(
+      /\[mcp_servers\.chat-roamer\][\s\S]*$/,
+      '[mcp_servers.chat-roamer]\nurl = "http://127.0.0.1:19999/mcp"\n',
+    ),
+    "utf8",
   );
 
   // 模拟 Codex 正在运行（MSIX 路径，测试回退协议拉起），且默认拒绝优雅退出直到允许强制结束
@@ -311,9 +323,12 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
 
     const syncedToml = fs.readFileSync(path.join(fx.homeDir, ".codex", "config.toml"), "utf8");
     assert.ok(
-      syncedToml.includes(`:${srv.port}/mcp`),
-      "启动自动对齐应直接修正过期的 MCP 端口配置",
+      syncedToml.includes("command = ") &&
+        syncedToml.includes("--client=codex") &&
+        !syncedToml.includes("19999/mcp"),
+      "启动自动对齐应将旧版 HTTP 配置平滑升级为可自动重连的 stdio-bridge 配置",
     );
+    assert.equal(statusBody.clients.codex.configuredTransport, "stdio");
 
     // B. 负向安全用例：未传 confirmed: true 时严禁关闭任何进程
     const unconfirmed = await fetch(`${srv.url}/api/clients/restart`, {

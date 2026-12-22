@@ -42,8 +42,9 @@ import {
   type JsonRpcResponse,
 } from "./mcp-transport";
 
-const PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_SESSIONS = 50;
+const SESSION_IDLE_TTL_MS = 30 * 60_000;
 const MAX_CALL_LOG = 30;
 
 function summarizeArgs(args: Record<string, unknown>): string {
@@ -175,11 +176,34 @@ export class McpGateway {
       .slice(0, 16);
   }
 
-  private matchSessionHarnesses(clientName: string): string[] {
-    const client = clientName.trim().toLowerCase();
+  private pruneExpiredSessions(nowMs = Date.now()): void {
+    for (const [sid, session] of this.sessions.entries()) {
+      if (session.activeStream || (this.sseClients.get(sid)?.size ?? 0) > 0) continue;
+      const lastMs = Date.parse(session.lastActiveAt);
+      if (Number.isFinite(lastMs) && nowMs - lastMs > SESSION_IDLE_TTL_MS) {
+        this.sessions.delete(sid);
+        this.sessionToolFingerprints.delete(sid);
+      }
+    }
+  }
+
+  hasSession(sessionId: string): boolean {
+    if (!sessionId) return false;
+    this.pruneExpiredSessions();
+    return this.sessions.has(sessionId);
+  }
+
+  private matchSessionHarnesses(session: Pick<McpClientSessionSummary, "clientName" | "clientHint">): string[] {
+    const plugins = this.registry.listPlugins();
+    const hint = session.clientHint?.trim().toLowerCase();
+    if (hint) {
+      const exact = plugins.find((p) => p.id.toLowerCase() === hint);
+      if (exact) return [exact.id];
+    }
+    const client = session.clientName.trim().toLowerCase();
     if (!client) return [];
     const matched: string[] = [];
-    for (const plugin of this.registry.listPlugins()) {
+    for (const plugin of plugins) {
       const id = plugin.id.toLowerCase();
       const name = plugin.name.toLowerCase();
       if (client === id || client.includes(id) || (name && client.includes(name))) {
@@ -190,9 +214,10 @@ export class McpGateway {
   }
 
   getActiveClientHarnesses(): Set<string> {
+    this.pruneExpiredSessions();
     const active = new Set<string>();
     for (const session of this.sessions.values()) {
-      for (const id of this.matchSessionHarnesses(session.clientName)) {
+      for (const id of this.matchSessionHarnesses(session)) {
         active.add(id);
       }
     }
@@ -204,11 +229,12 @@ export class McpGateway {
    * 才认为客户端尚未响应工具/权限更新，需要重载或重启客户端。
    */
   getStaleSessionClientHarnesses(): Set<string> {
+    this.pruneExpiredSessions();
     const current = this.getToolsetFingerprint();
     const seen = new Set<string>();
     const fresh = new Set<string>();
     for (const [sid, session] of this.sessions.entries()) {
-      const harnesses = this.matchSessionHarnesses(session.clientName);
+      const harnesses = this.matchSessionHarnesses(session);
       if (harnesses.length === 0) continue;
       const recorded = this.sessionToolFingerprints.get(sid);
       for (const id of harnesses) {
@@ -330,6 +356,7 @@ export class McpGateway {
   }
 
   getStatus(baseUrl: string): McpStatusResponse {
+    this.pruneExpiredSessions();
     const config = this.configStore.getConfig();
     const availableSources = this.registry.listPlugins();
     const effectiveSources = this.getEffectiveSources(config);
@@ -401,12 +428,14 @@ export class McpGateway {
     transport: "streamable-http" | "sse" | "stdio-bridge",
     options: {
       clientName?: string;
+      clientHint?: string;
       defaultClientName?: string;
       clientVersion?: string;
       incrementCall?: boolean;
       activeStream?: boolean;
     } = {},
   ): McpClientSessionSummary {
+    this.pruneExpiredSessions();
     const now = new Date().toISOString();
     let existing = this.sessions.get(sessionId);
     if (!existing) {
@@ -427,6 +456,7 @@ export class McpGateway {
       existing = {
         sessionId,
         clientName: options.clientName || options.defaultClientName || "MCP Client",
+        clientHint: options.clientHint,
         clientVersion: options.clientVersion,
         transport,
         connectedAt: now,
@@ -439,6 +469,7 @@ export class McpGateway {
       existing.lastActiveAt = now;
       existing.transport = transport;
       if (options.clientName) existing.clientName = options.clientName;
+      if (options.clientHint) existing.clientHint = options.clientHint;
       if (options.clientVersion) existing.clientVersion = options.clientVersion;
       if (options.activeStream !== undefined) {
         existing.activeStream = options.activeStream;
@@ -471,6 +502,7 @@ export class McpGateway {
     transport: "streamable-http" | "sse" | "stdio-bridge",
     fallbackClientName: string,
     signal?: AbortSignal,
+    clientHint?: string,
   ): Promise<JsonRpcResponse | null> {
     const { id, method, params = {} } = rpc;
     if (!method) {
@@ -485,7 +517,7 @@ export class McpGateway {
     // JSON-RPC Notification（无 id 字段）无需响应结果
     if (id === undefined) {
       if (method === "notifications/initialized") {
-        this.touchSession(sessionId, transport);
+        this.touchSession(sessionId, transport, { clientHint });
       }
       return null;
     }
@@ -517,6 +549,7 @@ export class McpGateway {
 
       const session = this.touchSession(sessionId, transport, {
         clientName,
+        clientHint,
         clientVersion,
       });
       this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
@@ -545,6 +578,7 @@ export class McpGateway {
 
     const session = this.touchSession(sessionId, transport, {
       defaultClientName: fallbackClientName,
+      clientHint,
     });
 
     if (method === "ping") {
@@ -733,6 +767,7 @@ export class McpGateway {
     return handleMcpHttpRequest(
       {
         isEnabled: () => this.configStore.getConfig().enabled,
+        hasSession: (sid) => this.hasSession(sid),
         closeSession: (sid) => {
           this.closeSessionStreams(sid);
           this.sessions.delete(sid);
@@ -754,8 +789,8 @@ export class McpGateway {
             errorMessage: "MCP 服务在主程序中处于关闭状态",
           });
         },
-        executeRpcRequest: (rpc, sid, transport, fallbackClientName, signal) =>
-          this.executeRpcRequest(rpc, sid, transport, fallbackClientName, signal),
+        executeRpcRequest: (rpc, sid, transport, fallbackClientName, signal, clientHint) =>
+          this.executeRpcRequest(rpc, sid, transport, fallbackClientName, signal, clientHint),
       },
       req,
       res,

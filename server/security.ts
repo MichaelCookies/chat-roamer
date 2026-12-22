@@ -179,8 +179,8 @@ export function buildLoopbackCorsHeaders(
     Vary: "Origin",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
-      "Content-Type, Accept, Mcp-Session-Id, Last-Event-ID, X-Mcp-Transport",
-    "Access-Control-Expose-Headers": "Mcp-Session-Id",
+      "Content-Type, Accept, Mcp-Session-Id, Last-Event-ID, MCP-Protocol-Version, X-Mcp-Transport, X-Mcp-Client",
+    "Access-Control-Expose-Headers": "Mcp-Session-Id, MCP-Protocol-Version",
     ...extra,
   };
 }

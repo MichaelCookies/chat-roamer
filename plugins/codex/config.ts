@@ -1,5 +1,5 @@
 import { parse as parseToml } from "smol-toml";
-import { marker, MCP_SERVER_KEY, record, type Action, type Edit } from "../lib/config";
+import { marker, MCP_SERVER_KEY, record, type Action, type Edit, type McpConnectTarget, type McpStdioSpec } from "../lib/config";
 
 function isDeepStrictEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -71,7 +71,82 @@ function editToml(before: string, action: Action): Edit {
   return { after: bom + after, snippet, diff: "[features]\n" + diff };
 }
 
-function editCodexTomlMcp(before: string, endpoint: string, action: Action): string {
+function formatTomlKey(key: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
+}
+
+function formatTomlStdioLines(stdio: McpStdioSpec): string[] {
+  const out = [
+    `command = ${JSON.stringify(stdio.command)}`,
+    `args = [${stdio.args.map((a) => JSON.stringify(a)).join(", ")}]`,
+  ];
+  const envEntries = Object.entries(stdio.env ?? {});
+  if (envEntries.length > 0) {
+    const pairs = envEntries.map(([k, v]) => `${formatTomlKey(k)} = ${JSON.stringify(v)}`);
+    out.push(`env = { ${pairs.join(", ")} }`);
+  }
+  return out;
+}
+
+function updateBracketDepth(line: string, depth: number): number {
+  let next = depth;
+  let inDouble = false;
+  let inSingle = false;
+  let escaped = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inDouble) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === "\\") { escaped = true; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (ch === "#") break;
+    if (ch === '"') { inDouble = true; continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === "[" || ch === "{") next++;
+    else if (ch === "]" || ch === "}") next = Math.max(0, next - 1);
+  }
+  return next;
+}
+
+function removeTomlSection(lines: string[], headerRe: RegExp): string[] {
+  const next = [...lines];
+  for (let i = next.length - 1; i >= 0; i--) {
+    if (!headerRe.test(next[i])) continue;
+    let end = next.length;
+    for (let j = i + 1; j < next.length; j++) {
+      if (/^\s*\[/.test(next[j])) { end = j; break; }
+    }
+    next.splice(i, end - i);
+  }
+  return next;
+}
+
+function stripTomlKeysInRange(lines: string[], start: number, end: number, keyRe: RegExp): void {
+  let i = start;
+  let limit = end;
+  while (i < limit) {
+    if (!keyRe.test(lines[i])) {
+      i++;
+      continue;
+    }
+    let spanEnd = i + 1;
+    let depth = updateBracketDepth(lines[i], 0);
+    while (depth > 0 && spanEnd < limit) {
+      depth = updateBracketDepth(lines[spanEnd], depth);
+      spanEnd++;
+    }
+    lines.splice(i, spanEnd - i);
+    limit -= spanEnd - i;
+  }
+}
+
+function editCodexTomlMcp(before: string, target: McpConnectTarget, action: Action): string {
   const bom = before.startsWith("\uFEFF") ? "\uFEFF" : "";
   const raw = before.slice(bom.length);
   const parsed = parseToml(raw);
@@ -80,9 +155,62 @@ function editCodexTomlMcp(before: string, endpoint: string, action: Action): str
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   const lines = raw ? raw.split(eol) : [];
   const headerRe = /^\s*\[\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\.\s*(?:chat-roamer|"chat-roamer"|'chat-roamer')\s*\]\s*(?:#.*)?$/;
-  const secIndex = lines.findIndex((s) => headerRe.test(s));
+  const envSubtableRe = /^\s*\[\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\.\s*(?:chat-roamer|"chat-roamer"|'chat-roamer')\s*\.\s*(?:env|"env"|'env')\s*\]\s*(?:#.*)?$/;
 
   if (action === "install") {
+    if (target.stdio) {
+      const preserved: Record<string, unknown> = {};
+      if (existing) {
+        for (const [k, v] of Object.entries(existing)) {
+          if (k === "url" || k === "command" || k === "args" || k === "env" || k === "type") continue;
+          preserved[k] = v;
+        }
+      }
+      const nextEntry: Record<string, unknown> = {
+        ...preserved,
+        command: target.stdio.command,
+        args: [...target.stdio.args],
+        ...(target.stdio.env && Object.keys(target.stdio.env).length > 0 ? { env: { ...target.stdio.env } } : {}),
+      };
+      if (existing && isDeepStrictEqual(existing, nextEntry)) return before;
+
+      const expected = {
+        ...parsed,
+        mcp_servers: {
+          ...mcpServers,
+          [MCP_SERVER_KEY]: nextEntry,
+        },
+      };
+      const nextLines = removeTomlSection(lines, envSubtableRe);
+      const secIndex = nextLines.findIndex((s) => headerRe.test(s));
+      const stdioLines = formatTomlStdioLines(target.stdio);
+      if (secIndex >= 0) {
+        let secEnd = nextLines.length;
+        for (let i = secIndex + 1; i < nextLines.length; i++) {
+          if (/^\s*\[/.test(nextLines[i])) { secEnd = i; break; }
+        }
+        stripTomlKeysInRange(
+          nextLines,
+          secIndex + 1,
+          secEnd,
+          /^\s*(?:url|command|args|env|type)\s*=/,
+        );
+        nextLines.splice(secIndex + 1, 0, ...stdioLines);
+      } else {
+        if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") {
+          nextLines.push("");
+        }
+        nextLines.push("[mcp_servers.chat-roamer]", ...stdioLines, "");
+      }
+      const after = nextLines.join(eol);
+      if (!isDeepStrictEqual(parseToml(after), expected)) {
+        throw new Error("Codex TOML MCP 配置合并校验失败，已停止写入");
+      }
+      return bom + after;
+    }
+
+    const endpoint = target.endpoint;
+    if (!endpoint) return before;
     if (existing && existing.url === endpoint) return before;
     const expected = {
       ...parsed,
@@ -92,11 +220,11 @@ function editCodexTomlMcp(before: string, endpoint: string, action: Action): str
       },
     };
     const nextLines = [...lines];
+    const secIndex = nextLines.findIndex((s) => headerRe.test(s));
     if (secIndex >= 0) {
       let urlLine = -1;
-      let secEnd = nextLines.length;
       for (let i = secIndex + 1; i < nextLines.length; i++) {
-        if (/^\s*\[/.test(nextLines[i])) { secEnd = i; break; }
+        if (/^\s*\[/.test(nextLines[i])) break;
         if (/^\s*url\s*=/.test(nextLines[i])) { urlLine = i; break; }
       }
       if (urlLine >= 0) {
@@ -104,7 +232,6 @@ function editCodexTomlMcp(before: string, endpoint: string, action: Action): str
       } else {
         nextLines.splice(secIndex + 1, 0, `url = ${JSON.stringify(endpoint)}`);
       }
-      void secEnd;
     } else {
       if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") {
         nextLines.push("");
@@ -118,13 +245,10 @@ function editCodexTomlMcp(before: string, endpoint: string, action: Action): str
     return bom + after;
   }
 
-  if (existing === undefined || secIndex < 0) return before;
-  let secEnd = lines.length;
-  for (let i = secIndex + 1; i < lines.length; i++) {
-    if (/^\s*\[/.test(lines[i])) { secEnd = i; break; }
-  }
-  const nextLines = [...lines];
-  nextLines.splice(secIndex, secEnd - secIndex);
+  const hasSection = lines.some((s) => headerRe.test(s) || envSubtableRe.test(s));
+  if (existing === undefined || !hasSection) return before;
+  let nextLines = removeTomlSection(lines, envSubtableRe);
+  nextLines = removeTomlSection(nextLines, headerRe);
   const expectedMcp = { ...mcpServers };
   delete expectedMcp[MCP_SERVER_KEY];
   const expected: Record<string, unknown> = { ...parsed };

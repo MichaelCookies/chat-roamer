@@ -237,10 +237,17 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     assert.equal(activeStatus.clients.codex.healthState, "active");
     assert.equal(activeStatus.clients.codex.hasLiveSession, true);
 
-    // 4. Tamper port in .codex/config.toml -> drifted
+    // 4. Tamper .codex/config.toml back to legacy HTTP URL -> drifted
     const tomlPath = path.join(fx.homeDir, ".codex", "config.toml");
     const rawToml = fs.readFileSync(tomlPath, "utf-8");
-    fs.writeFileSync(tomlPath, rawToml.replace(`:${server.port}/mcp`, ":19999/mcp"), "utf-8");
+    fs.writeFileSync(
+      tomlPath,
+      rawToml.replace(
+        /\[mcp_servers\.chat-roamer\][\s\S]*$/,
+        '[mcp_servers.chat-roamer]\nurl = "http://127.0.0.1:19999/mcp"\n',
+      ),
+      "utf-8",
+    );
 
     const driftedStatus = (await (await fetch(`${server.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
     assert.equal(driftedStatus.clients.codex.healthState, "drifted");

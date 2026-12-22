@@ -249,10 +249,17 @@ test("端口被占时报告实际监听端口，静态目录边界和无效编�
   assert.equal(isValidLocalHostHeader("[::1]:8080"), true);
 });
 
-test("Codex 引号 TOML 表头可安装、同步和卸载，保留邻表", async (t) => {
+test("Codex 引号 TOML 表头可安装、迁移和卸载，保留邻表", async (t) => {
   const root = temporary(t);
-  const launch = { entry: path.join(root, "hook-bridge.mjs"), dataDir: root, executable: process.execPath, electron: false };
+  const launch = {
+    entry: path.join(root, "hook-bridge.mjs"),
+    stdioEntry: path.join(root, "mcp.mjs"),
+    dataDir: root,
+    executable: process.execPath,
+    electron: false,
+  };
   fs.writeFileSync(launch.entry, "");
+  fs.writeFileSync(launch.stdioEntry, "");
   fs.mkdirSync(path.join(root, ".codex"));
   const config = path.join(root, ".codex", "config.toml");
   for (const quote of ["'", '"']) {
@@ -261,7 +268,9 @@ test("Codex 引号 TOML 表头可安装、同步和卸载，保留邻表", async
     await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "install", root);
     const installed = fs.readFileSync(config, "utf8");
     assert.ok(installed.includes(header));
-    assert.match(installed, /19190/);
+    assert.match(installed, /command = /);
+    assert.match(installed, /--client=codex/);
+    assert.doesNotMatch(installed, /url = "old"/);
     await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "uninstall", root);
     assert.doesNotMatch(fs.readFileSync(config, "utf8"), /chat-roamer/);
     assert.match(fs.readFileSync(config, "utf8"), /command = 'ok'/);
@@ -290,13 +299,34 @@ test("SSE 结束与 DELETE 会话同步释放心跳，旧版等待随流断开�
     await until(() => !options.mailbox.isTargetStandby(address));
     assert.equal((await pending).status, 202);
     assert.equal(streams.size, 0);
-    const headers = { "Mcp-Session-Id": "resilience-session" };
+    // 未知 Mcp-Session-Id 必须返回 HTTP 404（MCP Streamable HTTP 会话失效规范）
+    const unknownGet = await fetch(running.url + "/mcp", { headers: { "Mcp-Session-Id": "unknown-sid" } });
+    assert.equal(unknownGet.status, 404);
+    const init1 = await fetch(running.url + "/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } }),
+    });
+    assert.equal(init1.status, 200);
+    const sid1 = init1.headers.get("mcp-session-id")!;
+    const headers = { "Mcp-Session-Id": sid1 };
     const live = await fetch(running.url + "/mcp", { headers });
+    assert.equal(live.status, 200);
     assert.equal(streams.size, 1);
     await fetch(running.url + "/mcp", { method: "DELETE", headers });
     assert.equal(streams.size, 0);
     await live.text();
-    const second = await fetch(running.url + "/mcp", { headers });
+    // DELETE 释放后的会话 ID 再次打开 SSE 必须返回 HTTP 404
+    const expiredGet = await fetch(running.url + "/mcp", { headers });
+    assert.equal(expiredGet.status, 404);
+    const init2 = await fetch(running.url + "/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2025-11-25" } }),
+    });
+    const sid2 = init2.headers.get("mcp-session-id")!;
+    const second = await fetch(running.url + "/mcp", { headers: { "Mcp-Session-Id": sid2 } });
+    assert.equal(second.status, 200);
     gateway.closeAllStreams();
     assert.equal(streams.size, 0);
     await second.text();

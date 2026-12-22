@@ -71,12 +71,14 @@ export interface ArchiveHttpServerOptions {
 }
 
 function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
+  const stdioEntry = path.resolve(options.stdioEntryPath || resolveDefaultStdioEntryPath());
   return {
     executable: options.stdioCommand || process.execPath,
-    entry: path.resolve(
-      path.dirname(options.stdioEntryPath || resolveDefaultStdioEntryPath()),
-      "hook-bridge.mjs",
-    ),
+    entry: path.resolve(path.dirname(stdioEntry), "hook-bridge.mjs"),
+    stdioEntry,
+    stdioCommand: options.stdioCommand,
+    stdioArgs: options.stdioArgs,
+    stdioEnv: options.stdioEnv,
     electron: Boolean(process.versions.electron || options.stdioEnv?.ELECTRON_RUN_AS_NODE === "1"),
     dataDir: options.dataDir ?? resolveAppDataDir(),
   };

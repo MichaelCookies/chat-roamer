@@ -104,14 +104,40 @@ function editJson(before: string, commandsByEvent: Record<string,string>, flat: 
 
 export const MCP_SERVER_KEY = "chat-roamer";
 
-function editJsonMcpServer(before: string, typed: boolean, endpoint: string, action: Action): string {
+export interface McpStdioSpec {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+export interface McpConnectTarget {
+  endpoint?: string;
+  stdio?: McpStdioSpec;
+}
+
+function buildJsonMcpServerValue(typed: boolean, target: McpConnectTarget): Record<string, unknown> {
+  if (target.stdio) {
+    const env = target.stdio.env && Object.keys(target.stdio.env).length > 0
+      ? { ...target.stdio.env }
+      : undefined;
+    return {
+      ...(typed ? { type: "stdio" } : {}),
+      command: target.stdio.command,
+      args: [...target.stdio.args],
+      ...(env ? { env } : {}),
+    };
+  }
+  return typed ? { type: "http", url: target.endpoint } : { url: target.endpoint };
+}
+
+function editJsonMcpServer(before: string, typed: boolean, target: McpConnectTarget, action: Action): string {
   const bom = before.startsWith("\uFEFF") ? "\uFEFF" : "";
   let text = before.trim() ? before.slice(bom.length) : "{}";
   const root = record(JSON.parse(text));
   checkKeys(parseTree(text)!);
   if (root.mcpServers !== undefined) record(root.mcpServers);
   const value = action === "install"
-    ? (typed ? { type: "http", url: endpoint } : { url: endpoint })
+    ? buildJsonMcpServerValue(typed, target)
     : undefined;
   if (action === "uninstall" && (!root.mcpServers || record(root.mcpServers)[MCP_SERVER_KEY] === undefined)) {
     return before;
@@ -128,12 +154,13 @@ export interface ConfigInput {
   files: Array<{ relPath: string; before: string }>;
   commands: Record<string, string>;
   endpoint?: string;
+  stdio?: McpStdioSpec;
 }
 interface Format {
   typed?: boolean;
   flat?: boolean;
   feature?: (before: string, action: Action) => Edit;
-  mcp?: (before: string, endpoint: string, action: Action) => string;
+  mcp?: (before: string, target: McpConnectTarget, action: Action) => string;
   parse?: (text: string) => Record<string, unknown>;
   enabled?: (config: Record<string, unknown>) => boolean;
 }
@@ -142,14 +169,16 @@ interface Format {
 export function configHooks(format: Format) {
   function plan(ctx: PluginContext, input: ConfigInput) {
     const paths = ctx.manifest.configFiles!;
+    const hasMcpTarget = Boolean(input.stdio || input.endpoint);
     return input.files.map(({ relPath, before }) => {
       let edit: Edit = { after: before, snippet: "", diff: "" };
       try {
         if (relPath === paths[input.scope]) edit = editJson(before, input.commands, !!format.flat, input.action);
         if (relPath === paths.featureFile && format.feature && input.commands.stop) edit = format.feature(before, input.action);
-        if (relPath === paths.mcp && input.endpoint) {
-          edit.after = format.mcp ? format.mcp(edit.after, input.endpoint, input.action)
-            : editJsonMcpServer(edit.after, !!format.typed, input.endpoint, input.action);
+        if (relPath === paths.mcp && hasMcpTarget) {
+          const target: McpConnectTarget = { endpoint: input.endpoint, stdio: input.stdio };
+          edit.after = format.mcp ? format.mcp(edit.after, target, input.action)
+            : editJsonMcpServer(edit.after, !!format.typed, target, input.action);
         }
         return { relPath, afterText: edit.after, snippet: edit.snippet, diff: edit.diff };
       } catch (error) {
@@ -171,13 +200,30 @@ export function configHooks(format: Format) {
       : undefined;
     const hookConnected = enabled && Boolean(configuredHookCommand);
     const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as
-      | Record<string, { url?: unknown; command?: unknown }>
+      | Record<string, { url?: unknown; serverUrl?: unknown; command?: unknown; args?: unknown; env?: unknown }>
       | undefined;
     const serverEntry = servers?.[MCP_SERVER_KEY];
-    const url = typeof serverEntry?.url === "string" && serverEntry.url.trim() ? serverEntry.url.trim() : undefined;
+    const url =
+      typeof serverEntry?.url === "string" && serverEntry.url.trim()
+        ? serverEntry.url.trim()
+        : typeof serverEntry?.serverUrl === "string" && serverEntry.serverUrl.trim()
+          ? serverEntry.serverUrl.trim()
+          : undefined;
     const command =
       typeof serverEntry?.command === "string" && serverEntry.command.trim() ? serverEntry.command.trim() : undefined;
-    const configuredEndpoint = url ?? (command ? "stdio" : undefined);
+    const args = Array.isArray(serverEntry?.args)
+      ? serverEntry.args.filter((item): item is string => typeof item === "string")
+      : undefined;
+    const envEntries =
+      serverEntry?.env && typeof serverEntry.env === "object" && !Array.isArray(serverEntry.env)
+        ? Object.entries(serverEntry.env as Record<string, unknown>).filter(([, v]) => typeof v === "string")
+        : [];
+    const env = envEntries.length > 0 ? Object.fromEntries(envEntries as Array<[string, string]>) : undefined;
+    const configuredStdio: McpStdioSpec | undefined = command
+      ? { command, args: args ?? [], ...(env ? { env } : {}) }
+      : undefined;
+    const configuredTransport: "stdio" | "http" | undefined = configuredStdio ? "stdio" : url ? "http" : undefined;
+    const configuredEndpoint = configuredStdio ? "stdio" : url;
     const mcpConnected = Boolean(configuredEndpoint);
     return {
       harness: ctx.pluginId,
@@ -185,6 +231,8 @@ export function configHooks(format: Format) {
       mcpConnected,
       connected: hookConnected && mcpConnected,
       configuredEndpoint,
+      configuredTransport,
+      configuredStdio,
       configuredHookCommand,
     };
   }

@@ -584,7 +584,19 @@ test("Runtime discovery finds dynamic port, source toggle broadcasts tools/list_
     assert.equal(discovered, `${started.url}/mcp`);
 
     // 同一 sessionId 建立两个 SSE 流：先关闭流 1 时，流 2 仍保持活跃并收到 tools/list_changed
-    const sid = "multi-sse-session";
+    const initRes = await fetch(`${started.url}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-11-25", clientInfo: { name: "multi-sse", version: "1.0" } },
+      }),
+    });
+    assert.equal(initRes.status, 200);
+    const sid = initRes.headers.get("mcp-session-id")!;
+    assert.ok(sid);
     const ctrl1 = new AbortController();
     const ctrl2 = new AbortController();
 

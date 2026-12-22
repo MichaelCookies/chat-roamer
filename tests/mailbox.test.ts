@@ -468,10 +468,12 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
   const launch = {
     dataDir: home,
     entry: path.join(home, "hook-bridge.mjs"),
+    stdioEntry: path.join(home, "mcp.mjs"),
     executable: process.execPath,
     electron: false,
   };
   fs.writeFileSync(launch.entry, "");
+  fs.writeFileSync(launch.stdioEntry, "");
 
   // 预置无关配置，确保合并与卸载不会破坏用户原有键值
   fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
@@ -506,22 +508,40 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
   }
 
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /\[mcp_servers\.chat-roamer\]/);
+  assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /--client=codex/);
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /\[mcp_servers\.existing\]/);
   const claudeJson1 = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8"));
-  assert.deepEqual(claudeJson1.mcpServers["chat-roamer"], { type: "http", url: endpoint1 });
+  assert.deepEqual(claudeJson1.mcpServers["chat-roamer"], {
+    type: "stdio",
+    command: process.execPath,
+    args: ["--no-warnings", launch.stdioEntry, "--client=claude"],
+    env: { ARCHIVE_DATA_DIR: path.resolve(home) },
+  });
   assert.equal(claudeJson1.theme, "dark");
   const agyJson1 = JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8"));
-  assert.deepEqual(agyJson1.mcpServers["chat-roamer"], { url: endpoint1 });
+  assert.deepEqual(agyJson1.mcpServers["chat-roamer"], {
+    command: process.execPath,
+    args: ["--no-warnings", launch.stdioEntry, "--client=antigravity"],
+    env: { ARCHIVE_DATA_DIR: path.resolve(home) },
+  });
 
-  // 端口变更后同步更新已连接客户端的 MCP 地址
+  // 端口变更后：已走 stdio-bridge 的客户端自动发现端口，syncConnectedMcpEndpoint 不得降级回写 URL
   const endpoint2 = "http://127.0.0.1:19191/mcp";
-  const synced = await syncConnectedMcpEndpoint(endpoint2, home);
-  assert.deepEqual(synced.sort(), ["antigravity", "claude", "codex"]);
-  assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /19191\/mcp/);
+  const syncedStdio = await syncConnectedMcpEndpoint(endpoint2, home);
+  assert.deepEqual(syncedStdio, []);
   assert.equal(
-    JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).mcpServers["chat-roamer"].url,
-    endpoint2,
+    JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8")).mcpServers["chat-roamer"].command,
+    process.execPath,
   );
+
+  // 兼容验证：仍手工配置为 HTTP 直连的客户端依然支持 syncConnectedMcpEndpoint 更新 URL
+  fs.writeFileSync(
+    path.join(home, ".gemini", "config", "mcp_config.json"),
+    JSON.stringify({ mcpServers: { custom: { url: "http://127.0.0.1:9999/mcp" }, "chat-roamer": { url: endpoint1 } } }, null, 2),
+    "utf8",
+  );
+  const syncedHttp = await syncConnectedMcpEndpoint(endpoint2, home);
+  assert.deepEqual(syncedHttp, ["antigravity"]);
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8")).mcpServers["chat-roamer"].url,
     endpoint2,
@@ -546,6 +566,7 @@ test("HTTP 接口 /api/clients/status、/api/clients/connect 与 /api/system/act
   const dir = temporary(t);
   const home = temporary(t);
   fs.writeFileSync(path.join(home, "hook-bridge.mjs"), "");
+  fs.writeFileSync(path.join(home, "mcp.mjs"), "");
   const codexHome = path.join(dir, "codex");
   const activeThreadId = "01a26daa-c495-7c61-9ac2-d790ad8c7777";
   const rolloutDir = path.join(codexHome, "sessions", "2026", "12", "14");
@@ -649,8 +670,15 @@ const nextEndpoint = "http://127.0.0.1:19191/mcp";
 
 function connectionHome(t: TestContext) {
   const home = temporary(t);
-  const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: false };
+  const launch = {
+    dataDir: home,
+    entry: path.join(home, "hook-bridge.mjs"),
+    stdioEntry: path.join(home, "mcp.mjs"),
+    executable: process.execPath,
+    electron: false,
+  };
   fs.writeFileSync(launch.entry, "");
+  fs.writeFileSync(launch.stdioEntry, "");
   const config = path.join(home, ".gemini", "config");
   const hooks = path.join(config, "hooks.json");
   const mcp = path.join(config, "mcp_config.json");
@@ -671,8 +699,8 @@ function checkHardLinkPair(a: string, b: string) {
   };
 }
 
-test("全局连接保留 CC-Switch 零字节硬链接，端口同步和卸载均不换 inode", async (t) => {
-  const { home, config, mcp, connect } = connectionHome(t);
+test("全局连接保留 CC-Switch 零字节硬链接，重新同步和卸载均不换 inode", async (t) => {
+  const { home, launch, config, mcp, connect } = connectionHome(t);
   const managed = path.join(home, ".cc-switch", "profiles", "active", "mcp_config.json");
   fs.mkdirSync(path.dirname(managed), { recursive: true });
   fs.mkdirSync(config, { recursive: true });
@@ -685,10 +713,10 @@ test("全局连接保留 CC-Switch 零字节硬链接，端口同步和卸载均
   assert.equal(installed.backups.length, 1);
   assert.equal(fs.statSync(installed.backups[0]).size, 0);
   verify();
-  assert.deepEqual(entry(), { url: firstEndpoint });
-  assert.deepEqual(await syncConnectedMcpEndpoint(nextEndpoint, home), ["antigravity"]);
+  assert.equal(entry().command, process.execPath);
+  assert.ok(Array.isArray(entry().args) && entry().args.includes("--client=antigravity"));
+  assert.equal((await connectClientGlobal("antigravity", launch, nextEndpoint, "install", home)).clients.antigravity.connected, true);
   verify();
-  assert.deepEqual(entry(), { url: nextEndpoint });
   assert.equal((await connect("uninstall")).clients.antigravity.connected, false);
   verify();
   assert.equal(entry(), undefined);
@@ -708,8 +736,7 @@ test("全局连接保留目录联接，在真实目录备份并合并空白 JSON
   for (const backup of installed.backups) assert.equal(path.dirname(backup), real);
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), "\uFEFF \r\n\t");
   assert.equal(fs.readFileSync(hooks, "utf8")[0], "\uFEFF");
-  await syncConnectedMcpEndpoint(nextEndpoint, home);
-  assert.equal(JSON.parse(fs.readFileSync(mcp, "utf8")).mcpServers["chat-roamer"].url, nextEndpoint);
+  assert.equal(JSON.parse(fs.readFileSync(mcp, "utf8")).mcpServers["chat-roamer"].command, process.execPath);
   await connect("uninstall");
   assert.ok(fs.lstatSync(config).isSymbolicLink());
   assert.equal(fs.realpathSync.native(config), real);
@@ -759,8 +786,7 @@ test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles �
   assert.ok(installed.backups.every((file) => path.dirname(file) === real && file.endsWith(".chat-roamer.bak")));
   assert.match(fs.readFileSync(realHook, "utf8"), /hook-bridge\.(?:mjs|cmd)/);
   verify();
-  await syncConnectedMcpEndpoint(nextEndpoint, home);
-  assert.equal(JSON.parse(fs.readFileSync(alias, "utf8")).mcpServers["chat-roamer"].url, nextEndpoint);
+  assert.equal(JSON.parse(fs.readFileSync(alias, "utf8")).mcpServers["chat-roamer"].command, process.execPath);
   verify();
   await connect("uninstall");
   verify();
@@ -835,8 +861,7 @@ test("Codex 全局连接对共用的硬链接 TOML 只保留单一滚动备份�
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), original);
   assert.ok(installed.clients.codex.connected);
   verify();
-  await syncConnectedMcpEndpoint(nextEndpoint, home);
-  assert.match(fs.readFileSync(alias, "utf8"), /19191\/mcp/);
+  assert.match(fs.readFileSync(alias, "utf8"), /--client=codex/);
   verify();
   await connectClientGlobal("codex", launch, nextEndpoint, "uninstall", home);
   assert.equal(fs.readFileSync(alias, "utf8"), original);

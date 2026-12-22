@@ -8,6 +8,7 @@ import type {
   ClientProcessInfo,
   Harness,
   HookPreview,
+  McpStdioLaunchSpec,
 } from "../shared/types";
 import { builtinHost, type PluginHost } from "../core/plugin-host";
 import {
@@ -28,7 +29,37 @@ import {
 
 const marker = "chat-roamer-mailbox";
 type Action = "install" | "uninstall";
-export interface BridgeLaunch { executable: string; entry: string; dataDir: string; electron: boolean }
+export interface BridgeLaunch {
+  executable: string;
+  entry: string;
+  dataDir: string;
+  electron: boolean;
+  stdioEntry?: string;
+  stdioCommand?: string;
+  stdioArgs?: string[];
+  stdioEnv?: Record<string, string>;
+}
+
+export function resolveMcpStdioEntry(launch: BridgeLaunch): string {
+  return path.resolve(launch.stdioEntry || path.join(path.dirname(launch.entry), "mcp.mjs"));
+}
+
+export function resolveMcpStdioLaunch(launch: BridgeLaunch, client?: Harness): McpStdioLaunchSpec {
+  const stdioEntry = resolveMcpStdioEntry(launch);
+  const command = launch.stdioCommand || launch.executable;
+  const baseArgs = launch.stdioArgs && launch.stdioArgs.length > 0
+    ? [...launch.stdioArgs]
+    : launch.electron
+      ? [stdioEntry]
+      : ["--no-warnings", stdioEntry];
+  const args = client ? [...baseArgs, `--client=${client}`] : baseArgs;
+  const env: Record<string, string> = {
+    ...(launch.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+    ARCHIVE_DATA_DIR: path.resolve(launch.dataDir),
+    ...(launch.stdioEnv ?? {}),
+  };
+  return { command, args, env };
+}
 
 const WINDOWS_UNSAFE_ARG_RE = /[\r\n"%$`!&|^<>]/;
 
@@ -97,8 +128,12 @@ function bridgeCommand(launch: BridgeLaunch, client: Harness, event: string, pro
   return `cmd.exe /d /c "${wrapper}" --${marker} --harness=${client} --event=${event} --protocol=${protocol}`;
 }
 
-function checkBridge(launch: BridgeLaunch, action: Action) {
-  if (action === "install" && !fs.existsSync(launch.entry)) throw new Error("缺少桥接脚本，请先执行 npm run build:server");
+function checkBridge(launch: BridgeLaunch, action: Action, requireStdio = false) {
+  if (action !== "install") return;
+  if (!fs.existsSync(launch.entry)) throw new Error("缺少桥接脚本，请先执行 npm run build:server");
+  if (requireStdio && !fs.existsSync(resolveMcpStdioEntry(launch))) {
+    throw new Error("缺少 MCP 桥接脚本 mcp.mjs，请先执行 npm run build:server");
+  }
 }
 
 type Scope = "global" | "workspace";
@@ -110,8 +145,16 @@ function requireConfig(host: PluginHost, id: string) {
   return { paths: manifest.configFiles, protocol };
 }
 
-async function planEdits(host: PluginHost, client: Harness, root: string, scope: Scope, action: Action,
-  launch?: BridgeLaunch, endpoint?: string): Promise<Plan[]> {
+async function planEdits(
+  host: PluginHost,
+  client: Harness,
+  root: string,
+  scope: Scope,
+  action: Action,
+  launch?: BridgeLaunch,
+  endpoint?: string,
+  stdio?: McpStdioLaunchSpec,
+): Promise<Plan[]> {
   const { paths, protocol } = requireConfig(host, client);
   const allowed = new Set<string>();
   const commands: Record<string, string> = {};
@@ -121,10 +164,11 @@ async function planEdits(host: PluginHost, client: Harness, root: string, scope:
     const prompt = protocol === "antigravity_hooks" ? "pre_invocation" : "user_prompt_submit";
     for (const event of ["stop", prompt]) commands[event] = bridgeCommand(launch, client, event, protocol);
   }
-  if (endpoint) allowed.add(paths.mcp);
+  const hasMcp = Boolean(stdio || endpoint);
+  if (hasMcp) allowed.add(paths.mcp);
   const plans = [...allowed].map(rel => planConfig(root, rel, scope));
-  const patches = await host.invoke<ConfigPatchIntent[]>(client, endpoint ? "planClientConnect" : "planHooks", {
-    action, scope, commands, endpoint, files: plans.map(p => ({ relPath: p.relative, before: p.before })),
+  const patches = await host.invoke<ConfigPatchIntent[]>(client, hasMcp ? "planClientConnect" : "planHooks", {
+    action, scope, commands, endpoint, stdio, files: plans.map(p => ({ relPath: p.relative, before: p.before })),
   });
   requireConfig(host, client);
   if (!Array.isArray(patches) || patches.length !== plans.length) throw new Error("配置计划不完整");
@@ -149,6 +193,36 @@ export interface InspectClientRuntimeContext {
 function normalizePathKey(target: string): string {
   const resolved = path.resolve(target);
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isScriptArg(arg: string): boolean {
+  return /[\\/]mcp\.(?:m?js|ts)$/i.test(arg);
+}
+
+function stdioLaunchMatches(configured: McpStdioLaunchSpec, expected: McpStdioLaunchSpec): boolean {
+  if (normalizePathKey(configured.command) !== normalizePathKey(expected.command)) return false;
+  if (configured.args.length !== expected.args.length) return false;
+  for (let i = 0; i < expected.args.length; i++) {
+    const actualArg = configured.args[i];
+    const expectedArg = expected.args[i];
+    if (isScriptArg(expectedArg)) {
+      if (normalizePathKey(actualArg) !== normalizePathKey(expectedArg)) return false;
+      if (!fs.existsSync(actualArg)) return false;
+    } else if (actualArg !== expectedArg) {
+      return false;
+    }
+  }
+  const actualEnv = configured.env ?? {};
+  const expectedEnv = expected.env ?? {};
+  const expectedDataDir = expectedEnv.ARCHIVE_DATA_DIR;
+  if (expectedDataDir) {
+    if (!actualEnv.ARCHIVE_DATA_DIR) return false;
+    if (normalizePathKey(actualEnv.ARCHIVE_DATA_DIR) !== normalizePathKey(expectedDataDir)) return false;
+  }
+  const actualElectron = actualEnv.ELECTRON_RUN_AS_NODE === "1";
+  const expectedElectron = expectedEnv.ELECTRON_RUN_AS_NODE === "1";
+  if (actualElectron !== expectedElectron) return false;
+  return true;
 }
 
 function endpointsMatch(configured: string, expected: string): boolean {
@@ -241,18 +315,24 @@ export async function inspectClientConnections(
       } else {
         if (lockError) {
           driftReason = lockError.message;
+        } else if (runtimeContext?.expectedLaunch) {
+          const expectedStdio = resolveMcpStdioLaunch(runtimeContext.expectedLaunch, id);
+          if (status.configuredTransport !== "stdio" || !status.configuredStdio) {
+            driftReason = "当前仍为旧版 HTTP 直连配置，需升级为可自动重连的本地桥接";
+          } else if (!stdioLaunchMatches(status.configuredStdio, expectedStdio)) {
+            driftReason = "MCP 桥接脚本路径或数据目录与当前运行实例不一致";
+          } else if (
+            status.configuredHookCommand &&
+            !hookCommandMatches(status.configuredHookCommand, runtimeContext.expectedLaunch)
+          ) {
+            driftReason = "Hook 桥接脚本路径失效或指向旧版本";
+          }
         } else if (
           runtimeContext?.expectedEndpoint &&
           status.configuredEndpoint &&
           !endpointsMatch(status.configuredEndpoint, runtimeContext.expectedEndpoint)
         ) {
           driftReason = "MCP 配置端口或地址与当前运行实例不一致";
-        } else if (
-          runtimeContext?.expectedLaunch &&
-          status.configuredHookCommand &&
-          !hookCommandMatches(status.configuredHookCommand, runtimeContext.expectedLaunch)
-        ) {
-          driftReason = "Hook 桥接脚本路径失效或指向旧版本";
         }
         if (driftReason) {
           healthState = "drifted";
@@ -280,6 +360,8 @@ export async function inspectClientConnections(
         driftReason,
         reloadReason,
         configuredEndpoint: status.configuredEndpoint,
+        configuredTransport: status.configuredTransport,
+        configuredStdio: status.configuredStdio,
         configuredHookCommand: status.configuredHookCommand,
         hasLiveSession,
         autoSyncedOnStartup: autoSyncedOnStartup || undefined,
@@ -304,8 +386,9 @@ export async function connectClientGlobal(
   runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
 ) {
   const root = configRoot("global", undefined, home);
-  const plans = await planEdits(host, client, root, "global", action, launch, endpoint);
-  checkBridge(launch, action);
+  const stdio = resolveMcpStdioLaunch(launch, client);
+  const plans = await planEdits(host, client, root, "global", action, launch, endpoint, stdio);
+  checkBridge(launch, action, true);
   if (action === "install") writeWindowsHookWrapper(launch);
   const backups = Array.from(commitPlans(plans).values());
   return {
@@ -337,7 +420,7 @@ export async function autoSyncConnectedClientsOnStartup(
 ): Promise<StartupAutoSyncResult> {
   const syncedClients = new Set<string>();
   const lockErrors = new Map<string, ClientFileLockDetails>();
-  if (!fs.existsSync(home) || !fs.existsSync(launch.entry)) {
+  if (!fs.existsSync(home) || !fs.existsSync(launch.entry) || !fs.existsSync(resolveMcpStdioEntry(launch))) {
     return { syncedClients, lockErrors };
   }
   const root = configRoot("global", undefined, home);
@@ -374,7 +457,11 @@ export async function syncConnectedMcpEndpoint(endpoint: string, home = os.homed
   if (!fs.existsSync(home)) return [];
   const root = configRoot("global", undefined, home);
   const status = await inspectClientConnections(root, host);
-  const updated = Object.keys(status).filter(id => status[id].mcpConnected);
+  // 仅同步仍使用 HTTP 直连 URL 的客户端；已升级为 stdio-bridge 的客户端自动通过 runtime.json 发现端口，避免降级回写 URL。
+  const updated = Object.keys(status).filter(
+    (id) => status[id].mcpConnected && status[id].configuredTransport === "http",
+  );
+  if (updated.length === 0) return [];
   const plans = await Promise.all(updated.map(id => planEdits(host, id, root, "global", "install", undefined, endpoint)));
   for (const id of updated) requireConfig(host, id);
   commitPlans(plans.flat());

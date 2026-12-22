@@ -2,7 +2,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
-import { loadLocalEnv } from "./env";
+import { loadLocalEnv, resolveAppDataDir } from "./env";
+import { readPreferredPort } from "./mcp-config";
 import { discoverRunningMcpUrl } from "./runtime-discovery";
 
 interface JsonRpcRequest {
@@ -16,13 +17,32 @@ function writeStdoutJson(payload: unknown): void {
   process.stdout.write(`${JSON.stringify(payload)}\n`);
 }
 
-function resolveTargetMcpUrl(): string {
+const CLIENT_TAG_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+
+function resolveClientTag(argv = process.argv.slice(2)): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith("--client=")) {
+      const value = arg.slice("--client=".length).trim().toLowerCase();
+      if (CLIENT_TAG_RE.test(value)) return value;
+    } else if (arg === "--client" && argv[i + 1]) {
+      const value = argv[i + 1].trim().toLowerCase();
+      if (CLIENT_TAG_RE.test(value)) return value;
+    }
+  }
+  const fromEnv = process.env.ARCHIVE_MCP_CLIENT?.trim().toLowerCase() ?? "";
+  return CLIENT_TAG_RE.test(fromEnv) ? fromEnv : undefined;
+}
+
+function resolveTargetMcpUrl(): string | null {
   const override = process.env.ARCHIVE_MCP_URL?.trim();
   if (override) return override;
   const discovered = discoverRunningMcpUrl();
   if (discovered) return discovered;
+  // 显式指定 ARCHIVE_DATA_DIR 时严格绑定该实例的 runtime.json，主程序未启动时直接走离线握手与后台发现，避免误连同机其他发行版或进程。
+  if (process.env.ARCHIVE_DATA_DIR?.trim()) return null;
   const port = Number(
-    process.env.PORT || process.env.WEB_DEV_PORT || 18180,
+    process.env.PORT || process.env.WEB_DEV_PORT || readPreferredPort(resolveAppDataDir()),
   );
   return `http://127.0.0.1:${port}/mcp`;
 }
@@ -33,7 +53,7 @@ function resolveRetryIntervalMs(override?: number): number {
   return Number.isFinite(fromEnv) && fromEnv >= 50 ? fromEnv : 2500;
 }
 
-const SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
+const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 function pickProtocolVersion(params?: Record<string, unknown>): string {
   const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
@@ -63,6 +83,7 @@ function buildLocalInitializeResponse(id: string | number | null, params?: Recor
 export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?: number): void {
   loadLocalEnv();
   const retryIntervalMs = resolveRetryIntervalMs(retryIntervalOverride);
+  const clientTag = resolveClientTag();
   let sessionId = "";
   let connectedUrl = "";
   let handshakePending = false;
@@ -73,6 +94,11 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
   let reconnectTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectInFlight = false;
   let closed = false;
+
+  const baseBridgeHeaders = (): Record<string, string> => ({
+    "X-Mcp-Transport": "stdio-bridge",
+    ...(clientTag ? { "X-Mcp-Client": clientTag } : {}),
+  });
 
   const currentTargetUrl = () => explicitUrl || resolveTargetMcpUrl();
 
@@ -98,7 +124,9 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
       queue = queue
         .then(async () => {
           if (closed || !handshakePending) return;
-          const ok = await ensureUpstreamSession(currentTargetUrl());
+          const target = currentTargetUrl();
+          if (!target) return;
+          const ok = await ensureUpstreamSession(target);
           if (ok) {
             handshakePending = false;
             stopReconnectLoop();
@@ -129,7 +157,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           headers: {
             Accept: "text/event-stream",
             "Mcp-Session-Id": sid,
-            "X-Mcp-Transport": "stdio-bridge",
+            ...baseBridgeHeaders(),
           },
           signal: controller.signal,
         });
@@ -184,10 +212,31 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      "X-Mcp-Transport": "stdio-bridge",
+      ...baseBridgeHeaders(),
     };
     if (sid) headers["Mcp-Session-Id"] = sid;
     return fetch(targetUrl, { method: "POST", headers, body: bodyText });
+  }
+
+  async function closeUpstreamSessionBestEffort(targetUrl: string, sid: string): Promise<void> {
+    if (!targetUrl || !sid) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 400);
+    timer.unref();
+    try {
+      await fetch(targetUrl, {
+        method: "DELETE",
+        headers: {
+          "Mcp-Session-Id": sid,
+          ...baseBridgeHeaders(),
+        },
+        signal: controller.signal,
+      });
+    } catch {
+      // ignore teardown errors when upstream is already gone
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function ensureUpstreamSession(targetUrl: string): Promise<boolean> {
@@ -199,7 +248,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         params: lastInitializeParams ?? {
           protocolVersion: SUPPORTED_PROTOCOL_VERSIONS[0],
           capabilities: {},
-          clientInfo: { name: "stdio-bridge", version: "1.3.0" },
+          clientInfo: { name: clientTag ?? "stdio-bridge", version: formatProductDisplayVersion() },
         },
       });
       const initRes = await postRpc(targetUrl, initPayload);
@@ -242,6 +291,33 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
 
       const creating = parsed.method === "tools/call" && parsed.params?.name === "archive_create_conversation";
       let targetUrl = currentTargetUrl();
+      if (!targetUrl) {
+        resetSessionState();
+        handshakePending = true;
+        scheduleReconnect();
+        if (parsed.id === undefined) return;
+        if (parsed.method === "initialize") {
+          writeStdoutJson(buildLocalInitializeResponse(parsed.id, parsed.params));
+          return;
+        }
+        if (parsed.method === "ping") {
+          writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: {} });
+          return;
+        }
+        if (parsed.method === "tools/list") {
+          writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: { tools: [] } });
+          return;
+        }
+        writeStdoutJson({
+          jsonrpc: "2.0",
+          id: parsed.id,
+          error: {
+            code: -32002,
+            message: `${getProductConfig().productName}主程序尚未启动：请先打开${getProductConfig().productName}主程序并在顶栏打开「MCP 控制台」开启服务。`,
+          },
+        });
+        return;
+      }
       if (connectedUrl && targetUrl !== connectedUrl) {
         resetSessionState();
         handshakePending = true;
@@ -261,10 +337,14 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
 
       try {
         if (parsed.method !== "initialize" && !sessionId) {
+          const wasPending = handshakePending;
           const ok = await ensureUpstreamSession(targetUrl);
           if (ok) {
             handshakePending = false;
             stopReconnectLoop();
+            if (wasPending && parsed.method !== "tools/list") {
+              writeStdoutJson({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+            }
           } else {
             handshakePending = true;
             scheduleReconnect();
@@ -281,21 +361,36 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         }
 
         let res = await postRpc(targetUrl, trimmed, parsed.method === "initialize" ? undefined : sessionId || undefined);
+        let recoveredFromExpiry = false;
         if (!creating && (res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
           resetSessionState();
-          targetUrl = currentTargetUrl();
-          if (await ensureUpstreamSession(targetUrl)) {
+          const rediscovered = currentTargetUrl();
+          if (rediscovered && (await ensureUpstreamSession(rediscovered))) {
+            targetUrl = rediscovered;
+            recoveredFromExpiry = true;
             handshakePending = false;
             stopReconnectLoop();
             res = await postRpc(targetUrl, trimmed, sessionId);
           }
         }
 
-        if (res.status === 503 && parsed.method === "initialize" && parsed.id !== undefined) {
+        if (res.status === 503) {
+          resetSessionState();
           handshakePending = true;
           scheduleReconnect();
-          writeStdoutJson(buildLocalInitializeResponse(parsed.id, parsed.params));
-          return;
+          if (parsed.id === undefined) return;
+          if (parsed.method === "initialize") {
+            writeStdoutJson(buildLocalInitializeResponse(parsed.id, parsed.params));
+            return;
+          }
+          if (parsed.method === "ping") {
+            writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: {} });
+            return;
+          }
+          if (parsed.method === "tools/list") {
+            writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: { tools: [] } });
+            return;
+          }
         }
 
         const nextSid = res.headers.get("mcp-session-id");
@@ -305,6 +400,10 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           handshakePending = false;
           stopReconnectLoop();
           startNotificationStream(targetUrl, sessionId);
+        }
+
+        if (recoveredFromExpiry && parsed.method !== "tools/list") {
+          writeStdoutJson({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
         }
 
         if (res.status === 202 || parsed.id === undefined) {
@@ -320,7 +419,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         if (creating) resetSessionState();
         // Attempt one transparent port re-discovery + reconnect when holding a stale endpoint
         const freshUrl = currentTargetUrl();
-        if (!creating && parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
+        if (freshUrl && !creating && parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
           resetSessionState();
           if (await ensureUpstreamSession(freshUrl)) {
             try {
@@ -331,6 +430,9 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
               const retryText = await retryRes.text();
               if (retryText.trim()) {
                 writeStdoutJson(JSON.parse(retryText) as unknown);
+                if (parsed.method !== "tools/list") {
+                  writeStdoutJson({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+                }
                 return;
               }
             } catch {
@@ -375,17 +477,30 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
     });
   });
 
-  rl.on("close", () => {
+  const shutdownBridge = () => {
+    if (closed) return;
     closed = true;
+    const closingUrl = connectedUrl;
+    const closingSid = sessionId;
     stopReconnectLoop();
     sseController?.abort();
-    void queue.finally(() => {
-      process.exit(0);
-    });
-  });
+    void queue
+      .catch(() => undefined)
+      .then(() => closeUpstreamSessionBestEffort(closingUrl, closingSid))
+      .finally(() => {
+        process.exit(0);
+      });
+  };
 
+  rl.on("close", shutdownBridge);
+  process.once("SIGINT", shutdownBridge);
+  process.once("SIGTERM", shutdownBridge);
+
+  const initialTarget = currentTargetUrl();
   process.stderr.write(
-    `[mcp] Stdio bridge forwarding to main archive server at ${currentTargetUrl()}\n`,
+    initialTarget
+      ? `[mcp] Stdio bridge forwarding to main archive server at ${initialTarget}\n`
+      : `[mcp] Stdio bridge waiting for main archive server runtime.json in ${resolveAppDataDir()}\n`,
   );
 }
 
