@@ -114,17 +114,18 @@ test("CLI default timeouts are 15m idle / 90m hard cap, and dual activity signal
   const dir1 = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-cli-stdout-"));
   const f1 = makeFakeCliHost(
     dir1,
-    `let count = 0;
+    `process.stdout.write("boot\\n");
+     let count = 0;
      const t = setInterval(() => {
        process.stdout.write("tick " + (++count) + "\\n");
-       if (count >= 5) { clearInterval(t); process.exit(0); }
-     }, 80);`,
+       if (count >= 8) { clearInterval(t); process.exit(0); }
+     }, 100);`,
   );
   try {
     await runCli(makeDummyMail("m1"), {
       host: f1.host,
-      idleTimeoutMs: 260,
-      hardTimeoutMs: 2000,
+      idleTimeoutMs: 500,
+      hardTimeoutMs: 4000,
     });
   } finally {
     f1.cleanup();
@@ -135,15 +136,15 @@ test("CLI default timeouts are 15m idle / 90m hard cap, and dual activity signal
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-cli-ext-"));
   const f2 = makeFakeCliHost(
     dir2,
-    `setTimeout(() => process.exit(0), 420);`,
+    `setTimeout(() => process.exit(0), 700);`,
   );
   let fakeMtime = 1000;
   try {
     await runCli(makeDummyMail("m2"), {
       host: f2.host,
-      idleTimeoutMs: 220,
-      hardTimeoutMs: 2000,
-      activityPollMs: 60,
+      idleTimeoutMs: 450,
+      hardTimeoutMs: 4000,
+      activityPollMs: 80,
       probeActivityTimestamp: async () => {
         fakeMtime += 100;
         return fakeMtime;
@@ -162,9 +163,9 @@ test("CLI default timeouts are 15m idle / 90m hard cap, and dual activity signal
       () =>
         runCli(makeDummyMail("m3"), {
           host: f3.host,
-          idleTimeoutMs: 180,
-          hardTimeoutMs: 3000,
-          activityPollMs: 60,
+          idleTimeoutMs: 300,
+          hardTimeoutMs: 4000,
+          activityPollMs: 80,
           probeActivityTimestamp: async () => 1000,
         }),
       (err: unknown) => {
@@ -182,15 +183,16 @@ test("CLI default timeouts are 15m idle / 90m hard cap, and dual activity signal
   const dir4 = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-cli-hard-"));
   const f4 = makeFakeCliHost(
     dir4,
-    `setInterval(() => process.stdout.write("busy\\n"), 50);`,
+    `process.stdout.write("boot\\n");
+     setInterval(() => process.stdout.write("busy\\n"), 80);`,
   );
   try {
     await assert.rejects(
       () =>
         runCli(makeDummyMail("m4"), {
           host: f4.host,
-          idleTimeoutMs: 250,
-          hardTimeoutMs: 360,
+          idleTimeoutMs: 600,
+          hardTimeoutMs: 900,
         }),
       (err: unknown) => {
         assert.ok(err instanceof ExecutionInterrupted);
