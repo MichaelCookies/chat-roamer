@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ActiveTaskProbe } from "../../shared/types";
-import { UiAlert, UiButton, UiDialog } from "./ui";
+import { useSourcesStore } from "../stores/sources";
+import { useTheme } from "../theme/plugin";
+import { UiAlert, UiButton, UiCard, UiDialog } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -32,8 +34,10 @@ const emit = defineEmits<{
   declineRestart: [];
 }>();
 
-const isFallbackStage = computed(
-  () => props.mode === "lock" || props.forceFallback,
+const theme = useTheme();
+const sources = useSourcesStore();
+const dialogLayout = computed(
+  () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
 );
 
 const dialogTitle = computed(() => {
@@ -43,6 +47,10 @@ const dialogTitle = computed(() => {
   return `强制重启 ${props.clientLabel} 以生效`;
 });
 
+const deferLabel = computed(() =>
+  props.mode === "lock" ? "取消" : "稍后重启",
+);
+
 const lockedFileName = computed(() => {
   const raw = props.lockedFile.trim();
   if (!raw) return "";
@@ -50,11 +58,27 @@ const lockedFileName = computed(() => {
   return parts[parts.length - 1] || raw;
 });
 
+const visibleRunning = computed(() =>
+  (props.activeProbe?.runningConversations ?? []).slice(0, 2).map((item) => ({
+    key: `${item.source}:${item.id}`,
+    sourceName: sources.getPluginLabel(item.source),
+    title: item.title || "正在生成回复",
+  })),
+);
+
+const extraRunningCount = computed(() =>
+  Math.max(
+    0,
+    (props.activeProbe?.runningConversations.length ?? 0) - visibleRunning.value.length,
+  ),
+);
+
 const hasRunningWarning = computed(() =>
   Boolean(
     props.activeProbe &&
-      (props.activeProbe.runningConversations.length > 0 ||
-        props.activeProbe.pendingQueueCount > 0),
+      (visibleRunning.value.length > 0 ||
+        props.activeProbe.pendingQueueCount > 0 ||
+        props.activeProbe.incomplete),
   ),
 );
 </script>
@@ -66,41 +90,63 @@ const hasRunningWarning = computed(() =>
     :title="dialogTitle"
     @close="emit('cancel')"
   >
-    <p
-      style="
-        margin: 0;
-        font-size: 14px;
-        line-height: 1.5;
-        color: var(--m3-on-surface-variant);
-      "
-    >
+    <p class="active-task-confirm-desc">
       <template v-if="mode === 'lock'">
         {{ clientLabel }} 正在运行并占用配置文件<template v-if="lockedFileName">
           （{{ lockedFileName }}）</template
-        >，当前无法更新。确认后将直接强行结束 {{ clientLabel }} 全部相关进程并重新打开，或你也可以手动退出后重试。
+        >，当前无法更新。确认后将直接结束 {{ clientLabel }} 全部相关进程并重新打开；也可暂不处理，或断开并清理配置。
       </template>
       <template v-else>
-        由于 {{ clientLabel }} 关闭窗口后仍会驻留后台进程且不会自动重载 MCP 配置，必须直接强行结束其全部相关进程并重新启动才能生效。如有未保存内容或正在生成的回复，请先保存后再继续。
+        由于 {{ clientLabel }} 关闭窗口后仍会驻留后台进程且不会自动重载 MCP 配置，确认后将直接结束其全部相关进程并重新启动。如有未保存内容或正在生成的回复，请先保存后再继续。
       </template>
     </p>
 
-    <UiAlert v-if="hasRunningWarning && activeProbe && !isFallbackStage" tone="info">
-      <div style="display: grid; gap: 4px; font-size: 12.5px">
-        <div v-for="item in activeProbe.runningConversations" :key="`${item.source}:${item.id}`">
-          「{{ item.title }}」正在生成回复，立即重启会中断本轮输出。
+    <UiCard
+      v-if="hasRunningWarning && activeProbe"
+      elevation="low"
+      shape="md"
+      class="active-task-summary-card"
+    >
+      <div
+        v-for="item in visibleRunning"
+        :key="item.key"
+        class="active-task-summary-row"
+      >
+        <div class="active-task-summary-main">
+          <span class="active-task-summary-source">{{ item.sourceName }}</span>
+          <span class="active-task-summary-title">{{ item.title }}</span>
         </div>
-        <div v-if="activeProbe.pendingQueueCount > 0">
-          还有 {{ activeProbe.pendingQueueCount }} 条待发任务在队列中。
-        </div>
+        <span class="active-task-summary-status">执行中</span>
       </div>
-    </UiAlert>
 
-    <UiAlert v-if="feedbackError && !isFallbackStage" tone="error">
+      <div
+        v-if="extraRunningCount > 0"
+        class="active-task-summary-more md3e-tabular"
+      >
+        另有 {{ extraRunningCount }} 个对话正在生成回复
+      </div>
+
+      <div
+        v-if="activeProbe.pendingQueueCount > 0"
+        class="active-task-summary-more md3e-tabular"
+      >
+        当前共有 {{ activeProbe.pendingQueueCount }} 条待发任务在队列中
+      </div>
+
+      <div
+        v-if="activeProbe.incomplete"
+        class="active-task-summary-more"
+      >
+        部分助手状态未能完成探测，直接重启可能影响正在进行的回复
+      </div>
+    </UiCard>
+
+    <UiAlert v-if="feedbackError" tone="error">
       {{ feedbackError }}
     </UiAlert>
 
     <template #actions>
-      <template v-if="isFallbackStage">
+      <template v-if="dialogLayout === 'command-bar'">
         <UiButton
           v-if="canRestartClient"
           variant="filled"
@@ -109,7 +155,7 @@ const hasRunningWarning = computed(() =>
           :disabled="busy"
           @click="emit('confirmRestart', true)"
         >
-          {{ busy ? "正在处理..." : "强制结束并重启" }}
+          {{ busy ? "正在重启…" : "强制重启" }}
         </UiButton>
         <UiButton
           variant="outlined"
@@ -117,14 +163,38 @@ const hasRunningWarning = computed(() =>
           :disabled="busy"
           @click="emit('declineRestart')"
         >
-          不同意，断开并清理配置
+          断开并清理
         </UiButton>
-        <UiButton variant="outlined" size="md" :disabled="busy" @click="emit('cancel')">
-          取消
+        <UiButton
+          variant="outlined"
+          size="md"
+          :disabled="busy"
+          @click="emit('cancel')"
+        >
+          {{ deferLabel }}
         </UiButton>
       </template>
       <template v-else>
         <UiButton
+          variant="text"
+          tone="neutral"
+          size="md"
+          class="confirm-action-split-start"
+          :disabled="busy"
+          @click="emit('declineRestart')"
+        >
+          断开并清理
+        </UiButton>
+        <UiButton
+          variant="text"
+          tone="neutral"
+          size="md"
+          :disabled="busy"
+          @click="emit('cancel')"
+        >
+          {{ deferLabel }}
+        </UiButton>
+        <UiButton
           v-if="canRestartClient"
           variant="filled"
           tone="danger"
@@ -132,15 +202,7 @@ const hasRunningWarning = computed(() =>
           :disabled="busy"
           @click="emit('confirmRestart', true)"
         >
-          {{ busy ? "正在强制重启..." : "强制结束并重启" }}
-        </UiButton>
-        <UiButton
-          variant="outlined"
-          size="md"
-          :disabled="busy"
-          @click="emit('declineRestart')"
-        >
-          不同意，断开并清理配置
+          {{ busy ? "正在重启…" : "强制重启" }}
         </UiButton>
       </template>
     </template>

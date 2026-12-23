@@ -874,7 +874,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
             </template>
           </UiAlert>
 
-          <UiAlert v-else-if="displayedItems.length === 0" tone="info">没有符合当前筛选条件的记录。</UiAlert>
+          <UiEmptyState v-else-if="displayedItems.length === 0" text="没有符合当前筛选条件的记录。" />
 
           <div v-else class="conversation-grid">
             <OverviewConversationCard

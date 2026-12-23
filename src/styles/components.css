@@ -378,21 +378,31 @@
     font-size: 14px;
   }
   .md3e-alert--info {
-    background-color: var(--m3-secondary-container);
-    color: var(--m3-on-secondary-container);
+    background-color: var(--ui-alert-info-bg);
+    border-color: var(--ui-alert-info-border-color);
+    color: var(--ui-alert-info-color);
+  }
+  .md3e-alert--info > .md3e-alert-icon {
+    color: var(--ui-alert-info-icon-color);
   }
   .md3e-alert--warning {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-warning) 14%,
-      var(--m3-surface-container-low)
-    );
-    border-color: color-mix(in srgb, var(--m3-warning) 32%, transparent);
-    color: var(--m3-on-surface);
+    background-color: var(--ui-alert-warning-bg);
+    border-color: var(--ui-alert-warning-border-color);
+    color: var(--ui-alert-warning-color);
+  }
+  .md3e-alert--warning > .md3e-alert-icon {
+    color: var(--ui-alert-warning-icon-color);
   }
   .md3e-alert--error {
-    background-color: var(--m3-error-container);
-    color: var(--m3-on-error-container);
+    background-color: var(--ui-alert-error-bg);
+    border-color: var(--ui-alert-error-border-color);
+    color: var(--ui-alert-error-color);
+  }
+  .md3e-alert--error > .md3e-alert-icon {
+    color: var(--ui-alert-error-icon-color);
+  }
+  .md3e-alert-icon {
+    flex-shrink: 0;
   }
   .md3e-alert-text {
     flex: 1;
@@ -405,7 +415,7 @@
     height: 28px;
     padding: 0;
     border: 0;
-    border-radius: var(--m3-shape-full);
+    border-radius: var(--ui-alert-close-radius);
     background: transparent;
     color: inherit;
     opacity: 0.72;

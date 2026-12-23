@@ -288,6 +288,7 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-disclosure-bg",
   "--ui-alert-radius",
   "--ui-alert-border",
+  "--ui-alert-close-radius",
 ] as const;
 
 export const UI_CONTRACT_MODE_VARS = [
@@ -312,6 +313,18 @@ export const UI_CONTRACT_MODE_VARS = [
   "--ui-selectable-selected-bg",
   "--ui-dialog-bg",
   "--ui-disclosure-border",
+  "--ui-alert-info-bg",
+  "--ui-alert-info-color",
+  "--ui-alert-info-border-color",
+  "--ui-alert-info-icon-color",
+  "--ui-alert-warning-bg",
+  "--ui-alert-warning-color",
+  "--ui-alert-warning-border-color",
+  "--ui-alert-warning-icon-color",
+  "--ui-alert-error-bg",
+  "--ui-alert-error-color",
+  "--ui-alert-error-border-color",
+  "--ui-alert-error-icon-color",
 ] as const;
 
 export type UiContractSharedVarKey = (typeof UI_CONTRACT_SHARED_VARS)[number];

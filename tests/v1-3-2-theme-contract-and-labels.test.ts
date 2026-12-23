@@ -734,3 +734,56 @@ test("托盘唤醒残影修复行为序列与设置页主开关接线验证", as
   const rawIdx = appearanceVue.indexOf("显示原始模型名");
   assert.ok(mdIdx > 0 && rawIdx > mdIdx, "AppearanceDialog 须在「渲染本人消息 Markdown」开关之后提供「显示原始模型名」主开关");
 });
+
+test("UiAlert 三层契约令牌正向派生与负向破坏拦截（缺键、NaN/undefined 脏值、注入字符与静态 CSS 私自重声明均抛错）", () => {
+  const payload = buildRealPayload();
+  for (const mode of ["light", "dark"] as const) {
+    for (const key of [
+      "--ui-alert-info-bg",
+      "--ui-alert-info-color",
+      "--ui-alert-info-border-color",
+      "--ui-alert-info-icon-color",
+      "--ui-alert-warning-bg",
+      "--ui-alert-warning-color",
+      "--ui-alert-warning-border-color",
+      "--ui-alert-warning-icon-color",
+      "--ui-alert-error-bg",
+      "--ui-alert-error-color",
+      "--ui-alert-error-border-color",
+      "--ui-alert-error-icon-color",
+    ]) {
+      assert.ok(payload[mode][key], `${mode} 模式须派生 ${key}`);
+    }
+  }
+  assert.ok(payload.shared["--ui-alert-close-radius"], "shared 须派生 --ui-alert-close-radius");
+  validateTier2TokenPayload(payload);
+
+  // 负向破坏 1：删掉任一 --ui-alert-* 契约键必须立即触发 MISSING_TIER2_TOKEN
+  const missingPayload = buildRealPayload();
+  delete missingPayload.light["--ui-alert-warning-bg"];
+  assert.throws(
+    () => validateTier2TokenPayload(missingPayload),
+    (err: unknown) => err instanceof ThemeContractError && err.code === "MISSING_TIER2_TOKEN",
+  );
+
+  // 负向破坏 2：拼接出 NaNpx / undefined / CSS 注入字符必须立即触发 UNSAFE_TIER2_TOKEN_VALUE
+  for (const badVal of ["NaNpx", "color-mix(in srgb, undefined 12%, transparent)", "red; } body { display: none"]) {
+    const polluted = buildRealPayload();
+    polluted.dark["--ui-alert-warning-bg"] = badVal;
+    assert.throws(
+      () => validateTier2TokenPayload(polluted),
+      (err: unknown) => err instanceof ThemeContractError && err.code === "UNSAFE_TIER2_TOKEN_VALUE",
+    );
+  }
+
+  // 负向破坏 3：静态样式表私自重声明 --ui-alert-warning-bg 必须触发 FORBIDDEN_CSS_CONTRACT_REDECLARATION
+  assert.throws(
+    () =>
+      validateCssVarReferences(
+        "src/styles/components.css",
+        ".md3e-alert--warning { --ui-alert-warning-bg: #fff3cd; background: var(--ui-alert-warning-bg); }",
+      ),
+    (err: unknown) =>
+      err instanceof ThemeContractError && err.code === "FORBIDDEN_CSS_CONTRACT_REDECLARATION",
+  );
+});

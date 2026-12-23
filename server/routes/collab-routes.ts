@@ -364,7 +364,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           ok: true,
           harness: client,
           cleaned: true,
-          message: `已放弃重启并清除 ${label} 的全部 MCP 连接配置，当前标记为未连接（连接失败）。`,
+          message: `已断开并清除 ${label} 的全部 MCP 连接配置。`,
           clients: await inspectLiveClients(ctx),
           backups: result.backups,
         });

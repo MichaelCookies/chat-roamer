@@ -65,10 +65,10 @@ const reloadBarMessage = computed(() => {
     if (first.info.autoSyncedOnStartup) {
       return `已为 ${first.name} 升级独立桥接配置，需强制重启一次生效（之后更新不再掉线）。`;
     }
-    return `检测到 ${first.name} 未成功接入当前 MCP 会话，需强制重启生效，或选择断开并清理配置。`;
+    return `检测到 ${first.name} 尚未加载当前 MCP 会话，需强制重启客户端生效。`;
   }
   const names = list.map((item) => item.name).join("、");
-  return `检测到 ${names} 尚未接入当前 MCP 会话，需强制重启生效，或选择断开并清理配置。`;
+  return `检测到 ${names} 尚未加载当前 MCP 会话，需强制重启客户端生效。`;
 });
 
 function dismissBanner() {
@@ -158,8 +158,9 @@ async function handleDeclineRestart() {
   <UiAlert
     v-if="reloadBarClients.length > 0"
     tone="warning"
+    show-icon
     closable
-    close-label="稍后提醒"
+    close-label="稍后重启"
     class="app-client-reload-bar"
     @close="dismissBanner"
   >
@@ -174,7 +175,7 @@ async function handleDeclineRestart() {
           size="sm"
           @click="openClientRestart(item.id, item.name)"
         >
-          重启 {{ item.name }}
+          强制重启 {{ item.name }}
         </UiButton>
       </div>
     </template>

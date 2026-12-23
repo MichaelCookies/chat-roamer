@@ -1542,10 +1542,13 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
       : "transparent",
     "--ui-disclosure-radius": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-md)",
     "--ui-disclosure-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-alert-radius": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-md)",
-    "--ui-alert-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "0",
+    "--ui-alert-radius": isFluent
+      ? "var(--m3-control-radius)"
+      : isMicaOrFlat
+        ? "var(--m3-flyout-radius)"
+        : "var(--m3-shape-md)",
+    "--ui-alert-border": isMicaOrFlat ? "1px solid transparent" : "0",
+    "--ui-alert-close-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-full)",
   };
 
   const light: Record<string, string> = {
@@ -1598,6 +1601,38 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
+    "--ui-alert-info-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-info) 8%, var(--m3-surface-container-lowest))"
+      : "var(--m3-secondary-container)",
+    "--ui-alert-info-color": isMicaOrFlat
+      ? "var(--m3-on-surface)"
+      : "var(--m3-on-secondary-container)",
+    "--ui-alert-info-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
+      : "transparent",
+    "--ui-alert-info-icon-color": isMicaOrFlat
+      ? "var(--m3-info)"
+      : "var(--m3-on-secondary-container)",
+    "--ui-alert-warning-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-warning) 11%, var(--m3-surface-container-lowest))"
+      : "color-mix(in srgb, var(--m3-warning) 16%, var(--m3-surface-container-low))",
+    "--ui-alert-warning-color": "var(--m3-on-surface)",
+    "--ui-alert-warning-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-warning) 28%, transparent)"
+      : "transparent",
+    "--ui-alert-warning-icon-color": "var(--m3-warning)",
+    "--ui-alert-error-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-error) 10%, var(--m3-surface-container-lowest))"
+      : "var(--m3-error-container)",
+    "--ui-alert-error-color": isMicaOrFlat
+      ? "var(--m3-on-surface)"
+      : "var(--m3-on-error-container)",
+    "--ui-alert-error-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-error) 26%, transparent)"
+      : "transparent",
+    "--ui-alert-error-icon-color": isMicaOrFlat
+      ? "var(--m3-error)"
+      : "var(--m3-on-error-container)",
   };
 
   const dark: Record<string, string> = {
@@ -1650,6 +1685,38 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "0",
+    "--ui-alert-info-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-info) 13%, var(--m3-surface-container))"
+      : "var(--m3-secondary-container)",
+    "--ui-alert-info-color": isMicaOrFlat
+      ? "var(--m3-on-surface)"
+      : "var(--m3-on-secondary-container)",
+    "--ui-alert-info-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-on-surface) 11%, transparent)"
+      : "transparent",
+    "--ui-alert-info-icon-color": isMicaOrFlat
+      ? "var(--m3-info)"
+      : "var(--m3-on-secondary-container)",
+    "--ui-alert-warning-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-warning) 15%, var(--m3-surface-container))"
+      : "color-mix(in srgb, var(--m3-warning) 18%, var(--m3-surface-container))",
+    "--ui-alert-warning-color": "var(--m3-on-surface)",
+    "--ui-alert-warning-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-warning) 30%, transparent)"
+      : "transparent",
+    "--ui-alert-warning-icon-color": "var(--m3-warning)",
+    "--ui-alert-error-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-error) 15%, var(--m3-surface-container))"
+      : "var(--m3-error-container)",
+    "--ui-alert-error-color": isMicaOrFlat
+      ? "var(--m3-on-surface)"
+      : "var(--m3-on-error-container)",
+    "--ui-alert-error-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-error) 30%, transparent)"
+      : "transparent",
+    "--ui-alert-error-icon-color": isMicaOrFlat
+      ? "var(--m3-error)"
+      : "var(--m3-on-error-container)",
   };
 
   return { shared, light, dark };

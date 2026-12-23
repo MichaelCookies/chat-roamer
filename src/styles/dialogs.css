@@ -828,6 +828,9 @@
     line-height: 20px;
     color: var(--m3-on-surface-variant);
   }
+  .confirm-action-split-start {
+    margin-inline-end: auto;
+  }
   .active-task-summary-card {
     padding: 10px 12px;
     display: grid;

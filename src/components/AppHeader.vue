@@ -65,13 +65,8 @@ const mcpNeedsReloadCount = computed(() =>
     (c) => c.healthState === "needs_reload",
   ).length,
 );
-const mcpFailedCount = computed(() =>
-  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
-    (c) => c.healthState === "failed",
-  ).length,
-);
 const mcpAttentionCount = computed(
-  () => mcpDriftedCount.value + mcpNeedsReloadCount.value + mcpFailedCount.value,
+  () => mcpDriftedCount.value + mcpNeedsReloadCount.value,
 );
 const mcpStateClass = computed(() => {
   if (!mcpEnabled.value) return "is-off";
@@ -88,9 +83,6 @@ const mcpTooltip = computed(() => {
   }
   if (mcpNeedsReloadCount.value > 0) {
     return `MCP 服务：${mcpNeedsReloadCount.value} 个助手需强制重启以生效`;
-  }
-  if (mcpFailedCount.value > 0) {
-    return `MCP 服务：${mcpFailedCount.value} 个助手连接失败并已清理配置`;
   }
   return `MCP 服务：运行中（已授权 ${mcpSourceCount.value} 个数据源）`;
 });

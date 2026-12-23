@@ -638,7 +638,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
       "刚重新拉起客户端进入启动宽限期，应处于 waiting_handshake 而非立刻回落 needs_reload 陷入死循环",
     );
 
-    // 3. 用户不同意强制重启 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 保持未连接并留失败标记
+    // 3. 用户选择断开并清理配置 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 干净回到未连接（不留常驻失败警告）
     const declineRes = await fetch(`${srv.url}/api/clients/decline-restart`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -651,8 +651,8 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(declineBody.clients.antigravity.connected, false);
     assert.equal(declineBody.clients.antigravity.mcpConnected, false);
     assert.equal(declineBody.clients.antigravity.hookConnected, false);
-    assert.equal(declineBody.clients.antigravity.healthState, "failed");
-    assert.match(declineBody.clients.antigravity.failureReason ?? "", /未同意强制重启/);
+    assert.equal(declineBody.clients.antigravity.healthState, "unconfigured");
+    assert.equal(declineBody.clients.antigravity.failureReason, undefined);
 
     const agyMcp = JSON.parse(
       fs.readFileSync(path.join(fx.homeDir, ".gemini", "config", "mcp_config.json"), "utf8"),
@@ -660,7 +660,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(agyMcp.mcpServers?.["chat-roamer"], undefined);
     assert.equal(fs.existsSync(stagedMcpBridgePath(fx.dataDir)), false, "无其他已连接客户端时应一并清理 mcp-bridge.mjs");
 
-    // 4. 再次连接时自动清除失败标记
+    // 4. 再次连接时正常恢复接入
     const reconnectRes = await fetch(`${srv.url}/api/clients/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -669,7 +669,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(reconnectRes.status, 200);
     const reconnected = (await reconnectRes.json()) as { clients: ClientConnectionsResponse["clients"] };
     assert.equal(reconnected.clients.antigravity.connected, true);
-    assert.notEqual(reconnected.clients.antigravity.healthState, "failed");
+    assert.notEqual(reconnected.clients.antigravity.healthState, "unconfigured");
   } finally {
     await srv.shutdown();
     fs.rmSync(fx.root, { recursive: true, force: true });

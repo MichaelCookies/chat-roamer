@@ -1058,4 +1058,54 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     !componentsCss.includes(".md3e-confirm-task-warn") && !fluentCss.includes(".md3e-confirm-task-warn"),
     "旧版 .md3e-confirm-task-warn 告警条已由新版任务摘要卡取代，禁止残留死样式",
   );
+
+  // 1) 三个确认弹窗统一禁止内联 style，且 ClientRestartDialog 活跃任务复用 active-task-summary-card、command-bar 单强调色
+  for (const relPath of [
+    "src/components/ClosePromptDialog.vue",
+    "src/components/RestartConfirmDialog.vue",
+    "src/components/ClientRestartDialog.vue",
+  ]) {
+    const tpl = extractTemplate(fs.readFileSync(path.join(ROOT, relPath), "utf8"));
+    assert.ok(
+      !/\s:?style\s*=/.test(tpl),
+      `${relPath} 确认弹窗模板严禁手写内联 style / :style`,
+    );
+  }
+  const clientRestartTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/ClientRestartDialog.vue"), "utf8"),
+  );
+  assert.ok(
+    clientRestartTpl.includes("active-task-summary-card"),
+    "ClientRestartDialog.vue 活跃任务提示须复用统一 UiCard active-task-summary-card",
+  );
+  const cmdBarMatch = clientRestartTpl.match(
+    /dialogLayout === 'command-bar'[\s\S]*?<template v-else>/,
+  );
+  assert.ok(cmdBarMatch, "ClientRestartDialog.vue 须区分 WinUI 3 command-bar 与 MD3 choice 底栏");
+  const dangerCountInCmdBar = (cmdBarMatch[0].match(/tone="danger"/g) ?? []).length;
+  assert.equal(
+    dangerCountInCmdBar,
+    1,
+    "WinUI 3 ContentDialog command-bar 底栏最多只能有一个强调色主按钮，禁止双红按钮并排",
+  );
+
+  // 2) .md3e-alert--info / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*
+  for (const alertMod of [".md3e-alert--info {", ".md3e-alert--warning {", ".md3e-alert--error {"]) {
+    const idx = componentsCss.indexOf(alertMod);
+    assert.ok(idx >= 0, `components.css 缺少 ${alertMod}`);
+    const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
+    assert.ok(
+      !body.includes("color-mix(") && !body.includes("var(--m3-"),
+      `${alertMod} 须全量消费主题引擎派生的 var(--ui-alert-*) 契约令牌，禁止静态样式表手写混色或跨层直引 --m3-*`,
+    );
+  }
+
+  // 3) 列表无筛选结果须使用 UiEmptyState，避免与顶栏下方提示条叠成双横幅
+  const overviewTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/pages/SourceOverviewPage.vue"), "utf8"),
+  );
+  assert.ok(
+    /<UiEmptyState[^>]*没有符合当前筛选条件的记录/.test(overviewTpl),
+    "SourceOverviewPage.vue 无筛选匹配记录时须使用 UiEmptyState 而非全宽 UiAlert 横幅",
+  );
 });

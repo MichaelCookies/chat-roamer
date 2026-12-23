@@ -631,9 +631,9 @@ export async function connectClientGlobal(
 }
 
 /**
- * 用户拒绝强制重启目标客户端以完成 MCP 接入时：
- * 1. 清除目标客户端配置文件中本应用的全部 MCP 与 Hook 条目（若已无任何其他已连接客户端，一并清理数据目录的 mcp-bridge.mjs）
- * 2. 在数据目录写入持久化失败标记，界面持续标红提示「连接失败，已清理配置」，直至用户重新一键连接
+ * 用户放弃强制重启并选择断开清理时：
+ * 清除目标客户端配置文件中本应用的全部 MCP 与 Hook 条目（若已无任何其他已连接客户端，一并清理数据目录的 mcp-bridge.mjs），
+ * 并清除残留失败标记，使该客户端干净回到未连接（unconfigured）状态，避免顶栏常驻警告灯。
  */
 export async function declineClientRestartAndCleanup(
   client: Harness,
@@ -648,17 +648,11 @@ export async function declineClientRestartAndCleanup(
   backups: string[];
 }> {
   const root = configRoot("global", undefined, home);
-  const manifest = host.manifest(client);
-  const label = manifest?.clientProcess?.displayName || manifest?.name || client;
   const stdio = resolveMcpStdioLaunch(launch, client);
   const plans = await planEdits(host, client, root, "global", "uninstall", launch, endpoint, stdio);
   const backups = Array.from(commitPlans(plans).values());
 
-  recordClientFailure(
-    launch.dataDir,
-    client,
-    `未同意强制重启 ${label} 完成连接生效，已清除该助手的全部 MCP 与监听配置`,
-  );
+  clearClientFailure(launch.dataDir, client);
 
   const afterClients = await inspectClientConnections(root, host, {
     ...runtimeContext,
