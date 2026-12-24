@@ -79,11 +79,44 @@ function isSupportedNodeExecutable(candidate: string): boolean {
   return ok;
 }
 
+function expandWindowsEnvVars(raw: string, fallbackEnv: NodeJS.ProcessEnv): string {
+  return raw.replace(/%([^%]+)%/g, (full, name: string) => {
+    const direct = fallbackEnv[name];
+    if (typeof direct === "string" && direct) return direct;
+    const matchedKey = Object.keys(fallbackEnv).find((k) => k.toLowerCase() === name.toLowerCase());
+    return matchedKey && fallbackEnv[matchedKey] ? String(fallbackEnv[matchedKey]) : full;
+  });
+}
+
+function readWindowsUserRegistryPathDirs(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (process.platform !== "win32") return [];
+  const systemRoot = env.SystemRoot || env.windir || "C:\\Windows";
+  const regExe = path.join(systemRoot, "System32", "reg.exe");
+  try {
+    const out = execFileSync(regExe, ["query", "HKCU\\Environment", "/v", "Path"], {
+      timeout: 800,
+      windowsHide: true,
+      encoding: "utf8",
+    });
+    const match = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.+)$/im.exec(out);
+    if (!match?.[1]) return [];
+    return expandWindowsEnvVars(match[1].trim(), env)
+      .split(path.delimiter)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * 探测位于应用安装目录（$INSTDIR）之外的独立 Node.js >= 18 运行时。
  * 将长驻的 MCP stdio-bridge 运行在独立 Node 上可彻底与 NSIS 安装目录解耦，避免自动更新时被安装包强制终结。
  */
-export function resolveStandaloneNodeExecutable(installDir?: string): string | undefined {
+export function resolveStandaloneNodeExecutable(
+  installDir?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
   const blockedDir = installDir?.trim() ? path.resolve(installDir) : undefined;
   const candidates: string[] = [];
   const seen = new Set<string>();
@@ -97,25 +130,47 @@ export function resolveStandaloneNodeExecutable(installDir?: string): string | u
     candidates.push(resolved);
   };
 
-  if (!process.versions.electron) {
+  if (!process.versions.electron && env === process.env) {
     add(process.execPath);
   }
 
   const binName = process.platform === "win32" ? "node.exe" : "node";
-  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+  const pathParts: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (/^path$/i.test(k) && typeof v === "string" && v.trim()) {
+      pathParts.push(...v.split(path.delimiter));
+    }
+  }
+  for (const dir of pathParts) {
     if (dir.trim()) add(path.join(dir.trim(), binName));
   }
 
   if (process.platform === "win32") {
-    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
-    const localAppData = process.env.LOCALAPPDATA || "";
-    const nvmSymlink = process.env.NVM_SYMLINK || "";
-    const home = os.homedir();
-    add(path.join(programFiles, "nodejs", "node.exe"));
-    if (localAppData) add(path.join(localAppData, "Programs", "nodejs", "node.exe"));
+    const home = env.USERPROFILE || os.homedir();
+    const programFiles = env.ProgramFiles || "C:\\Program Files";
+    const programW6432 = env.ProgramW6432 || "";
+    const localAppData = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const appData = env.APPDATA || path.join(home, "AppData", "Roaming");
+    const nvmSymlink = env.NVM_SYMLINK || "";
+    const nvmHome = env.NVM_HOME || "";
+    const fnmMultishell = env.FNM_MULTISHELL_PATH || "";
+
+    if (fnmMultishell) add(path.join(fnmMultishell, "node.exe"));
     if (nvmSymlink) add(path.join(nvmSymlink, "node.exe"));
+    add(path.join(localAppData, "Author Software", "nvm", ".nodejs", "node.exe"));
+    add(path.join(appData, "Author Software", "nvm", ".nodejs", "node.exe"));
+    if (nvmHome) add(path.join(nvmHome, ".nodejs", "node.exe"));
+    add(path.join(programFiles, "nodejs", "node.exe"));
+    if (programW6432) add(path.join(programW6432, "nodejs", "node.exe"));
+    add(path.join(localAppData, "Programs", "nodejs", "node.exe"));
     add(path.join(home, ".volta", "bin", "node.exe"));
     add(path.join(home, "scoop", "shims", "node.exe"));
+
+    if (env === process.env) {
+      for (const regDir of readWindowsUserRegistryPathDirs(env)) {
+        add(path.join(regDir, binName));
+      }
+    }
   } else {
     add("/opt/homebrew/bin/node");
     add("/usr/local/bin/node");

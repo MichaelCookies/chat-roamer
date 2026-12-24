@@ -714,7 +714,10 @@ export function buildElectronBuilderConfig(
     extraMetadata: {
       name: valid.packageName,
       version: valid.version,
-      description: valid.description,
+      description:
+        !/[A-Za-z]/.test(valid.productName) && valid.englishName
+          ? `${valid.productName} (${valid.englishName})`
+          : valid.productName,
       author: valid.author,
       ...(valid.repositoryUrl ? { homepage: valid.repositoryUrl } : {}),
     },
@@ -726,6 +729,7 @@ export function buildElectronBuilderConfig(
     files: [
       "desktop/**/*",
       "!desktop/updater.ts",
+      "!desktop/*.nsh",
       "package.json",
       "!node_modules/**/*",
       { from: `${relDist}/client`, to: "dist/client", filter: ["**/*"] },
@@ -763,6 +767,7 @@ export function buildElectronBuilderConfig(
       shortcutName: valid.productName,
       installerIcon: "desktop/assets/icon.ico",
       uninstallerIcon: "desktop/assets/icon.ico",
+      include: "desktop/roamer-installer.nsh",
       language: "2052",
       artifactName: `${valid.artifactPrefix}-Setup-\${version}.\${ext}`,
     },

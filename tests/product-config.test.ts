@@ -133,8 +133,8 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
     directories: { output: string };
     files: Array<string | { from: string; to: string; filter?: string[] }>;
     asarUnpack: string[];
-    nsis: { shortcutName: string; artifactName: string };
-    extraMetadata: { name: string; version: string; author: string };
+    nsis: { shortcutName: string; artifactName: string; include?: string };
+    extraMetadata: { name: string; version: string; description: string; author: string };
   };
   assert.equal(builderCfg.appId, "com.example.alpha");
   assert.equal(builderCfg.productName, "Alpha Local");
@@ -144,11 +144,37 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
       (entry) => typeof entry === "object" && entry.from === "build/alpha/dist/server" && entry.to === "dist/server",
     ),
   );
+  assert.ok(builderCfg.files.includes("!desktop/*.nsh"));
   assert.ok(builderCfg.asarUnpack.includes("build/alpha/dist/server/**/*"));
   assert.equal(builderCfg.nsis.shortcutName, "Alpha Local");
   assert.equal(builderCfg.nsis.artifactName, "AlphaLocal-Setup-${version}.${ext}");
+  assert.equal(builderCfg.nsis.include, "desktop/roamer-installer.nsh");
   assert.equal(builderCfg.extraMetadata.name, "alpha-roamer");
   assert.equal(builderCfg.extraMetadata.version, "1.2.3");
+  assert.equal(
+    builderCfg.extraMetadata.description,
+    "Alpha Local",
+    "Windows PE FileDescription 应使用紧凑产品名而非长文案描述",
+  );
+  const defaultBuilderCfg = buildElectronBuilderConfig(
+    isolatedDefault.product,
+    isolatedDefault.paths,
+  ) as {
+    extraMetadata: { description: string };
+  };
+  assert.equal(
+    defaultBuilderCfg.extraMetadata.description,
+    "会话漫游机 (ChatRoamer)",
+    "纯中文产品名应附带英文名以便任务管理器中英文双向检索",
+  );
+
+  const nshPath = path.resolve(process.cwd(), "desktop/roamer-installer.nsh");
+  assert.ok(fs.existsSync(nshPath), "NSIS 自定义进程清理脚本 desktop/roamer-installer.nsh 必须存在");
+  const nshText = fs.readFileSync(nshPath, "utf8");
+  assert.ok(nshText.includes("!macro customCheckAppRunning"), "必须定义 customCheckAppRunning 覆盖默认进程检查");
+  assert.ok(nshText.includes("!macro customInit") && nshText.includes("UAC_IsInnerInstance"), "必须在 UAC 提权内层实例初始化时执行进程清理");
+  assert.ok(nshText.includes("!macro customUnInit"), "必须在静默卸载初始化时执行进程清理");
+  assert.ok(!nshText.includes("$PowerShellPath") && !nshText.includes("$CmdPath"), "禁止依赖 electron-builder 卸载器未初始化的 $PowerShellPath / $CmdPath 变量");
 
   assert.throws(
     () => resolveProductConfig({ rootDir: tmpRoot, profile: "alpha", dataFolder: "../evil", env: {} }),

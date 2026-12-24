@@ -10,6 +10,7 @@ import {
   connectClientGlobal,
   inspectClientConnections,
   resolveMcpStdioLaunch,
+  resolveStandaloneNodeExecutable,
   stagedMcpBridgePath,
 } from "../server/hook-config";
 import { startArchiveServerAsync } from "../server/index";
@@ -506,6 +507,27 @@ test("MCP stdio-bridge 运行时与安装目录($INSTDIR)彻底解耦：优先�
       expectedLaunch: launchV1,
     });
     assert.equal(drifted.antigravity.healthState, "drifted");
+
+    // 5. Windows UAC 提权安装后拉起主程序时 PATH 可能丢失用户级目录：验证通过 LOCALAPPDATA 仍能命中 Author Software NVM Desktop 的独立 node.exe
+    if (process.platform === "win32") {
+      const fakeLocalAppData = path.join(root, "FakeLocalAppData");
+      const nvmNodeDir = path.join(fakeLocalAppData, "Author Software", "nvm", ".nodejs");
+      fs.mkdirSync(nvmNodeDir, { recursive: true });
+      const fakeNodeExe = path.join(nvmNodeDir, "node.exe");
+      fs.copyFileSync(process.execPath, fakeNodeExe);
+      const found = resolveStandaloneNodeExecutable(installDirV1, {
+        Path: "C:\\Windows\\System32",
+        LOCALAPPDATA: fakeLocalAppData,
+        APPDATA: path.join(root, "FakeAppData"),
+        USERPROFILE: homeDir,
+        ProgramFiles: path.join(root, "EmptyProgramFiles"),
+      });
+      assert.equal(
+        found?.toLowerCase(),
+        fakeNodeExe.toLowerCase(),
+        "即便提权环境丢失用户 PATH，也必须能定位 LOCALAPPDATA 下 NVM Desktop 的独立 node.exe",
+      );
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
