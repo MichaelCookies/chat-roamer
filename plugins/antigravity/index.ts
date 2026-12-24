@@ -43,6 +43,19 @@ export function buildWakePlan(
   };
 }
 
+export const AGY_CLI_OUTPUT_SPEC = {
+  jsonIdFields: ["conversation_id", "session_id", "result.conversation_id", "result.session_id"],
+  jsonEvents: [
+    { event: "init" },
+    { event: "system", subtype: "init" },
+    { event: "result" },
+  ],
+  allowBareResultObject: true,
+  checkJsonError: true,
+  strictConsistentId: true,
+  plainTextIdPrefixes: ["conversation", "session", "trajectory"],
+};
+
 export function buildCreatePlan(
   ctx: PluginContext,
   input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string },
@@ -50,7 +63,7 @@ export function buildCreatePlan(
   return {
     commandKey: ctx.manifest.cli!.commandKey,
     args: [...buildAgyModelArgs(input), "--output-format", "stream-json", "-p", input.text],
-    parseConversationIdMode: "agy_stdout" as const,
+    outputParse: AGY_CLI_OUTPUT_SPEC,
     errors: ctx.manifest.cli!.errors ?? [],
   };
 }

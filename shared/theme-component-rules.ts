@@ -481,7 +481,7 @@ export const THEME_COMPONENT_REGISTRY = {
     category: "feedback",
     slots: ["root", "icon", "text", "action", "close"],
     variants: {
-      tone: ["info", "warning", "error"],
+      tone: ["info", "success", "warning", "error"],
     },
     tokens: [
       "--m3-surface-container-lowest",
@@ -494,6 +494,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-on-error-container",
       "--m3-on-surface",
       "--m3-info",
+      "--m3-success",
       "--m3-warning",
       "--m3-error",
       "--m3-control-radius",
@@ -509,6 +510,10 @@ export const THEME_COMPONENT_REGISTRY = {
       "--ui-alert-info-color",
       "--ui-alert-info-border-color",
       "--ui-alert-info-icon-color",
+      "--ui-alert-success-bg",
+      "--ui-alert-success-color",
+      "--ui-alert-success-border-color",
+      "--ui-alert-success-icon-color",
       "--ui-alert-warning-bg",
       "--ui-alert-warning-color",
       "--ui-alert-warning-border-color",

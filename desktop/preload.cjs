@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld("archiveDesktop", {
     };
   },
   restartApp: () => ipcRenderer.invoke("archive:restart-app"),
+  notifyWhenUnfocused: (payload) =>
+    ipcRenderer.invoke("archive:notify-unfocused", payload),
   openExternal: (url) => ipcRenderer.invoke("archive:open-external", url),
   exportPdf: (payload) => ipcRenderer.invoke("archive:export-pdf", payload),
   revealLastExportedPdf: () => ipcRenderer.invoke("archive:reveal-last-pdf"),

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, session, shell, Tray } from "electron";
 import {
   buildProxiedApiHeaders,
   createActiveTaskConfirmCoordinator,
@@ -1339,6 +1339,30 @@ ipcMain.handle("archive:open-external", async (event, targetUrl) => {
       ok: false,
       error: err instanceof Error ? err.message : "未能唤醒目标外部客户端，请确认已安装对应桌面软件",
     };
+  }
+});
+
+ipcMain.handle("archive:notify-unfocused", (event, payload) => {
+  if (!isTrustedIpcSender(event)) return { ok: false, shown: false };
+  const title = typeof payload?.title === "string" ? payload.title.trim().slice(0, 80) : "";
+  const body = typeof payload?.body === "string" ? payload.body.trim().slice(0, 200) : "";
+  if (!title || !body || !Notification.isSupported()) {
+    return { ok: false, shown: false };
+  }
+  const winFocused =
+    Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused());
+  if (winFocused) {
+    return { ok: true, shown: false };
+  }
+  try {
+    const notice = new Notification({ title, body, silent: false });
+    notice.on("click", () => {
+      void ensureWindow();
+    });
+    notice.show();
+    return { ok: true, shown: true };
+  } catch {
+    return { ok: false, shown: false };
   }
 });
 

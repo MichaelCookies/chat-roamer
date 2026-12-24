@@ -714,7 +714,7 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
     cwd,
     stdinText: plan.stdinText,
     errors: plan.errors,
-    parseConversationIdMode: plan.preallocatedConversationId ? undefined : plan.parseConversationIdMode,
+    outputParse: plan.preallocatedConversationId ? undefined : plan.outputParse,
     options,
   });
 }
@@ -728,10 +728,10 @@ async function executeCliProcess(params: {
   cwd?: string;
   stdinText?: string;
   errors?: Array<{ contains: string; message: string }>;
-  parseConversationIdMode?: CreateCliPlan["parseConversationIdMode"];
+  outputParse?: CreateCliPlan["outputParse"];
   options: CliRunOptions;
 }) {
-  const { command, args, env, cwd, stdinText, errors, parseConversationIdMode, options } = params;
+  const { command, args, env, cwd, stdinText, errors, outputParse, options } = params;
   await new Promise<void>((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
@@ -768,7 +768,7 @@ async function executeCliProcess(params: {
     const stderrChunks: Buffer[] = [];
     const preallocated = params.preallocatedConversationId;
     if (preallocated) child.once("spawn", () => options.onConversationId?.(preallocated));
-    const output = parseConversationIdMode && new CliOutputReader(parseConversationIdMode, options.onConversationId);
+    const output = outputParse && new CliOutputReader(outputParse, options.onConversationId);
     let interrupted: ExecutionInterrupted | undefined;
     let forceTimer: ReturnType<typeof setTimeout> | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;

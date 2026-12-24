@@ -4,7 +4,7 @@ import UiIcon from "./UiIcon.vue";
 
 const props = withDefaults(
   defineProps<{
-    tone?: "info" | "warning" | "error";
+    tone?: "info" | "success" | "warning" | "error";
     showIcon?: boolean;
     closable?: boolean;
     closeLabel?: string;
@@ -38,7 +38,13 @@ const uiAttrs = useUiComponent("alert", () => ({
   >
     <UiIcon
       v-if="showIcon"
-      :name="tone === 'info' ? 'info' : 'alert'"
+      :name="
+        tone === 'info'
+          ? 'info'
+          : tone === 'success'
+            ? 'check-circle-filled'
+            : 'alert'
+      "
       :size="16"
       class="md3e-alert-icon"
       data-ui-slot="icon"

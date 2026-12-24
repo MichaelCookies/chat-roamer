@@ -195,6 +195,41 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
     return true;
   }
 
+  const parseImport = pathname.match(/^\/api\/plugins\/([^/]+)\/parse-import$/);
+  if (method === "POST" && parseImport) {
+    if (!guard.desktopAuthenticated && guard.allowedOrigin && !isSameHostOrigin(req, guard.allowedOrigin)) {
+      sendJson(res, 403, { error: "仅允许同源导入解析" });
+      return true;
+    }
+    if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+      sendJson(res, 415, { error: "需要 JSON 请求" });
+      return true;
+    }
+    const targetId = decodeURIComponent(parseImport[1]);
+    if (!pluginHost.isEnabled(targetId) || !pluginHost.capabilities(targetId).supportsClientFileImport) {
+      sendJson(res, 404, { error: "该插件未启用或不支持本地文件导入" });
+      return true;
+    }
+    try {
+      const body = await readJsonBody(req, 72 * 1024 * 1024);
+      const rawText = typeof body.rawText === "string" ? body.rawText : "";
+      if (!rawText || Buffer.byteLength(rawText, "utf8") > 64 * 1024 * 1024) {
+        sendJson(res, 400, { error: "导入文件内容为空或超过大小上限" });
+        return true;
+      }
+      const fileInfo = {
+        filename: typeof body.filename === "string" && body.filename.trim() ? body.filename.trim() : "imported.json",
+        sizeBytes: typeof body.sizeBytes === "number" && Number.isFinite(body.sizeBytes) ? body.sizeBytes : Buffer.byteLength(rawText, "utf8"),
+        updatedAt: typeof body.updatedAt === "string" && body.updatedAt.trim() ? body.updatedAt.trim() : new Date().toISOString(),
+      };
+      const detail = await pluginHost.invoke<ConversationDetail | null>(targetId, "parseImportFile", rawText, fileInfo);
+      sendJson(res, 200, { detail: detail ?? null });
+    } catch (error) {
+      sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) });
+    }
+    return true;
+  }
+
   const icon = pathname.match(/^\/api\/plugins\/([^/]+)\/icon\.svg$/);
   if (method === "GET" && icon) {
     const svg = pluginHost.getIcon(icon[1]);

@@ -612,7 +612,29 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(connectRes.status, 200);
     assert.ok(fs.existsSync(stagedMcpBridgePath(fx.dataDir)));
 
-    // 2. 用户同意 immediateForce -> 绝不调用优雅关闭，直接强杀 + 清扫安装目录 + 重新拉起
+    // 模拟强杀前客户端曾建立过一条 MCP 会话（强杀进程树时来不及发 DELETE /mcp）
+    const preInitRes = await fetch(`${srv.url}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Mcp-Transport": "stdio-bridge",
+        "X-Mcp-Client": "antigravity",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "antigravity", version: "1.0.0" },
+        },
+      }),
+    });
+    assert.equal(preInitRes.status, 200);
+
+    // 2. 用户同意 immediateForce -> 跳过优雅等待直接强杀 + 立即驱逐旧僵尸会话 + 进入 restarting 启动连接态（严禁假绿灯）
     const restartRes = await fetch(`${srv.url}/api/clients/restart`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -633,10 +655,85 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.ok(calls.forceKillAppDir.length >= 1, "immediateForce 模式下必须清扫客户端专属安装目录残留子进程");
     assert.deepEqual(calls.launchedExe, [fakeAgyExe]);
     assert.equal(
+      restartBody.clients.antigravity.hasLiveSession,
+      false,
+      "强杀重启后必须立即驱逐旧进程残留会话，不得保留僵尸绿灯",
+    );
+    assert.equal(
       restartBody.clients.antigravity.healthState,
       "waiting_handshake",
       "刚重新拉起客户端进入启动宽限期，应处于 waiting_handshake 而非立刻回落 needs_reload 陷入死循环",
     );
+    assert.equal(
+      restartBody.clients.antigravity.restarting,
+      true,
+      "冷启动等待期间必须标记 restarting=true 以保持顶栏警示态，直到新会话真正连通才翻绿",
+    );
+
+    // 2.5a 模拟新拉起进程仅完成 initialize、尚未完成 tools/list（对应 Antigravity readySignal="tools_list"）-> 必须继续保持 restarting=true，严禁提前翻绿
+    const postInitRes = await fetch(`${srv.url}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Mcp-Transport": "stdio-bridge",
+        "X-Mcp-Client": "antigravity",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "antigravity", version: "1.0.0" },
+        },
+      }),
+    });
+    assert.equal(postInitRes.status, 200);
+    const postSid = postInitRes.headers.get("mcp-session-id") ?? "";
+    assert.ok(postSid);
+
+    const midBootStatus = (await (
+      await fetch(`${srv.url}/api/clients/status`)
+    ).json()) as ClientConnectionsResponse;
+    assert.equal(midBootStatus.clients.antigravity.hasLiveSession, true);
+    assert.equal(midBootStatus.clients.antigravity.toolsReady, false);
+    assert.equal(
+      midBootStatus.clients.antigravity.healthState,
+      "waiting_handshake",
+      "在 tools/list 完成前严禁提前翻绿",
+    );
+    assert.equal(midBootStatus.clients.antigravity.restarting, true);
+    assert.match(midBootStatus.clients.antigravity.activatingHint ?? "", /就绪后再发消息/);
+
+    // 2.5b 随后完成 tools/list 拉取 -> toolsReady=true、返回实际挂载工具数、restarting 清零并正式翻绿为 active
+    const toolsListRes = await fetch(`${srv.url}/mcp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "Mcp-Session-Id": postSid,
+        "X-Mcp-Transport": "stdio-bridge",
+        "X-Mcp-Client": "antigravity",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/list",
+        params: {},
+      }),
+    });
+    assert.equal(toolsListRes.status, 200);
+
+    const afterHandshakeStatus = (await (
+      await fetch(`${srv.url}/api/clients/status`)
+    ).json()) as ClientConnectionsResponse;
+    assert.equal(afterHandshakeStatus.clients.antigravity.hasLiveSession, true);
+    assert.equal(afterHandshakeStatus.clients.antigravity.toolsReady, true);
+    assert.ok((afterHandshakeStatus.clients.antigravity.loadedToolCount ?? 0) > 0);
+    assert.equal(afterHandshakeStatus.clients.antigravity.healthState, "active");
+    assert.equal(afterHandshakeStatus.clients.antigravity.restarting, undefined);
 
     // 3. 用户选择断开并清理配置 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 干净回到未连接（不留常驻失败警告）
     const declineRes = await fetch(`${srv.url}/api/clients/decline-restart`, {

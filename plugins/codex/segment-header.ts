@@ -1,6 +1,6 @@
 import type { ReaderIO } from "../lib/reader";
 import { Decompress } from "fzstd";
-import { parseRolloutMetaLine } from "../../shared/plugin-parsers";
+import { parseRolloutMetaLine } from "./parser";
 
 const MAX_LINE = 1024 * 1024;
 const MAX_INPUT = 2 * MAX_LINE;

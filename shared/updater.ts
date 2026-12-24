@@ -33,7 +33,81 @@ export interface AppUpdateActionResult {
 }
 
 export function isPrereleaseVersion(version: string): boolean {
-  return /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+/.test(version.trim());
+  return /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+/.test(version.trim().replace(/^[vV]/, ""));
+}
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
+function parseStrictSemver(raw: string): ParsedSemver | null {
+  const cleaned = raw.trim().replace(/^[vV]/, "").split("+")[0] ?? "";
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(cleaned);
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+    return null;
+  }
+  const prerelease = match[4] ? match[4].split(".") : [];
+  if (prerelease.some((part) => !part || !/^[0-9A-Za-z-]+$/.test(part))) {
+    return null;
+  }
+  return { major, minor, patch, prerelease };
+}
+
+/**
+ * 按 SemVer 2.0.0 规范比较两个版本号（忽略 `+build` 构建元数据与前导 `v`）：
+ * - `a > b` 返回 `1`
+ * - `a < b` 返回 `-1`
+ * - `a == b` 返回 `0`
+ * - 任一版本号非法返回 `null`
+ */
+export function compareSemver(a: string, b: string): -1 | 0 | 1 | null {
+  const pa = parseStrictSemver(a);
+  const pb = parseStrictSemver(b);
+  if (!pa || !pb) return null;
+  if (pa.major !== pb.major) return pa.major > pb.major ? 1 : -1;
+  if (pa.minor !== pb.minor) return pa.minor > pb.minor ? 1 : -1;
+  if (pa.patch !== pb.patch) return pa.patch > pb.patch ? 1 : -1;
+
+  const preA = pa.prerelease;
+  const preB = pb.prerelease;
+  if (preA.length === 0 && preB.length === 0) return 0;
+  if (preA.length === 0) return 1;
+  if (preB.length === 0) return -1;
+
+  const len = Math.min(preA.length, preB.length);
+  for (let i = 0; i < len; i += 1) {
+    const idA = preA[i];
+    const idB = preB[i];
+    if (idA === idB) continue;
+    const numA = /^\d+$/.test(idA);
+    const numB = /^\d+$/.test(idB);
+    if (numA && numB) {
+      const na = Number(idA);
+      const nb = Number(idB);
+      if (na !== nb) return na > nb ? 1 : -1;
+      continue;
+    }
+    if (numA !== numB) {
+      return numA ? -1 : 1;
+    }
+    return idA > idB ? 1 : -1;
+  }
+  if (preA.length === preB.length) return 0;
+  return preA.length > preB.length ? 1 : -1;
+}
+
+/**
+ * 判断候选版本是否严格高于当前版本（杜绝预发布通道反向降级提示）。
+ */
+export function isNewerSemver(candidateVersion: string, currentVersion: string): boolean {
+  return compareSemver(candidateVersion, currentVersion) === 1;
 }
 
 export function resolveReleaseChannelForVersion(version: string): "beta" | "latest" {

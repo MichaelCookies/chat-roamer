@@ -17,8 +17,13 @@ import type { PluginPackageSummary, PluginUpdateResponse, SourcePluginSummary } 
 
 const sourceId = "test-source";
 const exporterId = "test-text";
-const caps = { supportsCollaboration: true, hookProtocol: "claude_hooks", wakeableChannels: ["cli"],
-  supportsDeepLink: true, deepLinkPrefixes: ["demo://thread/"] };
+const caps = {
+  supportsCollaboration: true,
+  hookBridge: { promptEvent: "user_prompt_submit" as const, responseEnvelope: "hook_context" as const },
+  wakeableChannels: ["cli"],
+  supportsDeepLink: true,
+  deepLinkPrefixes: ["demo://thread/"],
+};
 function manifest(id = sourceId, exporter = false) {
   return {
     schemaVersion: 1, id, name: id, title: `Title ${id}`, description: "Fixture", version: "1.0.0",
@@ -149,7 +154,7 @@ test("M3 权限持久化、跨实例撤销、禁用内置插件与重新安装�
   app.registry.updatePackage(sourceId, { grantedPermissions: ["read_sessions"] });
   assert.equal(restarted.host.hasPermission(sourceId, "edit_client_config"), false);
   await assert.rejects(restarted.host.invoke(sourceId, "planHooks"), /未授权/);
-  assert.equal(restarted.registry.capabilities(sourceId).hookProtocol, undefined);
+  assert.equal(restarted.registry.capabilities(sourceId).hookBridge, undefined);
   restarted.host.setPermission(sourceId, "read_sessions", false);
   assert.equal(app.registry.getEnabledInstance(sourceId), null);
   await assert.rejects(app.host.invoke(sourceId, "readDetail", "t1"), /未授权/);
@@ -352,13 +357,13 @@ test("M3 HTTP 管理所有路由，同源校验、权限门控、数据源双向
   const getPackage = async () => (await api("GET", "plugins")).plugins.find((p: PluginPackageSummary) => p.id === sourceId);
   assert.equal((await getSource())!.rootDir, archive);
   assert.deepEqual((await getSource())!.capabilities.wakeableChannels, ["cli"]);
-  assert.equal((await getPackage())!.sourceCapabilities?.hookProtocol, caps.hookProtocol);
+  assert.deepEqual((await getPackage())!.sourceCapabilities?.hookBridge, caps.hookBridge);
   await api("PATCH", `sources/${sourceId}`, { enabled: false, rootDir: tmp });
   assert.equal((await getPackage())!.enabled, false);
   assert.equal((await getPackage())!.rootDir, tmp);
   await api("PATCH", route, { enabled: true, grantedPermissions: ["read_sessions"] });
   assert.equal((await getSource())!.enabled, true);
-  assert.equal((await getSource())!.capabilities.hookProtocol, undefined);
+  assert.equal((await getSource())!.capabilities.hookBridge, undefined);
   await assert.rejects(host.invoke(sourceId, "planHooks"), /未授权/);
   fs.writeFileSync(path.join(dirPath, "main.js"), code.replace("Demo", "Reloaded"));
   await api("POST", route + "/reload");

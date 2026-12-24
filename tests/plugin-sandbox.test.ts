@@ -18,7 +18,7 @@ import { packageSource } from "../server/providers/package-source";
 import { McpConfigStore } from "../server/mcp-config";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
-import { encodeConversationId, parseAiStudioJson } from "../shared/providers/aistudio-parser";
+import { encodeConversationId, parseAiStudioJson } from "../plugins/aistudio/parser";
 import type { ArchiveListResponse, ConversationDetail, ConversationSummary, SearchHit } from "../shared/types";
 
 const AiStudioSourcePlugin = BUILTIN_SOURCE_PLUGINS.find(p => p.id === "aistudio")!;
@@ -467,7 +467,7 @@ for (const [source, example] of Object.entries(examples)) {
     const launch = { entry: path.join(dataDir, "hook-bridge.mjs"), dataDir, executable: process.execPath, electron: false };
     const preview = () => configureHooks({ harness: source, scope: "global" }, launch, "install", false, dataDir, host);
     const files = (await preview()).files;
-    assert.ok(files[0].snippet.includes(`--protocol=${manifest.sourceCapabilities!.hookProtocol}`));
+    assert.ok(files[0].snippet.includes(`--envelope=${manifest.sourceCapabilities!.hookBridge!.responseEnvelope}`));
     assert.equal(fs.existsSync(files[0].path), false);
     host.setPermission(source, "edit_client_config", false);
     await assert.rejects(preview(), /授权/);
@@ -542,9 +542,15 @@ test("HTTP 公布清单能力，附件拒绝链接重定向，撤权立即更新
     }
     const before = await caps();
     assert.deepEqual(before.codex.wakeableChannels, ["desktop", "cli"]);
-    assert.equal(before.claude.hookProtocol, "claude_hooks");
+    assert.deepEqual(before.claude.hookBridge, {
+      promptEvent: "user_prompt_submit",
+      responseEnvelope: "hook_context",
+    });
     assert.equal(before.codex.promptTrimMode, "strip_prompt_wrappers");
-    assert.equal(before.antigravity.hookProtocol, "antigravity_hooks");
+    assert.deepEqual(before.antigravity.hookBridge, {
+      promptEvent: "pre_invocation",
+      responseEnvelope: "step_injection",
+    });
     assert.deepEqual(before.antigravity.wakeableChannels, ["cli"]);
     assert.equal(before.aistudio.supportsCollaboration, false);
     assert.equal(await (await attachment(file)).text(), "isolated-image");
@@ -555,7 +561,7 @@ test("HTTP 公布清单能力，附件拒绝链接重定向，撤权立即更新
     pluginHost.setPermission("codex", "live_status", false);
     const after = await caps();
     assert.deepEqual(after.codex.wakeableChannels, []);
-    assert.equal(after.codex.hookProtocol, undefined);
+    assert.equal(after.codex.hookBridge, undefined);
     assert.equal((await get(`live/update?source=codex&id=${thread}`)).status, 403);
     pluginHost.setPermission("codex", "read_sessions", false);
     assert.equal((await attachment(file)).status, 403);

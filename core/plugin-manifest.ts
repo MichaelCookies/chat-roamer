@@ -132,7 +132,7 @@ function normalizeProcessStem(name: string): string {
 }
 
 function validateClientProcess(value: unknown) {
-  const spec = record(value, ["windowsNames", "macosNames", "linuxNames", "displayName"], "clientProcess");
+  const spec = record(value, ["windowsNames", "macosNames", "linuxNames", "displayName", "reloadPolicy"], "clientProcess");
   let totalNames = 0;
   if ("windowsNames" in spec) {
     strings(spec.windowsNames, "clientProcess.windowsNames");
@@ -156,6 +156,37 @@ function validateClientProcess(value: unknown) {
     }
   }
   if ("displayName" in spec) text(spec.displayName, "clientProcess.displayName");
+  if ("reloadPolicy" in spec) {
+    const rp = record(
+      spec.reloadPolicy,
+      ["terminateMode", "sweepInstallDir", "readySignal", "startupGraceMs", "activatingHint", "readyHint"],
+      "clientProcess.reloadPolicy",
+    );
+    if ("terminateMode" in rp) {
+      check(
+        rp.terminateMode === "graceful_then_force" || rp.terminateMode === "immediate_force",
+        "clientProcess.reloadPolicy.terminateMode",
+      );
+    }
+    if ("sweepInstallDir" in rp) check(typeof rp.sweepInstallDir === "boolean", "clientProcess.reloadPolicy.sweepInstallDir");
+    if ("readySignal" in rp) {
+      check(
+        rp.readySignal === "initialize" || rp.readySignal === "tools_list",
+        "clientProcess.reloadPolicy.readySignal",
+      );
+    }
+    if ("startupGraceMs" in rp) {
+      check(
+        typeof rp.startupGraceMs === "number" &&
+          Number.isInteger(rp.startupGraceMs) &&
+          rp.startupGraceMs >= 1000 &&
+          rp.startupGraceMs <= 120_000,
+        "clientProcess.reloadPolicy.startupGraceMs",
+      );
+    }
+    if ("activatingHint" in rp) text(rp.activatingHint, "clientProcess.reloadPolicy.activatingHint");
+    if ("readyHint" in rp) text(rp.readyHint, "clientProcess.reloadPolicy.readyHint");
+  }
   check(totalNames > 0, "clientProcess");
 }
 
@@ -173,13 +204,17 @@ function validateCapabilities(value: unknown) {
   const lists = ["deepLinkPrefixes", "wakeableChannels", "siblingDirs", "attachmentDirs"];
   const caps = record(
     value,
-    [...booleans, ...labels, ...lists, "promptTrimMode", "hookProtocol", "mcpSnippets", "channelInterop", "channels", "externalOpen"],
+    [...booleans, ...labels, ...lists, "promptTrimMode", "hookBridge", "mcpSnippets", "channelInterop", "channels", "externalOpen"],
     "sourceCapabilities",
   );
   for (const key of booleans) if (key in caps) check(typeof caps[key] === "boolean", key);
   for (const key of labels) if (key in caps) text(caps[key], key);
   for (const key of lists) if (key in caps) strings(caps[key], key);
-  if ("hookProtocol" in caps) check(caps.hookProtocol === "claude_hooks" || caps.hookProtocol === "antigravity_hooks", "hookProtocol");
+  if ("hookBridge" in caps) {
+    const hb = record(caps.hookBridge, ["promptEvent", "responseEnvelope"], "hookBridge");
+    check(hb.promptEvent === "user_prompt_submit" || hb.promptEvent === "pre_invocation", "hookBridge.promptEvent");
+    check(hb.responseEnvelope === "hook_context" || hb.responseEnvelope === "step_injection", "hookBridge.responseEnvelope");
+  }
   if ("channelInterop" in caps) check(caps.channelInterop === "shared" || caps.channelInterop === "isolated", "channelInterop");
   if ("channels" in caps) {
     check(Array.isArray(caps.channels) && caps.channels.length > 0, "channels");

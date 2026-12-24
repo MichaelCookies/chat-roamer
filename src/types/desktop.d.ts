@@ -52,6 +52,10 @@ export interface ArchiveDesktopBridge {
     listener: (payload: { runningTaskCount: number }) => void,
   ) => () => void;
   restartApp?: () => Promise<void>;
+  notifyWhenUnfocused?: (payload: {
+    title: string;
+    body: string;
+  }) => Promise<{ ok: boolean; shown: boolean }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
   exportPdf?: (payload?: {
     title?: string;

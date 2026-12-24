@@ -2,9 +2,9 @@ import {
   extractThoughtSteps,
   normalizeMeta,
   parseValidIso,
-} from "../markdown-export";
-import { stripVerbatimPrefix, truncateText } from "../text-utils";
-import { cleanClaudeUserText } from "./message-cleaner";
+} from "../../shared/markdown-export";
+import { stripVerbatimPrefix, truncateText } from "../../shared/text-utils";
+import { cleanClaudeUserText } from "../lib/message-cleaner";
 import type {
   ChatMessage,
   ConversationDetail,
@@ -17,7 +17,7 @@ import type {
   ThreadKind,
   ToolCallFileChange,
   ToolCallStep,
-} from "../types";
+} from "../../shared/types";
 
 export interface ClaudeFileSeed {
   id: string;

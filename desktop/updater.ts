@@ -3,6 +3,7 @@ import type { ProductUpdateConfig } from "../shared/product";
 import {
   createInitialAppUpdateState,
   isMissingManifestError,
+  isNewerSemver,
   isPrereleaseVersion,
   sanitizeUpdateErrorMessage,
   type AppUpdateActionResult,
@@ -31,7 +32,12 @@ export interface DesktopUpdaterController {
   dispose: () => void;
 }
 
-function stripReleaseNotesHtml(raw: unknown): string | null {
+const IGNORED_RELEASE_SECTION_RE =
+  /^(?:安装包说明|下载说明|校验说明|文件校验|artifacts?|downloads?|checksums?)$/i;
+const GENERIC_NOTES_HEADING_RE =
+  /^(?:更新内容|更新说明|本版更新|变更说明|release\s*notes?|what'?s\s*changed|changelog)$/i;
+
+export function stripReleaseNotesHtml(raw: unknown): string | null {
   if (!raw) return null;
   let text = "";
   if (typeof raw === "string") {
@@ -47,7 +53,13 @@ function stripReleaseNotesHtml(raw: unknown): string | null {
       .join("\n");
   }
   if (!text.trim()) return null;
-  const cleaned = text
+
+  // 1. 剥离面向网页手动下载者的「安装包说明」等尾部章节（HTML 与 Markdown 双形态）
+  const withoutArtifactHtml = text.replace(
+    /<h([1-6])\b[^>]*>\s*(?:安装包说明|下载说明|校验说明|文件校验|artifacts?|downloads?|checksums?)\s*<\/h\1>[\s\S]*?(?=<h[1-6]\b|$)/gi,
+    "\n",
+  );
+  const cleaned = withoutArtifactHtml
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|li|div|h[1-6])>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
@@ -57,11 +69,38 @@ function stripReleaseNotesHtml(raw: unknown): string | null {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
   if (!cleaned) return null;
-  return cleaned.length > 600 ? `${cleaned.slice(0, 600).trimEnd()}…` : cleaned;
+
+  const keptLines: string[] = [];
+  let skippingSection = false;
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const mdHeading = /^#{1,6}\s+(.+?)\s*$/.exec(line);
+    const headingCandidate = (mdHeading ? mdHeading[1] : line).trim();
+    if (IGNORED_RELEASE_SECTION_RE.test(headingCandidate)) {
+      skippingSection = true;
+      continue;
+    }
+    if (mdHeading) {
+      skippingSection = false;
+      if (GENERIC_NOTES_HEADING_RE.test(headingCandidate)) continue;
+      keptLines.push(headingCandidate);
+      continue;
+    }
+    if (GENERIC_NOTES_HEADING_RE.test(headingCandidate)) {
+      skippingSection = false;
+      continue;
+    }
+    if (skippingSection) continue;
+    keptLines.push(line);
+  }
+
+  const joined = keptLines.join("\n").trim();
+  if (!joined) return null;
+  return joined.length > 600 ? `${joined.slice(0, 600).trimEnd()}…` : joined;
 }
 
 function loadElectronAutoUpdater(): AppUpdater {
@@ -133,9 +172,32 @@ export function createDesktopUpdaterController(
 
       activeUpdater.on("update-available", (info: UpdateInfo) => {
         silentCheckActive = false;
+        const candidateVersion = String(info.version || "").trim();
+        const disallowedPrerelease =
+          (!allowPrereleaseChannel || !state.receivePrerelease) &&
+          Boolean(candidateVersion && isPrereleaseVersion(candidateVersion));
+        if (
+          !candidateVersion ||
+          disallowedPrerelease ||
+          !isNewerSemver(candidateVersion, options.currentVersion)
+        ) {
+          patchState({
+            status: "not-available",
+            availableVersion: null,
+            releaseDate: null,
+            releaseSummary: null,
+            progressPercent: null,
+            transferredBytes: 0,
+            totalBytes: 0,
+            bytesPerSecond: 0,
+            lastCheckedAt: new Date().toISOString(),
+            errorMessage: null,
+          });
+          return;
+        }
         patchState({
           status: "available",
-          availableVersion: String(info.version || "").trim() || null,
+          availableVersion: candidateVersion,
           releaseDate: info.releaseDate ? String(info.releaseDate) : null,
           releaseSummary: stripReleaseNotesHtml(info.releaseNotes),
           progressPercent: null,
@@ -226,7 +288,8 @@ export function createDesktopUpdaterController(
     const usePrerelease = allowPrereleaseChannel && state.receivePrerelease;
     const channel = usePrerelease ? "beta" : "latest";
     updater.allowPrerelease = usePrerelease;
-    updater.allowDowngrade = false;
+    // electron-updater 的 `channel` setter 会隐式把 `allowDowngrade` 置为 true，
+    // 必须在写入 channel 与 setFeedURL 之后显式锁回 allowDowngrade = false。
     updater.channel = channel;
 
     if (options.updateConfig.provider === "github") {
@@ -244,6 +307,7 @@ export function createDesktopUpdaterController(
         channel,
       });
     }
+    updater.allowDowngrade = false;
   };
 
   const checkForUpdates = async (

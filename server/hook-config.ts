@@ -263,13 +263,13 @@ export function writeWindowsHookWrapper(launch: BridgeLaunch): string {
   return wrapper;
 }
 
-function bridgeCommand(launch: BridgeLaunch, client: Harness, event: string, protocol: string) {
-  const args = [launch.executable, launch.entry, `--data-dir=${launch.dataDir}`, `--${marker}`, `--harness=${client}`, `--event=${event}`, `--protocol=${protocol}`];
+function bridgeCommand(launch: BridgeLaunch, client: Harness, event: string, envelope: string) {
+  const args = [launch.executable, launch.entry, `--data-dir=${launch.dataDir}`, `--${marker}`, `--harness=${client}`, `--event=${event}`, `--envelope=${envelope}`];
   const single = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
   if (process.platform !== "win32") return (launch.electron ? "ELECTRON_RUN_AS_NODE=1 " : "") + args.map(single).join(" ");
   const wrapper = windowsHookWrapperPath(launch.dataDir);
   assertSafeBridgeArgs([...args, wrapper]);
-  return `cmd.exe /d /c "${wrapper}" --${marker} --harness=${client} --event=${event} --protocol=${protocol}`;
+  return `cmd.exe /d /c "${wrapper}" --${marker} --harness=${client} --event=${event} --envelope=${envelope}`;
 }
 
 function checkBridge(launch: BridgeLaunch, action: Action, requireStdio = false) {
@@ -284,9 +284,9 @@ type Scope = "global" | "workspace";
 type Plan = ConfigPlan & Pick<ConfigPatchIntent, "snippet" | "diff">;
 function requireConfig(host: PluginHost, id: string) {
   const manifest = host.manifest(id);
-  const protocol = manifest?.sourceCapabilities?.hookProtocol;
-  if (!host.hasPermission(id, "edit_client_config") || !manifest?.configFiles || !protocol) throw new Error("未授权的客户端配置");
-  return { paths: manifest.configFiles, protocol };
+  const hookBridge = manifest?.sourceCapabilities?.hookBridge;
+  if (!host.hasPermission(id, "edit_client_config") || !manifest?.configFiles || !hookBridge) throw new Error("未授权的客户端配置");
+  return { paths: manifest.configFiles, hookBridge };
 }
 
 async function planEdits(
@@ -299,14 +299,15 @@ async function planEdits(
   endpoint?: string,
   stdio?: McpStdioLaunchSpec,
 ): Promise<Plan[]> {
-  const { paths, protocol } = requireConfig(host, client);
+  const { paths, hookBridge } = requireConfig(host, client);
   const allowed = new Set<string>();
   const commands: Record<string, string> = {};
   if (launch) {
     allowed.add(paths[scope]);
     if (scope === "global" && paths.featureFile) allowed.add(paths.featureFile);
-    const prompt = protocol === "antigravity_hooks" ? "pre_invocation" : "user_prompt_submit";
-    for (const event of ["stop", prompt]) commands[event] = bridgeCommand(launch, client, event, protocol);
+    for (const event of ["stop", hookBridge.promptEvent]) {
+      commands[event] = bridgeCommand(launch, client, event, hookBridge.responseEnvelope);
+    }
   }
   const hasMcp = Boolean(stdio || endpoint);
   if (hasMcp) allowed.add(paths.mcp);
@@ -391,6 +392,7 @@ export interface InspectClientRuntimeContext {
   expectedEndpoint?: string;
   expectedLaunch?: BridgeLaunch;
   activeClientIds?: ReadonlySet<string>;
+  loadedToolsByClient?: ReadonlyMap<string, number>;
   staleSessionClientIds?: ReadonlySet<string>;
   runningProcessesByClient?: ReadonlyMap<string, ClientProcessInfo[]>;
   autoSyncedClients?: ReadonlySet<string>;
@@ -501,6 +503,7 @@ export async function inspectClientConnections(
       }));
       const status = await host.invoke<ClientConnectionStatus>(id, "inspectClient", files);
       const manifest = host.manifest(id);
+      const reloadPolicy = manifest?.clientProcess?.reloadPolicy;
       const canRestartClient =
         Boolean(manifest) &&
         host.hasPermission(id, "edit_client_config") &&
@@ -515,11 +518,16 @@ export async function inspectClientConnections(
       const mcpConnected = status.mcpConnected === true, hookConnected = status.hookConnected === true;
       const connected = mcpConnected && hookConnected;
       const hasLiveSession = Boolean(runtimeContext?.activeClientIds?.has(id));
+      const loadedToolCount = runtimeContext?.loadedToolsByClient?.get(id);
+      const requiresToolsList = reloadPolicy?.readySignal === "tools_list";
+      const toolsReady = requiresToolsList ? loadedToolCount !== undefined : hasLiveSession;
+      const sessionReady = requiresToolsList ? hasLiveSession && toolsReady : hasLiveSession;
       const sessionStale = Boolean(runtimeContext?.staleSessionClientIds?.has(id));
       let driftReason: string | undefined;
       let reloadReason: string | undefined;
       let failureReason: string | undefined;
       let healthState: ClientConnectionStatus["healthState"];
+      let restarting = false;
 
       if (!mcpConnected && !hookConnected) {
         if (failureRecord) {
@@ -557,13 +565,14 @@ export async function inspectClientConnections(
         const inRestartGrace = restartingUntil > Date.now();
         if (driftReason) {
           healthState = "drifted";
-        } else if (hasLiveSession && sessionStale) {
+        } else if (sessionReady && sessionStale) {
           healthState = "needs_reload";
           reloadReason = "MCP 工具或权限已变更，对应软件尚未刷新工具列表，重启客户端即可生效";
-        } else if (hasLiveSession) {
+        } else if (sessionReady) {
           healthState = "active";
-        } else if (inRestartGrace) {
+        } else if (inRestartGrace || (hasLiveSession && !toolsReady)) {
           healthState = "waiting_handshake";
+          restarting = true;
         } else if (runningProcesses.length > 0) {
           healthState = "needs_reload";
           reloadReason = autoSyncedOnStartup
@@ -588,6 +597,12 @@ export async function inspectClientConnections(
         configuredStdio: status.configuredStdio,
         configuredHookCommand: status.configuredHookCommand,
         hasLiveSession,
+        toolsReady,
+        loadedToolCount,
+        restarting: restarting || undefined,
+        activatingHint: reloadPolicy?.activatingHint,
+        readyHint: reloadPolicy?.readyHint,
+        preferredTerminateMode: reloadPolicy?.terminateMode,
         autoSyncedOnStartup: autoSyncedOnStartup || undefined,
         runningProcessCount: runningProcesses.length,
         runningProcessNames: runningProcessNames.length > 0 ? runningProcessNames : undefined,

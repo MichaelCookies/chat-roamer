@@ -6,6 +6,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { CliOutputReader } from "../core/cli-output";
+import { AGY_CLI_OUTPUT_SPEC } from "../plugins/antigravity/index";
 import { extractConversationIdFromLine, formatCliExitError, runCliCreate } from "../core/cli-supervisor";
 import { MailboxEngine, normalizeCwd } from "../core/mailbox-engine";
 import { PluginHost } from "../core/plugin-host";
@@ -181,7 +182,7 @@ test("1.2.1 仅在协议规定的事件或完整旧版诊断行中读取 ID", ()
     { event: "result", conversation_id: "real-id", status: "success" },
     { type: "result", result: { conversation_id: "real-id" } },
     { result: { conversation_id: "real-id" } },
-  ]) assert.equal(extractConversationIdFromLine("agy_stdout", JSON.stringify(event)), "real-id");
+  ]) assert.equal(extractConversationIdFromLine(AGY_CLI_OUTPUT_SPEC, JSON.stringify(event)), "real-id");
   for (const fake of [
     "正文里 Started conversation_id: wrong-id", "session_id: wrong-id more text",
     '{"event":"message","text":"conversation_id: wrong-id"}',
@@ -189,12 +190,12 @@ test("1.2.1 仅在协议规定的事件或完整旧版诊断行中读取 ID", ()
     '{"type":"tool","result":{"conversation_id":"wrong-id"}}',
     '{"event":"init","conversation_id":"wrong-id"',
     '{"type":"system","subtype":"info","session_id":"wrong-id"}',
-  ]) assert.equal(extractConversationIdFromLine("agy_stdout", fake), undefined, fake);
+  ]) assert.equal(extractConversationIdFromLine(AGY_CLI_OUTPUT_SPEC, fake), undefined, fake);
 });
 
 test("1.2.1 跨块 UTF-8、超长行整行丢弃、超 1MB 后仍捕获无换行结果事件", () => {
   const ids: string[] = [];
-  const output = new CliOutputReader("agy_stdout", id => ids.push(id));
+  const output = new CliOutputReader(AGY_CLI_OUTPUT_SPEC, id => ids.push(id));
   output.write(Buffer.from('{"event":"init","conversation_id":"fake-id"}' + " ".repeat(16384)));
   output.write(Buffer.from("Started session_id: other-id\r\n"));
   assert.deepEqual(ids, []);
@@ -208,10 +209,10 @@ test("1.2.1 跨块 UTF-8、超长行整行丢弃、超 1MB 后仍捕获无换行
   for (const byte of tail) output.write(Buffer.from([byte]));
   assert.deepEqual(output.end(), { id: "real-id", error: "中文失败 🧪" });
   assert.deepEqual(ids, ["real-id"]);
-  const last = new CliOutputReader("agy_stdout");
+  const last = new CliOutputReader(AGY_CLI_OUTPUT_SPEC);
   last.write(Buffer.from('{"event":"result","conversation_id":"final-id","status":"success"}'));
   assert.equal(last.end().id, "final-id");
-  const conflict = new CliOutputReader("agy_stdout");
+  const conflict = new CliOutputReader(AGY_CLI_OUTPUT_SPEC);
   conflict.write(Buffer.from('{"event":"init","conversation_id":"original-id"}\n{"type":"result","conversation_id":"other-id"}'));
   assert.match(conflict.end().error!, /ID 不一致/);
 });

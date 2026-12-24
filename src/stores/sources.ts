@@ -1,7 +1,6 @@
 import { computed, reactive } from "vue";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import { toConversationSummary } from "../../shared/markdown-export";
-import { parseClientImportFile } from "../../shared/providers/client-importers";
 import {
   clearSourceDetailCache as clearCachedDetails,
   getCachedDetail,
@@ -33,6 +32,7 @@ import {
   declineClientRestartApp,
   fetchClientConnections,
   fetchMailbox,
+  parsePluginImportFile,
   fetchMcpStatus,
   fetchPlugins,
   fetchSourceConversations,
@@ -208,7 +208,7 @@ export function useSourcesStore() {
   );
   const connectablePlugins = computed(() =>
     state.plugins.filter(
-      (p) => Boolean(p.capabilities.supportsCollaboration && p.capabilities.hookProtocol),
+      (p) => Boolean(p.capabilities.supportsCollaboration && p.capabilities.hookBridge),
     ),
   );
   const pendingQueueCount = computed(
@@ -459,11 +459,17 @@ export function useSourcesStore() {
         attempts += 1;
         void loadClientConnections().finally(() => {
           const cur = state.clientConnections?.clients?.[harness];
-          if (!cur || cur.healthState === "active" || cur.healthState === "failed" || attempts >= 15) {
+          if (
+            !cur ||
+            cur.healthState === "active" ||
+            cur.healthState === "failed" ||
+            (!cur.restarting && attempts >= 2) ||
+            attempts >= 20
+          ) {
             clearInterval(poll);
           }
         });
-      }, 2000);
+      }, 1500);
     }
     return result;
   }
@@ -806,7 +812,7 @@ export function useSourcesStore() {
       if (file.size === 0 || file.size > 64 * 1024 * 1024) continue;
       try {
         const raw = await file.text();
-        const detail = await parseClientImportFile(sourceId, raw, {
+        const detail = await parsePluginImportFile(sourceId, raw, {
           filename: file.name,
           sizeBytes: file.size,
           updatedAt: new Date(file.lastModified || Date.now()).toISOString(),

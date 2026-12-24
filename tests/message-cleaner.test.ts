@@ -16,9 +16,9 @@ import {
   extractAntigravityUserText,
   parseAntigravityFtsFallback,
   parseAntigravityTranscript,
-} from "../shared/providers/antigravity-parser";
-import { parseClaudeJsonl } from "../shared/providers/claude-parser";
-import { parseCodexRolloutEvents } from "../shared/providers/codex-parser";
+} from "../plugins/antigravity/parser";
+import { parseClaudeJsonl } from "../plugins/claude/parser";
+import { parseCodexRolloutEvents } from "../plugins/codex/parser";
 import {
   cleanAntigravityUserMessage,
   cleanClaudeUserText,
@@ -26,7 +26,7 @@ import {
   cleanCodexPreviewText,
   cleanCodexUserMessage,
   parseAntigravityAnnotations,
-} from "../shared/providers/message-cleaner";
+} from "../plugins/lib/message-cleaner";
 
 test("cleanCodexUserMessage extracts send_user_message_question_reply JSON into structured replies", () => {
   const raw = `<send_user_message_question_reply>

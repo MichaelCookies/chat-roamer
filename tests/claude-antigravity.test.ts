@@ -8,11 +8,11 @@ import {
   formatAntigravityModelLabel,
   parseAntigravityFtsFallback,
   parseAntigravityTranscript,
-} from "../shared/providers/antigravity-parser";
+} from "../plugins/antigravity/parser";
 import {
   formatClaudeModelLabel,
   parseClaudeJsonl,
-} from "../shared/providers/claude-parser";
+} from "../plugins/claude/parser";
 import { LocalMetaStore } from "../server/meta-store";
 import { AntigravityArchiveInstance } from "./reader-fixtures";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";

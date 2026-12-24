@@ -2,12 +2,12 @@ import {
   extractThoughtSteps,
   normalizeMeta,
   parseValidIso,
-} from "../markdown-export";
-import { stripVerbatimPrefix, truncateText } from "../text-utils";
+} from "../../shared/markdown-export";
+import { stripVerbatimPrefix, truncateText } from "../../shared/text-utils";
 import {
   cleanAntigravityUserMessage,
   cleanAntigravityUserText,
-} from "./message-cleaner";
+} from "../lib/message-cleaner";
 import type {
   ChatMessage,
   ConversationDetail,
@@ -19,7 +19,7 @@ import type {
   ThoughtBlock,
   ToolCallFileChange,
   ToolCallStep,
-} from "../types";
+} from "../../shared/types";
 
 export interface AntigravityFtsChunk {
   userBody?: string;

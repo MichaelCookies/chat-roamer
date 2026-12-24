@@ -1,10 +1,10 @@
-import { stripVerbatimPrefix } from "../text-utils";
+import { stripVerbatimPrefix } from "../../shared/text-utils";
 import type {
   MessageAttachment,
   QuestionPromptItem,
   QuestionReplyItem,
   UserAnnotationItem,
-} from "../types";
+} from "../../shared/types";
 
 export interface CleanedCodexUserMessage {
   text: string;

@@ -5,7 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { AppUpdater } from "electron-updater";
-import { createDesktopUpdaterController } from "../desktop/updater";
+import {
+  createDesktopUpdaterController,
+  stripReleaseNotesHtml,
+} from "../desktop/updater";
 import {
   createActiveTaskConfirmCoordinator,
   formatActiveTaskConfirmFallback,
@@ -19,9 +22,11 @@ import {
 } from "../scripts/product-config.mjs";
 import { verifyReleaseArtifacts } from "../scripts/verify-release-artifacts.mjs";
 import {
+  compareSemver,
   formatBytesCompact,
   formatCheckedAtLabel,
   isMissingManifestError,
+  isNewerSemver,
   isPrereleaseVersion,
   resolveReleaseChannelForVersion,
   sanitizeUpdateErrorMessage,
@@ -64,7 +69,15 @@ class MockElectronUpdater extends EventEmitter {
   allowDowngrade = true;
   allowPrerelease = false;
   disableWebInstaller = false;
-  channel: string | null = null;
+  private _channel: string | null = null;
+  get channel(): string | null {
+    return this._channel;
+  }
+  set channel(value: string | null) {
+    this._channel = value;
+    // 复现真实 electron-updater AppUpdater.prototype.channel setter 隐式改写 allowDowngrade = true 的副作用
+    this.allowDowngrade = true;
+  }
   logger: unknown = null;
   feedConfigs: Array<Record<string, unknown>> = [];
   checkCalls = 0;
@@ -375,6 +388,92 @@ test("桌面更新控制器：发现更新不自动下载、切换预览版立�
   assert.ok(controller.getState().lastCheckedAt);
 
   controller.dispose();
+});
+
+test("负向门禁：严禁预发布反向降级（如 v1.3.6-beta.4 -> v1.3.6-beta.3），且更新摘要自动剥离章节标题与安装包说明", async () => {
+  // 1. SemVer 比较正负向断言（含 +build 元数据忽略与非法版本号拒绝）
+  assert.equal(compareSemver("1.3.6-beta.3", "1.3.6-beta.4"), -1);
+  assert.equal(isNewerSemver("1.3.6-beta.3", "1.3.6-beta.4"), false);
+  assert.equal(isNewerSemver("1.3.6-beta.4", "1.3.6-beta.4+g8fabcec"), false);
+  assert.equal(isNewerSemver("1.3.5", "1.3.6-beta.4"), false);
+  assert.equal(isNewerSemver("1.3.6-beta.10", "1.3.6-beta.4"), true);
+  assert.equal(isNewerSemver("1.3.6", "1.3.6-beta.4"), true);
+  assert.equal(compareSemver("invalid-ver", "1.3.6"), null);
+  assert.equal(isNewerSemver("invalid-ver", "1.3.6"), false);
+
+  // 2. 真实复现本地已安装未推送远端的新包 1.3.6-beta.4，而远端最新预发布仍为 1.3.6-beta.3
+  const mockUpdater = new MockElectronUpdater();
+  const controller = createDesktopUpdaterController({
+    updateConfig: {
+      provider: "github",
+      owner: "MichaelCookies",
+      repo: "chat-roamer",
+      allowPrereleaseChannel: true,
+    },
+    currentVersion: "1.3.6-beta.4",
+    isPackaged: true,
+    getReceivePrereleasePref: () => true,
+    setReceivePrereleasePref: () => undefined,
+    onStateChange: () => undefined,
+    beforeQuitAndInstall: async () => false,
+    updater: mockUpdater as unknown as AppUpdater,
+  });
+
+  mockUpdater.nextCheckHandler = async () => {
+    // 断言 channel setter 触发后，allowDowngrade 仍被控制器锁回 false
+    assert.equal(mockUpdater.channel, "beta");
+    assert.equal(
+      mockUpdater.allowDowngrade,
+      false,
+      "设置 channel 后必须显式将 allowDowngrade 锁回 false，防止 electron-updater 反向拉取旧预发布包",
+    );
+    // 即便上游异常推回旧版本 update-available 事件，控制器也必须二次拦截并归为 not-available
+    mockUpdater.emit("update-available", {
+      version: "1.3.6-beta.3",
+      releaseDate: "2026-12-22T12:00:00.000Z",
+      releaseNotes: "<p>旧版本说明</p>",
+    });
+  };
+  const checkRes = await controller.checkForUpdates({ silent: false });
+  assert.equal(checkRes.ok, true);
+  assert.equal(controller.getState().status, "not-available");
+  assert.equal(controller.getState().availableVersion, null);
+
+  // 3. 关闭预览版通道时若远端推回旧正式版 1.3.5 或预发布版 1.3.6-beta.5，均不得误报可更新
+  mockUpdater.nextCheckHandler = async () => {
+    assert.equal(mockUpdater.channel, "latest");
+    assert.equal(mockUpdater.allowDowngrade, false);
+    mockUpdater.emit("update-available", {
+      version: "1.3.6-beta.5",
+      releaseDate: "2026-12-23T12:00:00.000Z",
+    });
+  };
+  await controller.setReceivePrerelease(false);
+  assert.equal(controller.getState().status, "not-available");
+  assert.equal(controller.getState().availableVersion, null);
+  controller.dispose();
+
+  // 4. 更新弹窗摘要清洗：剥离「更新内容」空标题与尾部「安装包说明」下载引导块
+  const sampleHtml = [
+    "<p>全面重构本地 MCP 接入与协议兼容性。</p>",
+    "<h2>更新内容</h2>",
+    "<ul>",
+    "<li><strong>【改进】自动重连桥接</strong>：启动时平滑升级旧版配置。</li>",
+    "<li><strong>【修复】弹窗确认统一</strong>：消除堆叠穿透。</li>",
+    "</ul>",
+    "<h2>安装包说明</h2>",
+    "<ul>",
+    "<li><strong>直接下载并运行</strong>：ChatRoamer-Setup-1.3.6-beta.3.exe</li>",
+    "<li>文件校验和：SHA256SUMS.txt</li>",
+    "</ul>",
+  ].join("\n");
+  const stripped = stripReleaseNotesHtml(sampleHtml) ?? "";
+  const lines = stripped.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  assert.ok(!lines.includes("更新内容"), `不应残留孤立的「更新内容」标题行：${stripped}`);
+  assert.ok(!lines.includes("安装包说明"), `不应残留孤立的「安装包说明」标题行：${stripped}`);
+  assert.ok(!/SHA256SUMS|Setup-1\.3\.6/i.test(stripped), `不应混入面向网页下载的安装包说明条目：${stripped}`);
+  assert.ok(lines.some((l) => l.includes("【改进】自动重连桥接")));
+  assert.ok(lines.some((l) => l.includes("【修复】弹窗确认统一")));
 });
 
 test("合规模块与界面守卫：行内 Spinner、零裸锚点、隐私条款与开源清单随更新器裁剪同步", () => {

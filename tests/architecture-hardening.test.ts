@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { parseCodexRolloutEvents } from "../shared/providers/codex-parser";
+import { parseCodexRolloutEvents } from "../plugins/codex/parser";
 import { detectPluginDeepLink } from "../shared/text-utils";
 import type { SourcePluginSummary } from "../shared/types";
 import { createArchiveHttpServer, startArchiveServerAsync } from "../server/index";

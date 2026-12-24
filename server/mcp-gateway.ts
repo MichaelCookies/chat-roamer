@@ -105,6 +105,7 @@ export class McpGateway {
 
   private readonly sessions = new Map<string, McpClientSessionSummary>();
   private readonly sessionToolFingerprints = new Map<string, string>();
+  private readonly sessionLoadedToolCounts = new Map<string, number>();
   private readonly sseClients = new Map<string, Set<http.ServerResponse>>();
   private readonly streamCleanup = new Map<http.ServerResponse, () => void>();
   private readonly recentCalls: McpCallLogEntry[] = [];
@@ -197,6 +198,7 @@ export class McpGateway {
       if (Number.isFinite(lastMs) && nowMs - lastMs > SESSION_IDLE_TTL_MS) {
         this.sessions.delete(sid);
         this.sessionToolFingerprints.delete(sid);
+        this.sessionLoadedToolCounts.delete(sid);
       }
     }
   }
@@ -236,6 +238,46 @@ export class McpGateway {
       }
     }
     return active;
+  }
+
+  /**
+   * 返回已完成 `tools/list` 拉取的各客户端及其最新挂载工具数量。
+   */
+  getLoadedToolsByClient(): Map<string, number> {
+    this.pruneExpiredSessions();
+    const loaded = new Map<string, number>();
+    for (const [sid, session] of this.sessions.entries()) {
+      const count = this.sessionLoadedToolCounts.get(sid);
+      if (count === undefined) continue;
+      for (const id of this.matchSessionHarnesses(session)) {
+        const prev = loaded.get(id);
+        if (prev === undefined || count > prev) {
+          loaded.set(id, count);
+        }
+      }
+    }
+    return loaded;
+  }
+
+  /**
+   * 立即驱逐指定客户端归属的全部内存 MCP 会话（用于强制重启或断开清理后消除已死进程的残留假绿灯）。
+   */
+  evictClientSessions(clientId: string): number {
+    const target = clientId.trim().toLowerCase();
+    if (!target) return 0;
+    let evicted = 0;
+    for (const [sid, session] of Array.from(this.sessions.entries())) {
+      const matched = this.matchSessionHarnesses(session).some(
+        (id) => id.toLowerCase() === target,
+      );
+      if (!matched) continue;
+      this.closeSessionStreams(sid);
+      this.sessions.delete(sid);
+      this.sessionToolFingerprints.delete(sid);
+      this.sessionLoadedToolCounts.delete(sid);
+      evicted += 1;
+    }
+    return evicted;
   }
 
   /**
@@ -318,7 +360,15 @@ export class McpGateway {
     if (set.size === 0) {
       this.sseClients.delete(sessionId);
       const session = this.sessions.get(sessionId);
-      if (session) session.activeStream = false;
+      if (session) {
+        session.activeStream = false;
+        // stdio-bridge 在会话存活期全程持有 GET /mcp 通知流；流断开意味着桥接进程已退出或被强杀（重连会分配新 sessionId）
+        if (session.transport === "stdio-bridge") {
+          this.sessions.delete(sessionId);
+          this.sessionToolFingerprints.delete(sessionId);
+          this.sessionLoadedToolCounts.delete(sessionId);
+        }
+      }
     }
   }
 
@@ -465,6 +515,7 @@ export class McpGateway {
         if (oldestKey) {
           this.sessions.delete(oldestKey);
           this.sessionToolFingerprints.delete(oldestKey);
+          this.sessionLoadedToolCounts.delete(oldestKey);
         }
       }
       existing = {
@@ -602,6 +653,7 @@ export class McpGateway {
     if (method === "tools/list") {
       const tools = this.buildToolSpecs(config, effectiveSources);
       this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
+      this.sessionLoadedToolCounts.set(sessionId, tools.length);
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -786,6 +838,7 @@ export class McpGateway {
           this.closeSessionStreams(sid);
           this.sessions.delete(sid);
           this.sessionToolFingerprints.delete(sid);
+          this.sessionLoadedToolCounts.delete(sid);
         },
         getLatestSseClient: (sid) => {
           const set = this.sseClients.get(sid);

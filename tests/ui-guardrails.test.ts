@@ -1082,15 +1082,22 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     /dialogLayout === 'command-bar'[\s\S]*?<template v-else>/,
   );
   assert.ok(cmdBarMatch, "ClientRestartDialog.vue 须区分 WinUI 3 command-bar 与 MD3 choice 底栏");
-  const dangerCountInCmdBar = (cmdBarMatch[0].match(/tone="danger"/g) ?? []).length;
+  const accentCountInCmdBar = (
+    cmdBarMatch[0].match(/:?tone="(?:danger|primary|primaryTone)"/g) ?? []
+  ).length;
   assert.equal(
-    dangerCountInCmdBar,
+    accentCountInCmdBar,
     1,
     "WinUI 3 ContentDialog command-bar 底栏最多只能有一个强调色主按钮，禁止双红按钮并排",
   );
 
-  // 2) .md3e-alert--info / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*
-  for (const alertMod of [".md3e-alert--info {", ".md3e-alert--warning {", ".md3e-alert--error {"]) {
+  // 2) .md3e-alert--info / --success / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*
+  for (const alertMod of [
+    ".md3e-alert--info {",
+    ".md3e-alert--success {",
+    ".md3e-alert--warning {",
+    ".md3e-alert--error {",
+  ]) {
     const idx = componentsCss.indexOf(alertMod);
     assert.ok(idx >= 0, `components.css 缺少 ${alertMod}`);
     const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));

@@ -3,7 +3,7 @@ import {
   normalizeMeta,
   toConversationSummary,
 } from "../../shared/markdown-export";
-import { parseClaudeJsonl } from "../../shared/plugin-parsers";
+import { parseClaudeJsonl } from "./parser";
 import type {
   ArchiveListResponse,
   ConversationDetail,

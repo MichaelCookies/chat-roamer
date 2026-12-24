@@ -43,6 +43,7 @@ const clientRestartState = ref<{
   harness: Harness | "";
   label: string;
   mode: "lock" | "reload";
+  terminateMode: "graceful_then_force" | "immediate_force";
   busy: boolean;
   lockedFile: string;
   canRestartClient: boolean;
@@ -55,6 +56,7 @@ const clientRestartState = ref<{
   harness: "",
   label: "",
   mode: "reload",
+  terminateMode: "graceful_then_force",
   busy: false,
   lockedFile: "",
   canRestartClient: false,
@@ -84,6 +86,7 @@ async function openClientRestartDialog(options: {
     harness: options.harness,
     label: options.label,
     mode: options.mode,
+    terminateMode: info?.preferredTerminateMode ?? "graceful_then_force",
     busy: false,
     lockedFile: options.lockError?.lockedFile || "",
     canRestartClient:
@@ -112,7 +115,7 @@ async function handleManualRetryAfterLock() {
   }
 }
 
-async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
+async function handleConfirmClientRestart(immediateForce: boolean) {
   const harness = clientRestartState.value.harness;
   if (!harness) return;
   clientRestartState.value.busy = true;
@@ -122,8 +125,8 @@ async function handleConfirmClientRestart(forceAfterTimeout: boolean) {
   try {
     const result = await sources.restartClient(harness, {
       confirmed: true,
-      immediateForce: forceAfterTimeout,
-      forceAfterTimeout,
+      immediateForce,
+      forceAfterTimeout: true,
       resyncConfig: true,
       relaunch: true,
     });
@@ -251,7 +254,7 @@ async function handleClientResync(harness: Harness, label: string) {
 
 function clientStatusColor(info?: ClientConnectionStatus): string {
   if (info?.healthState === "drifted" || info?.healthState === "failed") return "var(--m3-error)";
-  if (info?.healthState === "needs_reload") return "var(--m3-warning)";
+  if (info?.healthState === "needs_reload" || info?.restarting) return "var(--m3-warning)";
   if (info?.healthState === "active") return "var(--m3-success)";
   return "var(--m3-on-surface-variant)";
 }
@@ -267,10 +270,17 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
     return info.lockError ? "配置文件被占用，无法更新" : "连接配置已失效";
   }
   if (info.healthState === "needs_reload") {
-    return `需要强制重启 ${label} 才能生效`;
+    return info.preferredTerminateMode === "immediate_force"
+      ? `需要强制重启 ${label} 才能生效`
+      : `需要重启 ${label} 才能生效`;
+  }
+  if (info.restarting) {
+    return info.activatingHint || `正在启动 ${label} 并自动连接…`;
   }
   if (info.healthState === "active") {
-    return "已连接";
+    return typeof info.loadedToolCount === "number" && info.loadedToolCount > 0
+      ? `已连接（已挂载 ${info.loadedToolCount} 个工具）`
+      : "已连接";
   }
   return `已配置，打开 ${label} 后自动连接`;
 }
@@ -398,6 +408,7 @@ function clientStatusSummary(info: ClientConnectionStatus | undefined, label: st
     :open="clientRestartState.open"
     :client-label="clientRestartState.label"
     :mode="clientRestartState.mode"
+    :terminate-mode="clientRestartState.terminateMode"
     :busy="clientRestartState.busy"
     :locked-file="clientRestartState.lockedFile"
     :can-restart-client="clientRestartState.canRestartClient"

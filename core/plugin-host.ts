@@ -230,7 +230,7 @@ export class PluginHost {
         channel.supportsEffortSelection = false;
       }
     }
-    if (!entry.grants.has("edit_client_config")) delete caps.hookProtocol;
+    if (!entry.grants.has("edit_client_config")) delete caps.hookBridge;
     if (!entry.grants.has("read_sessions")) {
       delete caps.siblingDirs;
       delete caps.attachmentDirs;

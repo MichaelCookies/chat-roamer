@@ -327,6 +327,23 @@ export function removePluginPackage(
   );
 }
 
+export async function parsePluginImportFile(
+  sourceId: SourceId,
+  rawText: string,
+  fileInfo: { filename: string; sizeBytes: number; updatedAt: string },
+): Promise<ConversationDetail | null> {
+  const res = await post<{ detail: ConversationDetail | null }>(
+    `/api/plugins/${encodeURIComponent(sourceId)}/parse-import`,
+    {
+      rawText,
+      filename: fileInfo.filename,
+      sizeBytes: fileInfo.sizeBytes,
+      updatedAt: fileInfo.updatedAt,
+    },
+  );
+  return res.detail ?? null;
+}
+
 export function fetchExporters(): Promise<{ exporters: ExporterPluginSummary[] }> {
   return requestJson<{ exporters: ExporterPluginSummary[] }>("/api/exporters");
 }

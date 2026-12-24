@@ -9,7 +9,7 @@ import {
   parseAntigravityTranscript,
   type AntigravityFtsChunk,
   type AntigravityTranscriptSeed,
-} from "../../shared/plugin-parsers";
+} from "./parser";
 import type {
   ArchiveListResponse,
   ConversationDetail,

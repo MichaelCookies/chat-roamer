@@ -9,7 +9,7 @@ import {
   encodeConversationId,
   formatConversationTitle,
   parseAiStudioJson,
-} from "../shared/providers/aistudio-parser";
+} from "../plugins/aistudio/parser";
 
 test("encodeConversationId & decodeConversationId round-trip Chinese and punctuation", () => {
   const names = [

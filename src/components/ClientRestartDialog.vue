@@ -10,6 +10,7 @@ const props = withDefaults(
     open: boolean;
     clientLabel: string;
     mode: "lock" | "reload";
+    terminateMode?: "graceful_then_force" | "immediate_force";
     busy?: boolean;
     lockedFile?: string;
     canRestartClient?: boolean;
@@ -18,6 +19,7 @@ const props = withDefaults(
     activeProbe?: ActiveTaskProbe | null;
   }>(),
   {
+    terminateMode: "graceful_then_force",
     busy: false,
     lockedFile: "",
     canRestartClient: false,
@@ -40,12 +42,27 @@ const dialogLayout = computed(
   () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
 );
 
+const isImmediateForce = computed(
+  () => props.mode === "lock" || props.terminateMode === "immediate_force",
+);
+
 const dialogTitle = computed(() => {
   if (props.mode === "lock") {
     return `无法更新 ${props.clientLabel} 连接配置`;
   }
-  return `强制重启 ${props.clientLabel} 以生效`;
+  return isImmediateForce.value
+    ? `强制重启 ${props.clientLabel} 以生效`
+    : `重启 ${props.clientLabel} 以生效`;
 });
+
+const primaryLabel = computed(() => {
+  if (props.busy) return "正在重启…";
+  return isImmediateForce.value ? "强制重启" : "重启软件";
+});
+
+const primaryTone = computed(() =>
+  isImmediateForce.value ? ("danger" as const) : ("primary" as const),
+);
 
 const deferLabel = computed(() =>
   props.mode === "lock" ? "取消" : "稍后重启",
@@ -96,8 +113,11 @@ const hasRunningWarning = computed(() =>
           （{{ lockedFileName }}）</template
         >，当前无法更新。确认后将直接结束 {{ clientLabel }} 全部相关进程并重新打开；也可暂不处理，或断开并清理配置。
       </template>
+      <template v-else-if="isImmediateForce">
+        确认后将直接结束 {{ clientLabel }} 后台驻留进程并重新启动；窗口弹出后仍需在后台挂载工具，请等待顶栏提示条显示就绪后再开始对话。如有未保存内容或正在生成的回复，请先保存后再继续。
+      </template>
       <template v-else>
-        由于 {{ clientLabel }} 关闭窗口后仍会驻留后台进程且不会自动重载 MCP 配置，确认后将直接结束其全部相关进程并重新启动。如有未保存内容或正在生成的回复，请先保存后再继续。
+        确认后将关闭并重新打开 {{ clientLabel }} 以加载最新连接配置。如有未保存内容或正在生成的回复，请先保存后再继续。
       </template>
     </p>
 
@@ -150,12 +170,12 @@ const hasRunningWarning = computed(() =>
         <UiButton
           v-if="canRestartClient"
           variant="filled"
-          tone="danger"
+          :tone="primaryTone"
           size="md"
           :disabled="busy"
-          @click="emit('confirmRestart', true)"
+          @click="emit('confirmRestart', isImmediateForce)"
         >
-          {{ busy ? "正在重启…" : "强制重启" }}
+          {{ primaryLabel }}
         </UiButton>
         <UiButton
           variant="outlined"
@@ -197,12 +217,12 @@ const hasRunningWarning = computed(() =>
         <UiButton
           v-if="canRestartClient"
           variant="filled"
-          tone="danger"
+          :tone="primaryTone"
           size="md"
           :disabled="busy"
-          @click="emit('confirmRestart', true)"
+          @click="emit('confirmRestart', isImmediateForce)"
         >
-          {{ busy ? "正在重启…" : "强制重启" }}
+          {{ primaryLabel }}
         </UiButton>
       </template>
     </template>

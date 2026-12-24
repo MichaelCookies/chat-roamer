@@ -385,6 +385,14 @@
   .md3e-alert--info > .md3e-alert-icon {
     color: var(--ui-alert-info-icon-color);
   }
+  .md3e-alert--success {
+    background-color: var(--ui-alert-success-bg);
+    border-color: var(--ui-alert-success-border-color);
+    color: var(--ui-alert-success-color);
+  }
+  .md3e-alert--success > .md3e-alert-icon {
+    color: var(--ui-alert-success-icon-color);
+  }
   .md3e-alert--warning {
     background-color: var(--ui-alert-warning-bg);
     border-color: var(--ui-alert-warning-border-color);

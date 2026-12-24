@@ -1,8 +1,7 @@
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
-import type { CreateCliPlan } from "./plugin-toolbox";
+import type { CliOutputParseSpec } from "./plugin-toolbox";
 
-type IdMode = CreateCliPlan["parseConversationIdMode"];
 type Fields = Record<string, unknown>;
 interface CliEvent { id?: string; error?: string }
 
@@ -21,39 +20,94 @@ function errorMessage(value: unknown) {
   return typeof text === "string" ? text.trim() : undefined;
 }
 
-function parseEvent(mode: IdMode, line: string): CliEvent {
-  if (!mode || !line) return {};
+function readFieldPath(obj: Fields, fieldPath: string): unknown {
+  const parts = fieldPath.split(".");
+  let cur: unknown = obj;
+  for (const part of parts) {
+    if (!part || !cur || typeof cur !== "object" || Array.isArray(cur)) return undefined;
+    cur = (cur as Fields)[part];
+  }
+  return cur;
+}
+
+function matchesPlainTextDiagnostic(prefixes: string[] | undefined, line: string): string | undefined {
+  if (!prefixes || prefixes.length === 0) return undefined;
+  const match = /^(?:started\s+)?([a-z][a-z0-9_-]{1,47})\s*[:=]\s*([\w.-]+)$/i.exec(line);
+  if (!match) return undefined;
+  const rawKey = match[1].toLowerCase().replace(/[-_]?id$/, "");
+  const allowed = prefixes.some((p) => /^[a-z][a-z0-9_-]{0,31}$/i.test(p) && p.toLowerCase() === rawKey);
+  return allowed ? validId(match[2]) : undefined;
+}
+
+function matchesJsonEventRule(spec: CliOutputParseSpec, obj: Fields): boolean {
+  if (!spec.jsonEvents || spec.jsonEvents.length === 0) return true;
+  const rawEvent = obj.event ?? obj.type;
+  if (rawEvent === undefined) {
+    return Boolean(spec.allowBareResultObject && fields(obj.result));
+  }
+  if (typeof rawEvent !== "string") return false;
+  for (const rule of spec.jsonEvents) {
+    if (rule.event !== rawEvent) continue;
+    if (rule.subtype !== undefined && obj.subtype !== undefined && obj.subtype !== rule.subtype) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function parseEvent(spec: CliOutputParseSpec | undefined, line: string): CliEvent {
+  if (!spec || !line) return {};
   if (!line.startsWith("{")) {
-    if (mode !== "agy_stdout") return {};
-    // 旧版诊断必须占据整行。正文、工具参数以及损坏的 JSON 均不得提供地址。
-    const diagnostic = /^(?:started\s+)?(?:conversation|session|trajectory)[_ -]?id\s*[:=]\s*([\w.-]+)$/i.exec(line);
-    return { id: validId(diagnostic?.[1]) };
+    const id = matchesPlainTextDiagnostic(spec.plainTextIdPrefixes, line);
+    return id ? { id } : {};
   }
   const obj = parseObject(line);
   if (!obj) return {};
-  if (mode === "codex_jsonl") return { id: validId(obj.thread_id) };
-  if (mode === "claude_stream_json") return { id: validId(obj.session_id) ?? validId(obj.conversation_id) };
 
-  if (mode !== "agy_stdout") return {};
-  const event = obj.event ?? obj.type;
-  if (event === "init" || (event === "system" && (!obj.subtype || obj.subtype === "init"))) {
-    return { id: validId(obj.conversation_id) ?? validId(obj.session_id) };
+  if (spec.checkJsonError) {
+    const rawEvent = obj.event ?? obj.type;
+    if (rawEvent === "error" || (rawEvent === undefined && obj.error)) {
+      return { error: errorMessage(obj.error) || errorMessage(obj.message) || "命令行报告错误" };
+    }
   }
-  if (event === "error" || (event === undefined && obj.error)) {
-    return { error: errorMessage(obj.error) || errorMessage(obj.message) || "命令行报告错误" };
+
+  if (!matchesJsonEventRule(spec, obj)) return {};
+
+  let id: string | undefined;
+  for (const fieldPath of spec.jsonIdFields ?? []) {
+    id = validId(readFieldPath(obj, fieldPath));
+    if (id) break;
   }
+
+  if (!spec.checkJsonError) {
+    return id ? { id } : {};
+  }
+
   const result = fields(obj.result);
-  if (event !== "result" && !(event === undefined && result)) return {};
-  const id = validId(obj.conversation_id) ?? validId(result?.conversation_id) ?? validId(obj.session_id) ?? validId(result?.session_id);
+  const rawEvent = obj.event ?? obj.type;
+  const isResultFrame = rawEvent === "result" || (rawEvent === undefined && Boolean(result));
+  if (!isResultFrame) {
+    return id ? { id } : {};
+  }
   const status = result?.status ?? obj.status;
   const error = result?.error ?? obj.error;
-  const failed = error || result?.is_error || obj.is_error ||
-    (status != null && (typeof status !== "string" || !/^(?:ok|success|succeeded|completed|done)$/i.test(status)));
-  return { id, error: failed ? errorMessage(error) || errorMessage(result?.message) || errorMessage(obj.message) || "新建会话结果异常" : undefined };
+  const failed = Boolean(
+    error ||
+      result?.is_error ||
+      obj.is_error ||
+      (status != null && (typeof status !== "string" || !/^(?:ok|success|succeeded|completed|done)$/i.test(status))),
+  );
+  return {
+    id,
+    error: failed
+      ? errorMessage(error) || errorMessage(result?.message) || errorMessage(obj.message) || "新建会话结果异常"
+      : undefined,
+  };
 }
 
-export function extractConversationIdFromLine(mode: IdMode, rawLine: string) {
-  return parseEvent(mode, rawLine.trim()).id;
+export function extractConversationIdFromLine(spec: CliOutputParseSpec | undefined, rawLine: string) {
+  return parseEvent(spec, rawLine.trim()).id;
 }
 
 /** 只保留当前行、首个 ID 和错误。即使首行已绑定 ID，也需检查末尾 result。 */
@@ -65,7 +119,7 @@ export class CliOutputReader {
   private id?: string;
   private error?: string;
 
-  constructor(private mode: NonNullable<IdMode>, private onId?: (id: string) => void) {}
+  constructor(private spec: CliOutputParseSpec, private onId?: (id: string) => void) {}
 
   write(chunk: Buffer) {
     for (let start = 0; start < chunk.length;) {
@@ -83,12 +137,12 @@ export class CliOutputReader {
   private flush() {
     const tail = this.decoder.end();
     if (!this.skipping) {
-      const event = parseEvent(this.mode, (this.line + tail).trim());
+      const event = parseEvent(this.spec, (this.line + tail).trim());
       this.error ??= event.error;
       if (event.id && !this.id) {
         this.id = event.id;
         this.onId?.(event.id);
-      } else if (this.mode === "agy_stdout" && event.id && event.id !== this.id) {
+      } else if (this.spec.strictConsistentId && event.id && event.id !== this.id) {
         this.error ??= "新会话 ID 不一致，请先核对工作区";
       }
     }

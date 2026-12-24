@@ -20,7 +20,7 @@ import { AntigravityArchiveInstance } from "./reader-fixtures";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { CodexArchiveInstance } from "./reader-fixtures";
 import { readThreadHistoryAggregates, searchThreadHistorySqlite } from "./reader-fixtures";
-import { IndexRefresh } from "../server/providers/index-refresh";
+import { IndexRefresh } from "../plugins/lib/index-refresh";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { discoverRunningMcpUrl, resolveWindowsDesktopDataDirs } from "../server/runtime-discovery";
 import { isValidLocalHostHeader } from "../server/security";

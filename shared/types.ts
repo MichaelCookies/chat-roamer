@@ -3,7 +3,12 @@ export type SourceId = string;
 export type ThreadKind = "user" | "subagent" | "guardian" | "system";
 export type CodexThreadKind = ThreadKind;
 
-export type HookProtocol = "claude_hooks" | "antigravity_hooks";
+export type HookResponseEnvelope = "hook_context" | "step_injection";
+
+export interface HookBridgeSpec {
+  promptEvent: "user_prompt_submit" | "pre_invocation";
+  responseEnvelope: HookResponseEnvelope;
+}
 export type CreateWorkspaceMode = "bound" | "scratch";
 export type SourceChannelKind = "ide" | "desktop" | "cli" | "web";
 export type SourceChannelInterop = "shared" | "isolated";
@@ -63,11 +68,21 @@ export interface ExternalOpenSpec {
   allowedChannels?: string[];
 }
 
+export interface ClientReloadPolicy {
+  terminateMode?: "graceful_then_force" | "immediate_force";
+  sweepInstallDir?: boolean;
+  readySignal?: "initialize" | "tools_list";
+  startupGraceMs?: number;
+  activatingHint?: string;
+  readyHint?: string;
+}
+
 export interface ClientProcessSpec {
   windowsNames?: string[];
   macosNames?: string[];
   linuxNames?: string[];
   displayName?: string;
+  reloadPolicy?: ClientReloadPolicy;
 }
 
 export interface McpSnippetSpec {
@@ -78,7 +93,7 @@ export interface McpSnippetSpec {
 
 export interface SourceCapabilities {
   supportsCollaboration?: boolean;
-  hookProtocol?: HookProtocol;
+  hookBridge?: HookBridgeSpec;
   wakeableChannels?: string[];
   cannotWakeHint?: string;
   hookSetupHint?: string;
@@ -621,6 +636,18 @@ export interface ClientConnectionStatus {
   configuredStdio?: McpStdioLaunchSpec;
   configuredHookCommand?: string;
   hasLiveSession?: boolean;
+  /** 客户端是否已完成插件声明的目标就绪信号（如 tools/list 工具挂载完成） */
+  toolsReady?: boolean;
+  /** 最近一次向该客户端成功下发的 MCP 工具数量 */
+  loadedToolCount?: number;
+  /** 客户端刚触发重启、正处于启动等待连接期内（尚未完成目标就绪信号） */
+  restarting?: boolean;
+  /** 插件声明的冷启动加载期显性提示文案 */
+  activatingHint?: string;
+  /** 插件声明的工具挂载完成显性提示文案 */
+  readyHint?: string;
+  /** 插件声明的建议重启终止方式 */
+  preferredTerminateMode?: "graceful_then_force" | "immediate_force";
   autoSyncedOnStartup?: boolean;
   runningProcessCount?: number;
   runningProcessNames?: string[];

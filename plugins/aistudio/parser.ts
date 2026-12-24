@@ -2,7 +2,7 @@ import {
   extractThoughtSteps,
   normalizeMeta,
   parseValidIso,
-} from "../markdown-export";
+} from "../../shared/markdown-export";
 import type {
   ChatMessage,
   ConversationDetail,
@@ -13,7 +13,7 @@ import type {
   GroundingSource,
   MessageAttachment,
   ThoughtBlock,
-} from "../types";
+} from "../../shared/types";
 
 export interface AiStudioSafetySetting {
   category: string;

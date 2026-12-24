@@ -14,8 +14,8 @@ import {
   stripVerbatimPrefix,
   type CodexSegmentInput,
   type CodexThreadSummarySeed,
-} from "../../shared/plugin-parsers";
-import { cleanCodexPreviewText } from "../../shared/plugin-parsers";
+} from "./parser";
+import { cleanCodexPreviewText } from "../lib/message-cleaner";
 import type {
   ArchiveListResponse,
   ConversationDetail,

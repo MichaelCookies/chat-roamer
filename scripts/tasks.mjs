@@ -148,7 +148,7 @@ async function buildCore(buildPaths, buildEnv, product, roamerDefine, { includeC
     await runSequence([[resolveBin("vite"), ["build"]]], buildEnv);
   }
   if (includeServer) {
-    const entries = ["index", "mcp", "mcp-codex", "hook-bridge"];
+    const entries = ["index", "mcp", "hook-bridge"];
     await build({
       entryPoints: entries.map((name) => `server/${name}.ts`),
       bundle: true,

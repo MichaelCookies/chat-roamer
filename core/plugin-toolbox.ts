@@ -47,12 +47,26 @@ export interface WakeCliPlan {
   errors?: Array<{ contains: string; message: string }>;
 }
 
+export interface CliJsonEventRule {
+  event: string;
+  subtype?: string;
+}
+
+export interface CliOutputParseSpec {
+  jsonIdFields?: string[];
+  jsonEvents?: CliJsonEventRule[];
+  allowBareResultObject?: boolean;
+  checkJsonError?: boolean;
+  strictConsistentId?: boolean;
+  plainTextIdPrefixes?: string[];
+}
+
 export interface CreateCliPlan {
   commandKey: string;
   args: string[];
   stdinText?: string;
   preallocatedConversationId?: string;
-  parseConversationIdMode?: "codex_jsonl" | "claude_stream_json" | "agy_stdout";
+  outputParse?: CliOutputParseSpec;
   errors?: Array<{ contains: string; message: string }>;
 }
 

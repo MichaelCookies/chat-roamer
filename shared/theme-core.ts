@@ -1613,6 +1613,14 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-alert-info-icon-color": isMicaOrFlat
       ? "var(--m3-info)"
       : "var(--m3-on-secondary-container)",
+    "--ui-alert-success-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-success) 10%, var(--m3-surface-container-lowest))"
+      : "color-mix(in srgb, var(--m3-success) 15%, var(--m3-surface-container-low))",
+    "--ui-alert-success-color": "var(--m3-on-surface)",
+    "--ui-alert-success-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-success) 28%, transparent)"
+      : "transparent",
+    "--ui-alert-success-icon-color": "var(--m3-success)",
     "--ui-alert-warning-bg": isMicaOrFlat
       ? "color-mix(in srgb, var(--m3-warning) 11%, var(--m3-surface-container-lowest))"
       : "color-mix(in srgb, var(--m3-warning) 16%, var(--m3-surface-container-low))",
@@ -1697,6 +1705,14 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-alert-info-icon-color": isMicaOrFlat
       ? "var(--m3-info)"
       : "var(--m3-on-secondary-container)",
+    "--ui-alert-success-bg": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-success) 15%, var(--m3-surface-container))"
+      : "color-mix(in srgb, var(--m3-success) 18%, var(--m3-surface-container))",
+    "--ui-alert-success-color": "var(--m3-on-surface)",
+    "--ui-alert-success-border-color": isMicaOrFlat
+      ? "color-mix(in srgb, var(--m3-success) 30%, transparent)"
+      : "transparent",
+    "--ui-alert-success-icon-color": "var(--m3-success)",
     "--ui-alert-warning-bg": isMicaOrFlat
       ? "color-mix(in srgb, var(--m3-warning) 15%, var(--m3-surface-container))"
       : "color-mix(in srgb, var(--m3-warning) 18%, var(--m3-surface-container))",

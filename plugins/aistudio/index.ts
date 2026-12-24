@@ -1,6 +1,6 @@
 import { formatGeminiModelName } from "./model-names";
 import { toConversationSummary } from "../../shared/markdown-export";
-import { decodeConversationId, parseAiStudioJson } from "../../shared/providers/aistudio-parser";
+import { decodeConversationId, parseAiStudioJson } from "./parser";
 import type { ConversationDetail, ConversationSummary, SearchHit, SearchMatch } from "../../shared/types";
 
 interface Entry { filename: string; stamp: string; summary: ConversationSummary }
@@ -34,6 +34,23 @@ async function load(ctx: PluginContext, filename: string, stat: { size: number; 
   details.set(filename, { stamp, detail });
   weight += stat.size;
   while (details.size > 20 || weight > maxSize) forget(details.keys().next().value!);
+  return detail;
+}
+
+export function parseImportFile(
+  _ctx: PluginContext,
+  rawText: string,
+  fileInfo: { filename: string; sizeBytes: number; updatedAt: string },
+) {
+  if (typeof rawText !== "string" || !rawText.trim()) return null;
+  const detail = parseAiStudioJson(rawText, {
+    filename: String(fileInfo?.filename || "imported.json"),
+    sizeBytes:
+      Number(fileInfo?.sizeBytes) || new TextEncoder().encode(rawText).byteLength,
+    updatedAt: String(fileInfo?.updatedAt || new Date().toISOString()),
+  });
+  if (!detail) return null;
+  detail.modelLabel = formatGeminiModelName(detail.model);
   return detail;
 }
 

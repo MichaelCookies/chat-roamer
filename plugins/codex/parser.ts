@@ -2,9 +2,9 @@ import {
   extractThoughtSteps,
   normalizeMeta,
   parseValidIso,
-} from "../markdown-export";
-import { isScratchWorkspacePath } from "../scratch-workspace";
-import { stripVerbatimPrefix, truncateText } from "../text-utils";
+} from "../../shared/markdown-export";
+import { isScratchWorkspacePath } from "../../shared/scratch-workspace";
+import { stripVerbatimPrefix, truncateText } from "../../shared/text-utils";
 import type {
   ChatMessage,
   ConversationDetail,
@@ -19,14 +19,14 @@ import type {
   ToolCallFileChange,
   ToolCallStep,
   UserAnnotationItem,
-} from "../types";
+} from "../../shared/types";
 import {
   cleanCodexModelText,
   cleanCodexPreviewText,
   cleanCodexUserMessage,
   codexUserPreview,
   extractMatchingQuestionPrompts,
-} from "./message-cleaner";
+} from "../lib/message-cleaner";
 
 export { stripVerbatimPrefix };
 export const truncateCodexText = truncateText;

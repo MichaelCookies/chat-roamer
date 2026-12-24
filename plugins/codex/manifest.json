@@ -40,7 +40,10 @@
     "supportsModelSelection": true,
     "supportsConversationRename": true,
     "supportsCollaboration": true,
-    "hookProtocol": "claude_hooks",
+    "hookBridge": {
+      "promptEvent": "user_prompt_submit",
+      "responseEnvelope": "hook_context"
+    },
     "hookSetupHint": "写入后请在 Codex 设置中审核命令，仅受信任的项目目录会加载局部配置。",
     "mcpSnippets": [
       {
@@ -138,7 +141,15 @@
     "linuxNames": [
       "codex"
     ],
-    "displayName": "Codex"
+    "displayName": "Codex",
+    "reloadPolicy": {
+      "terminateMode": "graceful_then_force",
+      "sweepInstallDir": false,
+      "readySignal": "initialize",
+      "startupGraceMs": 12000,
+      "activatingHint": "正在重新启动 Codex 并建立连接，请稍候…",
+      "readyHint": "Codex 已完成连接，现在可以直接开始对话"
+    }
   },
   "order": 1
 }

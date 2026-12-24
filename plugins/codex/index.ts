@@ -91,6 +91,10 @@ export function buildWakePlan(
   };
 }
 
+export const CODEX_CLI_OUTPUT_SPEC = {
+  jsonIdFields: ["thread_id"],
+};
+
 export function buildCreatePlan(
   ctx: PluginContext,
   input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string; targetServiceTier?: string },
@@ -102,7 +106,7 @@ export function buildCreatePlan(
     commandKey: ctx.manifest.cli!.commandKey,
     args,
     stdinText: input.text,
-    parseConversationIdMode: "codex_jsonl" as const,
+    outputParse: CODEX_CLI_OUTPUT_SPEC,
     errors: ctx.manifest.cli!.errors ?? [],
   };
 }

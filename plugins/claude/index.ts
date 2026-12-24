@@ -44,6 +44,10 @@ export function buildWakePlan(
   };
 }
 
+export const CLAUDE_CLI_OUTPUT_SPEC = {
+  jsonIdFields: ["session_id", "conversation_id"],
+};
+
 export function buildCreatePlan(
   ctx: PluginContext,
   input: { text: string; cwd?: string; targetModel?: string; targetEffort?: string },

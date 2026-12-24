@@ -7,7 +7,7 @@ import {
   classifyCodexThreadKind,
   parseCodexRolloutEvents,
   parseCodexThreadLink,
-} from "../shared/providers/codex-parser";
+} from "../plugins/codex/parser";
 import { CodexArchiveInstance } from "./reader-fixtures";
 import { LocalMetaStore } from "../server/meta-store";
 

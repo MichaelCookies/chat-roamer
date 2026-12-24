@@ -13,7 +13,10 @@ import {
 import { createArchiveHttpServerWithContext } from "../server/index";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
-import { parseCodexRolloutEvents } from "../shared/providers/codex-parser";
+import { AGY_CLI_OUTPUT_SPEC } from "../plugins/antigravity/index";
+import { CLAUDE_CLI_OUTPUT_SPEC } from "../plugins/claude/index";
+import { CODEX_CLI_OUTPUT_SPEC } from "../plugins/codex/index";
+import { parseCodexRolloutEvents } from "../plugins/codex/parser";
 import {
   formatModelDisplayName,
   inferSelectionFromConversation,
@@ -71,15 +74,15 @@ test("safeCliToken 与 normalizeMailLaunchFields 校验模型与参数白名单�
 
 test("extractConversationIdFromLine 准确提取三端新建会话 ID", () => {
   assert.equal(
-    extractConversationIdFromLine("codex_jsonl", '{"type":"thread.started","thread_id":"019d2043-90e5-7ef0-8a74-57c9e6c1e8b1"}'),
+    extractConversationIdFromLine(CODEX_CLI_OUTPUT_SPEC, '{"type":"thread.started","thread_id":"019d2043-90e5-7ef0-8a74-57c9e6c1e8b1"}'),
     "019d2043-90e5-7ef0-8a74-57c9e6c1e8b1",
   );
   assert.equal(
-    extractConversationIdFromLine("claude_stream_json", '{"type":"system","subtype":"init","session_id":"1f94ca35-8abe-4ec6-9bed-533ddf1c043a"}'),
+    extractConversationIdFromLine(CLAUDE_CLI_OUTPUT_SPEC, '{"type":"system","subtype":"init","session_id":"1f94ca35-8abe-4ec6-9bed-533ddf1c043a"}'),
     "1f94ca35-8abe-4ec6-9bed-533ddf1c043a",
   );
   assert.equal(
-    extractConversationIdFromLine("agy_stdout", "Started conversation_id: 8903c5fa-a8e5-4e70-85cd-2069fb74d28e"),
+    extractConversationIdFromLine(AGY_CLI_OUTPUT_SPEC, "Started conversation_id: 8903c5fa-a8e5-4e70-85cd-2069fb74d28e"),
     "8903c5fa-a8e5-4e70-85cd-2069fb74d28e",
   );
 });
@@ -185,7 +188,7 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
     targetModel: "gpt-6.3-astra",
   }, registry.pluginHost);
   assert.ok(codexCreate.args.includes("--json") && codexCreate.args.includes("-C"));
-  assert.equal(codexCreate.parseConversationIdMode, "codex_jsonl");
+  assert.deepEqual(codexCreate.outputParse, CODEX_CLI_OUTPUT_SPEC);
 
   const claudeCreate = await buildCliCreatePlan("claude", {
     text: "hello",
@@ -218,7 +221,7 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
     assert.deepEqual(wake.args, ["--conversation", "conv-1", ...args, "-p", "hi"]);
     const create = await buildCliCreatePlan("antigravity", { ...selection, text: "hi" }, registry.pluginHost);
     assert.deepEqual(create.args, [...args, "--output-format", "stream-json", "-p", "hi"]);
-    assert.equal(create.parseConversationIdMode, "agy_stdout");
+    assert.deepEqual(create.outputParse, AGY_CLI_OUTPUT_SPEC);
   }
 });
 

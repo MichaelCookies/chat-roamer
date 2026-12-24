@@ -522,7 +522,9 @@ export interface RestartClientOptions {
   pollIntervalMs?: number;
   platform?: NodeJS.Platform;
   resyncFn?: () => Promise<{ backups: string[] }>;
-  inspectFn: () => Promise<Record<Harness, ClientConnectionStatus>>;
+  /** 目标客户端旧进程全部退出后、重新拉起前触发（用于驱逐旧进程遗留的内存会话） */
+  onTerminated?: () => Promise<void> | void;
+  inspectFn: (context?: { terminated: boolean; relaunched: boolean }) => Promise<Record<Harness, ClientConnectionStatus>>;
 }
 
 export async function restartClientSafely(
@@ -533,7 +535,7 @@ export async function restartClientSafely(
     harness,
     driver,
     confirmed,
-    immediateForce = false,
+    immediateForce,
     forceAfterTimeout = false,
     resyncConfig = true,
     relaunch = true,
@@ -557,6 +559,11 @@ export async function restartClientSafely(
     throw new Error(`插件 ${manifest.name} 未声明受控进程白名单，不支持自动退出并重启`);
   }
 
+  const reloadPolicy = manifest.clientProcess?.reloadPolicy;
+  const effectiveImmediateForce =
+    immediateForce ?? (reloadPolicy?.terminateMode === "immediate_force");
+  const allowSweepInstallDir = reloadPolicy?.sweepInstallDir !== false;
+
   const label = manifest.clientProcess?.displayName || manifest.name || harness;
   const initialProcs = await driver.listByNames(processNames);
   const initialPids = filterSafePids(initialProcs.map((p) => p.pid));
@@ -568,10 +575,12 @@ export async function restartClientSafely(
   let remaining = initialProcs;
 
   if (initialPids.length > 0) {
-    if (immediateForce) {
-      // 用户已明确授权直接强杀：跳过优雅等待，先杀目标进程树并清扫同安装目录的驻留后台进程（如 language_server.exe）
+    if (effectiveImmediateForce) {
+      // 按插件声明或用户授权跳过优雅等待，先杀目标进程树，并仅在插件允许 sweepInstallDir 时清扫同安装目录驻留后台进程
       const appInstallDir =
-        launchExePath && isSafeAppInstallDir(path.dirname(launchExePath), platform)
+        allowSweepInstallDir &&
+        launchExePath &&
+        isSafeAppInstallDir(path.dirname(launchExePath), platform)
           ? path.dirname(path.resolve(launchExePath))
           : undefined;
       const killedSet = new Set<number>();
@@ -611,7 +620,7 @@ export async function restartClientSafely(
           relaunched: false,
           relaunchMethod: "none",
           message: `未能结束 ${label} 的全部残留进程（可能受系统权限保护），请手动退出该软件后重试。`,
-          clients: await inspectFn(),
+          clients: await inspectFn({ terminated: false, relaunched: false }),
         };
       }
     } else {
@@ -640,7 +649,7 @@ export async function restartClientSafely(
             relaunched: false,
             relaunchMethod: "none",
             message: `${label} 在等待期内仍未完全退出，可能存在未保存内容或运行中任务。请手动关闭后重试，或勾选「超时后允许强制结束残留后台进程」后再试。`,
-            clients: await inspectFn(),
+            clients: await inspectFn({ terminated: false, relaunched: false }),
           };
         }
         await driver.forceKill(remPids);
@@ -672,6 +681,8 @@ export async function restartClientSafely(
     }
   }
 
+  await options.onTerminated?.();
+
   let resynced = false;
   let backups: string[] | undefined;
   if (resyncConfig && resyncFn) {
@@ -696,7 +707,7 @@ export async function restartClientSafely(
     }
   }
 
-  const clients = await inspectFn();
+  const clients = await inspectFn({ terminated: true, relaunched });
   const actionSummary =
     closedPids.length + forcedPids.length > 0
       ? `已退出 ${label} 后台进程`

@@ -72,12 +72,15 @@
     "supportsCreateConversation": true,
     "supportsModelSelection": true,
     "supportsCollaboration": true,
-    "hookProtocol": "antigravity_hooks",
+    "hookBridge": {
+      "promptEvent": "pre_invocation",
+      "responseEnvelope": "step_injection"
+    },
     "mcpSnippets": [
       {
         "key": "json",
         "label": "mcp_config.json 配置",
-        "template": "{\n  \"mcpServers\": {\n    \"chat-roamer\": {\n      \"url\": \"${url}\"\n    }\n  }\n}"
+        "template": "{\n  \"mcpServers\": {\n    \"chat-roamer\": {\n      \"serverUrl\": \"${url}\"\n    }\n  }\n}"
       }
     ],
     "wakeableChannels": [
@@ -160,7 +163,15 @@
     "linuxNames": [
       "antigravity"
     ],
-    "displayName": "Antigravity"
+    "displayName": "Antigravity",
+    "reloadPolicy": {
+      "terminateMode": "immediate_force",
+      "sweepInstallDir": true,
+      "readySignal": "tools_list",
+      "startupGraceMs": 25000,
+      "activatingHint": "正在启动 Antigravity 并挂载工具（约 10~15 秒），请等此处提示就绪后再发消息…",
+      "readyHint": "Antigravity 工具已挂载就绪，现在可以直接开始对话"
+    }
   },
   "order": 3
 }

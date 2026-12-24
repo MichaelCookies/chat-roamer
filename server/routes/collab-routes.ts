@@ -49,15 +49,35 @@ export interface CollabRouteContext {
   waitStartupSync: () => Promise<void>;
 }
 
-const CLIENT_RESTART_GRACE_MS = 25_000;
+const DEFAULT_CLIENT_RESTART_GRACE_MS = 15_000;
+
+function resolveClientRestartGraceMs(ctx: CollabRouteContext, client: string): number {
+  const configured = ctx.registry.pluginHost.manifest(client)?.clientProcess?.reloadPolicy?.startupGraceMs;
+  return typeof configured === "number" && configured >= 1000 ? configured : DEFAULT_CLIENT_RESTART_GRACE_MS;
+}
+
+function isClientReadySignalMet(
+  ctx: CollabRouteContext,
+  client: string,
+  activeClientIds: ReadonlySet<string>,
+  loadedToolsByClient: ReadonlyMap<string, number>,
+): boolean {
+  if (!activeClientIds.has(client)) return false;
+  const readySignal = ctx.registry.pluginHost.manifest(client)?.clientProcess?.reloadPolicy?.readySignal;
+  if (readySignal === "tools_list") {
+    return loadedToolsByClient.has(client);
+  }
+  return true;
+}
 
 async function inspectLiveClients(ctx: CollabRouteContext) {
   await ctx.waitStartupSync();
   const activeClientIds = ctx.mcpGateway.getActiveClientHarnesses();
+  const loadedToolsByClient = ctx.mcpGateway.getLoadedToolsByClient();
   if (ctx.restartingUntilByClient) {
     const now = Date.now();
     for (const [id, until] of ctx.restartingUntilByClient.entries()) {
-      if (activeClientIds.has(id) || until <= now) {
+      if (isClientReadySignalMet(ctx, id, activeClientIds, loadedToolsByClient) || until <= now) {
         ctx.restartingUntilByClient.delete(id);
       }
     }
@@ -70,6 +90,7 @@ async function inspectLiveClients(ctx: CollabRouteContext) {
     expectedEndpoint: `${ctx.baseUrl}/mcp`,
     expectedLaunch: ctx.launch,
     activeClientIds,
+    loadedToolsByClient,
     staleSessionClientIds: ctx.mcpGateway.getStaleSessionClientHarnesses(),
     runningProcessesByClient,
     autoSyncedClients: ctx.startupSyncState.syncedClients,
@@ -239,9 +260,9 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
     if (bridge) {
       const event = body.event;
       const target = harness(body.targetSource, registry.pluginHost);
-      const protocol = registry.capabilities(target).hookProtocol;
-      const promptEvent = protocol === "antigravity_hooks" ? "pre_invocation" : "user_prompt_submit";
-      if (!protocol || (event !== "stop" && event !== promptEvent)) {
+      const hookBridge = registry.capabilities(target).hookBridge;
+      const promptEvent = hookBridge?.promptEvent;
+      if (!hookBridge || !promptEvent || (event !== "stop" && event !== promptEvent)) {
         throw new Error("不支持的事件类型");
       }
       const deadline = typeof body.deadline === "number" ? body.deadline : Date.now() + 2200;
@@ -257,6 +278,10 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       if (action !== "install" && action !== "uninstall") throw new Error("请选择连接或断开");
       const endpoint = `${baseUrl}/mcp`;
       try {
+        if (action === "uninstall") {
+          ctx.mcpGateway.evictClientSessions(client);
+          ctx.restartingUntilByClient?.delete(client);
+        }
         const result = await connectClientGlobal(
           client,
           launch,
@@ -289,7 +314,8 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         sendJson(res, 400, { error: "退出并重启目标软件必须先获得用户明确授权确认" });
         return true;
       }
-      const immediateForce = body.immediateForce === true;
+      const immediateForce =
+        typeof body.immediateForce === "boolean" ? body.immediateForce : undefined;
       const forceAfterTimeout = body.forceAfterTimeout === true;
       const resyncConfig = body.resyncConfig !== false;
       const relaunch = body.relaunch !== false;
@@ -304,6 +330,9 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           forceAfterTimeout,
           resyncConfig,
           relaunch,
+          onTerminated: () => {
+            ctx.mcpGateway.evictClientSessions(client);
+          },
           resyncFn: async () => {
             const syncOut = await connectClientGlobal(
               client,
@@ -318,9 +347,12 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
             clearClientFailure(launch.dataDir, client);
             return { backups: syncOut.backups };
           },
-          inspectFn: async () => {
-            if (relaunch) {
-              ctx.restartingUntilByClient?.set(client, Date.now() + CLIENT_RESTART_GRACE_MS);
+          inspectFn: async (state) => {
+            if (relaunch && state?.relaunched) {
+              ctx.restartingUntilByClient?.set(
+                client,
+                Date.now() + resolveClientRestartGraceMs(ctx, client),
+              );
             }
             return inspectLiveClients(ctx);
           },
@@ -349,6 +381,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const manifest = registry.pluginHost.manifest(client);
       const label = manifest?.clientProcess?.displayName || manifest?.name || client;
       try {
+        ctx.mcpGateway.evictClientSessions(client);
         const result = await declineClientRestartAndCleanup(
           client,
           launch,
