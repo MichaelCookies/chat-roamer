@@ -461,7 +461,7 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
   const afterWake = (await mailbox.list()).find((m) => m.id === wokeData.id);
   assert.equal(afterWake?.status, "delivered");
 
-  // 4. 达到 maxHops 的 run_now 请求应被拒绝
+  // 4. C6 防回归：达到 maxHops 的 run_now 请求不抛错丢消息，而是平滑暂存为 paused_hop_limit
   const maxHopRes = await callTool("archive_enqueue_context", {
     targetSource: "codex",
     targetConversationId: idleConvId,
@@ -470,7 +470,17 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
     maxHops: 3,
     content: "超限消息",
   });
-  assert.equal(maxHopRes.isError, true);
+  assert.equal(Boolean(maxHopRes.isError), false);
+  const maxHopData = JSON.parse(maxHopRes.content[0].text) as {
+    id: string;
+    status: string;
+    autoWoke: boolean;
+    wakeSkippedReason?: string;
+  };
+  assert.equal(maxHopData.status, "paused_hop_limit");
+  assert.equal(maxHopData.autoWoke, false);
+  assert.equal(maxHopData.wakeSkippedReason, "hop_limit_reached");
+  await mailbox.cancel(maxHopData.id);
 
   // 5. archive_wait_for_context 超时与实时入队唤醒（先清理步骤 1 仅排队条目）
   await mailbox.cancel(queuedData.id);

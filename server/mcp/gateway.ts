@@ -128,6 +128,13 @@ export class McpGateway implements McpSessionControlPort {
           const cfg = this.configStore.getConfig();
           return cfg.enabled && cfg.allowInjection;
         },
+        getCliTimeouts: () => {
+          const cfg = this.configStore.getConfig();
+          return {
+            idleTimeoutMs: cfg.cliIdleTimeoutMin * 60_000,
+            hardTimeoutMs: cfg.cliHardTimeoutMin * 60_000,
+          };
+        },
       });
     this.stdioEntryPath =
       options.stdioEntryPath ?? resolveDefaultStdioEntryPath();

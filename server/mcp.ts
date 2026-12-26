@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isPidAlive } from "../core/mailbox-runs";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 import { loadLocalEnv, resolveAppDataDir } from "./env";
 import { readPreferredPort } from "./services/mcp-config";
@@ -87,6 +89,39 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
   const clientTag = resolveClientTag();
   const bridgeInstanceId = randomUUID();
   const bridgeVersion = formatProductDisplayVersion();
+  const appDataDir = resolveAppDataDir();
+  const parentPid = process.ppid;
+  const regTag = clientTag || "generic";
+  const bridgeRegFile = path.join(path.resolve(appDataDir), "bridges", `${regTag}-${process.pid}.json`);
+  try {
+    fs.mkdirSync(path.dirname(bridgeRegFile), { recursive: true });
+    fs.writeFileSync(
+      bridgeRegFile,
+      JSON.stringify(
+        {
+          pid: process.pid,
+          ppid: parentPid,
+          client: regTag,
+          bridgeInstanceId,
+          scriptPath: process.argv[1] || "",
+          startedAt: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+  } catch {
+    // 非致命：极端只读沙盒下不阻塞标准输入输出转发
+  }
+  const removeBridgeRegistration = () => {
+    try {
+      fs.rmSync(bridgeRegFile, { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  };
+  process.once("exit", removeBridgeRegistration);
   let sessionId = "";
   let connectedUrl = "";
   let handshakePending = false;
@@ -537,9 +572,20 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
     });
   });
 
+  const ppidPollMs = Math.max(
+    100,
+    Number(process.env.ROAMER_BRIDGE_PPID_POLL_MS) || 2500,
+  );
+  let ppidWatchdog: ReturnType<typeof setInterval> | null = null;
+
   const shutdownBridge = () => {
     if (closed) return;
     closed = true;
+    if (ppidWatchdog) {
+      clearInterval(ppidWatchdog);
+      ppidWatchdog = null;
+    }
+    removeBridgeRegistration();
     const closingUrl = connectedUrl;
     const closingSid = sessionId;
     stopReconnectLoop();
@@ -552,7 +598,18 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
       });
   };
 
+  if (Number.isInteger(parentPid) && parentPid > 1) {
+    ppidWatchdog = setInterval(() => {
+      if (!isPidAlive(parentPid)) {
+        shutdownBridge();
+      }
+    }, ppidPollMs);
+    ppidWatchdog.unref();
+  }
+
   rl.on("close", shutdownBridge);
+  process.stdin.once("end", shutdownBridge);
+  process.stdin.once("close", shutdownBridge);
   process.once("SIGINT", shutdownBridge);
   process.once("SIGTERM", shutdownBridge);
 

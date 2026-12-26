@@ -132,8 +132,21 @@ export interface ActiveTaskProbe {
     activityState: ActivityState;
   }>;
   pendingQueueCount: number;
+  managedRunningCount?: number;
+  standbyWaitingCount?: number;
   incomplete?: boolean;
   unknownSources?: Harness[];
+}
+
+export interface PeerStatusProbeResult {
+  managedCliRunning: boolean;
+  managedPid?: number;
+  targetActivityStatus: ActivityProbeStatus;
+  activityState?: ActivityState;
+  secondsSinceLastWrite?: number;
+  turnCount?: number;
+  toolCallCount?: number;
+  summaryText: string;
 }
 
 export interface MailTarget {
@@ -182,7 +195,7 @@ export interface StoredCollabTask extends MailTarget {
   maxHops: number;
   createdAt: string;
   expiresAt: string;
-  status: "queued" | "delivered" | "cancelled" | "running" | "needs_review";
+  status: "queued" | "delivered" | "cancelled" | "running" | "needs_review" | "paused_hop_limit";
   executionPhase?: MailExecutionPhase;
   replyToSource?: Harness;
   replyToConversationId?: string;

@@ -290,6 +290,17 @@ if (task === "build:plugins") {
   await buildPlugins("dist");
   await buildThemes("dist");
   await buildCli("dist");
+  await build({
+    entryPoints: ["server/mcp.ts", "server/hook-bridge.ts"],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    external: ["node:sqlite"],
+    mainFields: ["module", "main"],
+    outdir: path.join("dist", "server"),
+    outExtension: { ".js": ".mjs" },
+  });
   const collectTestsRecursive = (absDir, relPrefix) => {
     const out = [];
     for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {

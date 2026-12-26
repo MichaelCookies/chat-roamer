@@ -299,7 +299,7 @@ test("createWorkspaceMode 偏好持久化与无工程（scratch）隔离新建�
   assert.ok(createBody.item?.id);
   assert.equal(createBody.conversationId, "scratch-conv-001");
 
-  const expectedScratchDir = path.join(dataDir, SCRATCH_WORKSPACE_DIRNAME, "codex");
+  const expectedScratchDir = path.join(dataDir, SCRATCH_WORKSPACE_DIRNAME, "codex", createBody.item!.id);
   assert.equal(fs.existsSync(expectedScratchDir), true);
   assert.ok(capturedMail);
   assert.equal(

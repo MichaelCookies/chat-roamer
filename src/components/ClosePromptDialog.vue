@@ -75,10 +75,10 @@ const dialogTitle = computed(() =>
 
 const dialogDesc = computed(() => {
   if (isActiveTaskMode.value) {
-    return activeTaskCopy.value.description;
+    return `${activeTaskCopy.value.description}（仅统计本应用自身托管的后台任务与待命队列，不影响外部独立打开的客户端窗口）`;
   }
   if (normalizedRunningCount.value > 0) {
-    return `仍有 ${normalizedRunningCount.value} 个任务正在后台执行。最小化到托盘可保持任务继续运行，直接退出会中断当前任务。`;
+    return `仍有 ${normalizedRunningCount.value} 个由本应用托管的任务或待命会话正在进行（不影响外部独立窗口）。最小化到托盘可保持继续运行，直接退出会中断当前托管任务。`;
   }
   return "要最小化到系统托盘继续运行，还是直接退出程序？";
 });

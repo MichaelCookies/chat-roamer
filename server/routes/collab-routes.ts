@@ -9,6 +9,7 @@ import type {
   ClientReconnectResult,
   ContextMail,
   Harness,
+  PeerStatusProbeResult,
 } from "../../shared/types";
 import {
   probeAllClientProcessSnapshots,
@@ -30,9 +31,8 @@ import {
 } from "../services/hook-config";
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
-import { harness, mailTarget, mailText, type ContextMailbox } from "../services/context-mailbox";
+import { harness, isPidAlive, mailTarget, mailText, type ContextMailbox } from "../services/context-mailbox";
 import { buildTargetActivityProbe, enrichMailboxItems } from "../services/mailbox-view";
-import { summaryActivity } from "../providers/activity";
 import type { SourcePluginRegistry } from "../providers/registry";
 import type { LocalHttpGuardResult } from "../security";
 
@@ -143,60 +143,35 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
     return true;
   }
   if (pathname === "/api/system/active-tasks") {
-    const runningConversations: ActiveTaskProbe["runningConversations"] = [];
-    const unknownSourcesSet = new Set<Harness>();
-    let incomplete = false;
-    const nowMs = Date.now();
-    for (const sourceId of registry.collaborationIds()) {
-      if (!registry.pluginHost.hasPermission(sourceId, "live_status")) continue;
-      const inst = registry.getEnabledInstance(sourceId);
-      if (!inst) continue;
-      let list;
-      try {
-        list = await inst.listConversations({ live: true });
-      } catch {
-        incomplete = true;
-        unknownSourcesSet.add(sourceId);
-        continue;
-      }
-      const candidates = list.items
-        .filter((item) => {
-          const updated = Date.parse(item.endedAt || item.updatedAt);
-          return Number.isFinite(updated) && nowMs - updated <= 10 * 60_000;
-        })
-        .sort((a, b) => (b.endedAt || b.updatedAt).localeCompare(a.endedAt || a.updatedAt))
-        .slice(0, 5);
-      for (const item of candidates) {
-        try {
-          const activity = await summaryActivity(inst, item);
-          if (!activity) {
-            incomplete = true;
-            unknownSourcesSet.add(sourceId);
-            continue;
-          }
-          const state = activity.activityState;
-          if (state === "writing" || state === "waiting_tool") {
-            runningConversations.push({
-              source: sourceId,
-              id: item.id,
-              title: item.title,
-              activityState: state,
-            });
-          }
-        } catch {
-          incomplete = true;
-          unknownSourcesSet.add(sourceId);
-        }
-      }
-    }
+    // C3 契约：仅统计本服务自身托管的 CLI 子进程任务、原地待命会话与未送达队列，不扫描外部独立客户端会话文件。
     const queueItems = await mailbox.list();
+    const runningConversations: ActiveTaskProbe["runningConversations"] = [];
+    for (const item of queueItems) {
+      const liveManaged =
+        collabService.isTaskRunning(item.id) ||
+        (item.status === "running" &&
+          typeof item.ownerPid === "number" &&
+          isPidAlive(item.ownerPid));
+      if (!liveManaged) continue;
+      runningConversations.push({
+        source: item.targetSource,
+        id: item.targetConversationId || item.id,
+        title: item.targetTitle || item.content.slice(0, 48) || item.id,
+        activityState: "writing",
+      });
+    }
+    const standbySessions = mailbox
+      .listStandbySessions()
+      .filter((s) => s.state === "waiting");
     const pendingQueueCount = queueItems.filter((m) => isPendingMail(m)).length;
-    const unknownSources = Array.from(unknownSourcesSet);
+    const managedRunningCount = runningConversations.length;
+    const standbyWaitingCount = standbySessions.length;
     const probe: ActiveTaskProbe = {
-      busy: runningConversations.length > 0 || pendingQueueCount > 0 || incomplete,
+      busy: managedRunningCount > 0 || standbyWaitingCount > 0 || pendingQueueCount > 0,
       runningConversations,
       pendingQueueCount,
-      ...(incomplete ? { incomplete: true, unknownSources } : {}),
+      managedRunningCount,
+      standbyWaitingCount,
     };
     sendJson(res, 200, probe);
     return true;
@@ -556,6 +531,135 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           await registry.withChannel(pairingRaw),
         ),
       );
+    } else if (pathname === "/api/mailbox/clear-history") {
+      const cleared = await mailbox.clearHistory();
+      const cli = availableCli(registry.pluginHost);
+      const allowAutoWake = ctx.sessionControl.getStatus(baseUrl).config.allowAutoWake;
+      const items = await enrichMailboxItems(cleared.items, {
+        registry,
+        cli,
+        allowAutoWake,
+        isTaskRunning: (mailId) => ctx.collabService.isTaskRunning(mailId),
+      });
+      sendJson(res, 200, {
+        ok: true,
+        removedCount: cleared.removedCount,
+        items,
+      });
+    } else if (pathname === "/api/mailbox/probe-peer") {
+      const mailId = String(body.id || "").trim();
+      const targetItem = (await mailbox.list()).find((m) => m.id === mailId);
+      if (!targetItem) throw new Error("该任务不存在或已过期");
+      const managedCliRunning =
+        ctx.collabService.isTaskRunning(targetItem.id) ||
+        (targetItem.status === "running" &&
+          typeof targetItem.ownerPid === "number" &&
+          isPidAlive(targetItem.ownerPid));
+      const managedPid =
+        managedCliRunning && typeof targetItem.ownerPid === "number"
+          ? targetItem.ownerPid
+          : undefined;
+      const inst = registry.getEnabledInstance(targetItem.targetSource);
+      const detail =
+        targetItem.targetConversationId && inst
+          ? await inst
+              .getConversation(targetItem.targetConversationId, { live: true })
+              .catch(() => null)
+          : null;
+      const activityState = detail?.activityState;
+      const targetActivityStatus: PeerStatusProbeResult["targetActivityStatus"] = detail
+        ? activityState === "writing" || activityState === "waiting_tool"
+          ? "busy"
+          : "idle"
+        : "unknown";
+      const lastRawTs = detail?.lastActivityAt || detail?.endedAt || detail?.updatedAt;
+      const parsedTs = typeof lastRawTs === "string" ? Date.parse(lastRawTs) : NaN;
+      const secondsSinceLastWrite = Number.isFinite(parsedTs)
+        ? Math.max(0, Math.round((Date.now() - parsedTs) / 1000))
+        : undefined;
+      const turnCount = detail?.stats?.turnCount;
+      const toolCallCount = detail?.stats?.toolCallCount;
+
+      const summaryParts: string[] = [
+        managedCliRunning ? "漫游机后台进程运行中" : "当前无漫游机后台进程",
+      ];
+      if (activityState === "writing") {
+        summaryParts.push("目标对话正在输出回复");
+      } else if (activityState === "waiting_tool") {
+        summaryParts.push("目标对话正在执行工具");
+      } else if (targetActivityStatus === "idle") {
+        summaryParts.push("目标对话当前空闲");
+      } else if (targetItem.isNewConversation && !targetItem.targetConversationId) {
+        summaryParts.push("正在等待新会话落盘");
+      } else {
+        summaryParts.push("暂未读取到目标会话实时文件");
+      }
+      if (secondsSinceLastWrite !== undefined) {
+        summaryParts.push(
+          secondsSinceLastWrite < 60
+            ? `最近落盘 ${secondsSinceLastWrite} 秒前`
+            : `最近落盘 ${Math.floor(secondsSinceLastWrite / 60)} 分钟前`,
+        );
+      }
+      if (typeof turnCount === "number" && turnCount > 0) {
+        summaryParts.push(`共 ${turnCount} 轮`);
+      }
+
+      const probeResult: PeerStatusProbeResult = {
+        managedCliRunning,
+        ...(managedPid !== undefined ? { managedPid } : {}),
+        targetActivityStatus,
+        ...(activityState ? { activityState } : {}),
+        ...(secondsSinceLastWrite !== undefined ? { secondsSinceLastWrite } : {}),
+        ...(typeof turnCount === "number" ? { turnCount } : {}),
+        ...(typeof toolCallCount === "number" ? { toolCallCount } : {}),
+        summaryText: summaryParts.join("，"),
+      };
+      sendJson(res, 200, probeResult);
+    } else if (pathname === "/api/mailbox/reset-hops") {
+      const mailId = String(body.id || "").trim();
+      const triggerNow = body.triggerNow !== false;
+      let updated = await mailbox.resetTaskHops(mailId);
+      if (!triggerNow) {
+        sendJson(res, 200, { item: updated, handedToStandby: false, triggered: false });
+      } else if (mailbox.isTargetStandby(updated)) {
+        sendJson(res, 200, { item: updated, handedToStandby: true, triggered: true });
+      } else if (updated.targetConversationId) {
+        const inst = registry.getEnabledInstance(updated.targetSource);
+        const detail = await inst
+          ?.getConversation(updated.targetConversationId)
+          .catch(() => null);
+        const effectiveChannel = updated.targetClientChannel ?? detail?.clientChannel;
+        if (effectiveChannel && !registry.canWake(updated.targetSource, effectiveChannel)) {
+          throw new Error(
+            registry.capabilities(updated.targetSource).cannotWakeHint ||
+              "当前对话通道不支持后台直接唤醒",
+          );
+        }
+        const wakeable =
+          (registry.capabilities(updated.targetSource).wakeableChannels?.length ?? 0) > 0 &&
+          registry.pluginHost.hasPermission(updated.targetSource, "spawn_cli");
+        if (!wakeable) {
+          sendJson(res, 200, { item: updated, handedToStandby: false, triggered: false });
+        } else {
+          const cliRunner = async (mail: ContextMail) => {
+            const [cwd, extraEnv] = await Promise.all([
+              resolveMailWorkspaceCwd(registry, mail),
+              registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+            ]);
+            await executeCli(mail, {
+              cwd,
+              extraEnv,
+              host: registry.pluginHost,
+              probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
+            });
+          };
+          updated = await mailbox.startResume(mailId, cliRunner);
+          sendJson(res, 200, { item: updated, handedToStandby: false, triggered: true });
+        }
+      } else {
+        sendJson(res, 200, { item: updated, handedToStandby: false, triggered: false });
+      }
     } else if (pathname === "/api/mailbox/cancel") {
       sendJson(
         res,

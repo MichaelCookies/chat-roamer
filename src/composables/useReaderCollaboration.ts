@@ -8,7 +8,15 @@ import {
   saveConversationModelPref,
   useModelCatalog,
 } from "./useModelCatalog";
-import { enqueueAndRunMailbox, fetchActiveTasks, fetchLiveUpdate, resolveMailboxReview, updateMailbox } from "../lib/api";
+import {
+  enqueueAndRunMailbox,
+  fetchActiveTasks,
+  fetchLiveUpdate,
+  probeMailboxPeer,
+  resetMailboxTaskHops,
+  resolveMailboxReview,
+  updateMailbox,
+} from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
@@ -52,6 +60,8 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const selectedEffort = ref("");
   const selectedServiceTier = ref("");
   const runningTailIds = ref<Set<string>>(new Set());
+  const probeSummaries = ref<Record<string, string>>({});
+  const probingTailIds = ref<Set<string>>(new Set());
   let userTouchedConvModel = false;
 
   const restartConfirm = ref<{
@@ -121,11 +131,16 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     return liveStandbyWaiting.value || Boolean(sources.isConversationStandby(sourceId.value, detail.value.id, detail.value.cwd));
   });
 
+  const hasPausedHopTailItem = computed(() =>
+    tailPendingItems.value.some((item) => item.status === "paused_hop_limit"),
+  );
+
   const statusLabel = computed(() => {
     if (detail.value?.activityState === "writing") return "生成中";
     if (detail.value?.activityState === "waiting_tool") return "调用工具中";
     if (hasRunningTailItem.value) return "后台思考生成中";
     if (hasErrorTailItem.value) return "续跑待处理";
+    if (hasPausedHopTailItem.value) return "已达联动上限";
     if (isCurrentStandby.value) return "待命接收中";
     if (queuedStandbyItem.value) return "待启动自动待命";
     return "空闲";
@@ -342,6 +357,12 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       }
       return item.interruptedReason || item.lastError || "上次运行被中断，请先核对原会话后再决定是否手动重试或标记已完成";
     }
+    if (item.status === "paused_hop_limit") {
+      return (
+        item.waitReasonText ||
+        `已达连续联动上限（${item.hopCount}/${item.maxHops} 轮），确认后可重置继续`
+      );
+    }
     if (item.status === "queued" && item.lastError) return `上次运行失败：${item.lastError}`;
     if (isConversationRunning.value) return "当前正在生成中，本轮结束后将自动接力处理";
     if (canCliRunNow.value) return "点击「立即运行」直接唤醒继续处理";
@@ -421,6 +442,47 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       composerError.value = err instanceof Error ? err.message : String(err);
       return false;
     } finally {
+      composerBusy.value = false;
+      await sources.loadMailbox();
+    }
+  }
+
+  async function probeTailPeer(item: ContextMail) {
+    if (probingTailIds.value.has(item.id)) return;
+    probingTailIds.value = new Set([...probingTailIds.value, item.id]);
+    try {
+      const res = await probeMailboxPeer(item.id);
+      probeSummaries.value = { ...probeSummaries.value, [item.id]: res.summaryText };
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      const next = new Set(probingTailIds.value);
+      next.delete(item.id);
+      probingTailIds.value = next;
+    }
+  }
+
+  async function resetTailHops(item: ContextMail) {
+    openTailMenuId.value = null;
+    composerBusy.value = true;
+    clearComposerFeedback();
+    const triggerNow = canCliRunNow.value && !isConversationRunning.value;
+    if (triggerNow) runningTailIds.value = new Set([...runningTailIds.value, item.id]);
+    try {
+      const res = await resetMailboxTaskHops(item.id, triggerNow);
+      composerNotice.value = res.handedToStandby
+        ? "已重置联动轮次并转交当前待命对话继续处理。"
+        : res.triggered
+          ? "已重置联动轮次并在后台继续执行。"
+          : "已重置联动轮次，将在下次提问时带入。";
+    } catch (err) {
+      composerError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      if (triggerNow) {
+        const next = new Set(runningTailIds.value);
+        next.delete(item.id);
+        runningTailIds.value = next;
+      }
       composerBusy.value = false;
       await sources.loadMailbox();
     }
@@ -642,5 +704,6 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     tailPendingItems, visibleTailPendingItems, hiddenTailPendingCount, sendOptions, activeSendOption,
     stopCurrentStandby, removeComposerRef, connectCurrentClient, confirmRestartAction, submitComposer,
     isTailItemRunning, tailHintFor, copyTailItem, copyTailPullPrompt, runTailItem, resolveTailReview, cancelTailItem,
+    probeSummaries, probingTailIds, probeTailPeer, resetTailHops,
   };
 }

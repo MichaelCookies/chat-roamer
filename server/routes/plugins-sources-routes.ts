@@ -91,6 +91,10 @@ async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean
               : undefined,
           defaultMaxHops: typeof body.defaultMaxHops === "number" ? body.defaultMaxHops : undefined,
           preferredPort: typeof body.preferredPort === "number" ? body.preferredPort : undefined,
+          cliIdleTimeoutMin:
+            typeof body.cliIdleTimeoutMin === "number" ? body.cliIdleTimeoutMin : undefined,
+          cliHardTimeoutMin:
+            typeof body.cliHardTimeoutMin === "number" ? body.cliHardTimeoutMin : undefined,
         },
         baseUrl,
       );

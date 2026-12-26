@@ -37,6 +37,8 @@ const DEFAULT_PRIVACY: McpPrivacyPolicy = {
 
 export const DEFAULT_PREFERRED_PORT = 18180;
 export const DEFAULT_MAX_HOPS = 3;
+export const DEFAULT_CLI_IDLE_TIMEOUT_MIN = 30;
+export const DEFAULT_CLI_HARD_TIMEOUT_MIN = 180;
 
 export function createDefaultMcpConfig(): McpConfig {
   return {
@@ -44,13 +46,20 @@ export function createDefaultMcpConfig(): McpConfig {
     allowInjection: false,
     allowAutoWake: false,
     exposedSources: [],
-    // 直接启动新 CLI 任务需要显式勾选，旧配置也不自动增加这项权限。
-    enabledTools: ALL_MCP_TOOL_NAMES.filter(name => !["archive_create_conversation", "archive_rename_conversation", "archive_rename_project"].includes(name)),
+    // C2 契约：开启「允许 AI 助手之间互相发送消息」即默认放行全部跨助手工具，高级设置单工具勾选项仅作显式手动减法。
+    enabledTools: [...ALL_MCP_TOOL_NAMES],
     privacy: { ...DEFAULT_PRIVACY },
     defaultSendMode: "auto",
     defaultMaxHops: DEFAULT_MAX_HOPS,
     preferredPort: DEFAULT_PREFERRED_PORT,
+    cliIdleTimeoutMin: DEFAULT_CLI_IDLE_TIMEOUT_MIN,
+    cliHardTimeoutMin: DEFAULT_CLI_HARD_TIMEOUT_MIN,
   };
+}
+
+function normalizeTimeoutMin(raw: unknown, fallback: number): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw)) return fallback;
+  return raw >= 0 && raw <= 1440 ? raw : fallback;
 }
 
 function normalizeSendMode(
@@ -142,7 +151,7 @@ interface McpConfigFile extends McpConfig {
   schemaRevision?: number;
 }
 
-const CURRENT_SCHEMA_REVISION = 4;
+const CURRENT_SCHEMA_REVISION = 5;
 
 function createDefaultMcpConfigFile(): McpConfigFile {
   return { version: 1, schemaRevision: CURRENT_SCHEMA_REVISION, ...createDefaultMcpConfig() };
@@ -184,6 +193,17 @@ function parseMcpConfigFile(
   ) {
     enabledTools = [...enabledTools, "archive_cancel_task"];
   }
+  if (rev < 5 && enabledTools.includes("archive_enqueue_context")) {
+    for (const tool of [
+      "archive_create_conversation",
+      "archive_rename_conversation",
+      "archive_rename_project",
+    ] as const) {
+      if (!enabledTools.includes(tool)) {
+        enabledTools = [...enabledTools, tool];
+      }
+    }
+  }
   return {
     version: 1,
     schemaRevision: CURRENT_SCHEMA_REVISION,
@@ -211,6 +231,14 @@ function parseMcpConfigFile(
       parsed.preferredPort,
       defaultsFile.preferredPort,
     ),
+    cliIdleTimeoutMin: normalizeTimeoutMin(
+      parsed.cliIdleTimeoutMin,
+      defaultsFile.cliIdleTimeoutMin,
+    ),
+    cliHardTimeoutMin: normalizeTimeoutMin(
+      parsed.cliHardTimeoutMin,
+      defaultsFile.cliHardTimeoutMin,
+    ),
   };
 }
 
@@ -225,6 +253,8 @@ function cloneMcpConfig(cfg: McpConfig): McpConfig {
     defaultSendMode: cfg.defaultSendMode,
     defaultMaxHops: cfg.defaultMaxHops,
     preferredPort: cfg.preferredPort,
+    cliIdleTimeoutMin: cfg.cliIdleTimeoutMin,
+    cliHardTimeoutMin: cfg.cliHardTimeoutMin,
   };
 }
 
@@ -303,6 +333,34 @@ export class McpConfigStore {
               return patch.preferredPort;
             })()
           : current.preferredPort,
+      cliIdleTimeoutMin:
+        patch.cliIdleTimeoutMin !== undefined
+          ? (() => {
+              if (
+                typeof patch.cliIdleTimeoutMin !== "number" ||
+                !Number.isInteger(patch.cliIdleTimeoutMin) ||
+                patch.cliIdleTimeoutMin < 0 ||
+                patch.cliIdleTimeoutMin > 1440
+              ) {
+                throw new Error("空闲超时时长需为 0 至 1440 分钟的整数");
+              }
+              return patch.cliIdleTimeoutMin;
+            })()
+          : current.cliIdleTimeoutMin,
+      cliHardTimeoutMin:
+        patch.cliHardTimeoutMin !== undefined
+          ? (() => {
+              if (
+                typeof patch.cliHardTimeoutMin !== "number" ||
+                !Number.isInteger(patch.cliHardTimeoutMin) ||
+                patch.cliHardTimeoutMin < 0 ||
+                patch.cliHardTimeoutMin > 1440
+              ) {
+                throw new Error("总时长上限需为 0 至 1440 分钟的整数");
+              }
+              return patch.cliHardTimeoutMin;
+            })()
+          : current.cliHardTimeoutMin,
     }));
     return cloneMcpConfig(updated);
   }

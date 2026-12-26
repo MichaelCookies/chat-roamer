@@ -169,13 +169,6 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
       let targetClientChannel: "desktop" | "cli" | undefined;
       const effectiveMaxHops =
         typeof args.maxHops === "number" ? args.maxHops : config.defaultMaxHops;
-      if (
-        requestedMode === "run_now" &&
-        typeof args.hopCount === "number" &&
-        args.hopCount >= effectiveMaxHops
-      ) {
-        throw new Error("达到 maxHops，拒绝继续自动唤醒");
-      }
 
       const standbyWaiting = deps.mailbox.isTargetStandby(parsedTarget);
       const hasPendingReview = await deps.mailbox.hasUnresolvedReviewForTarget(parsedTarget);
@@ -237,63 +230,58 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
       let wakeSkippedReason: string | undefined;
       let wakeHint: string | undefined;
 
-      if (canAutoWakeCandidate) {
-        // 先预演链上实际 hopCount（若链已存在且达到 maxHops 则按请求类型拒绝或回退仅排队）
-        const existingChain =
-          typeof args.chainId === "string"
-            ? (await deps.mailbox.list()).filter((m) => m.chainId === args.chainId)
-            : [];
-        const chainLimit = existingChain.length
-          ? Math.min(effectiveMaxHops, ...existingChain.map((m) => m.maxHops))
-          : effectiveMaxHops;
-        const projectedHop = Math.max(
-          1,
-          typeof args.hopCount === "number" ? args.hopCount : 1,
-          ...existingChain.map((m) => m.hopCount + 1),
+      const existingChain =
+        typeof args.chainId === "string"
+          ? (await deps.mailbox.list()).filter((m) => m.chainId === args.chainId).reverse()
+          : [];
+      let lastResetIdx = -1;
+      for (let i = existingChain.length - 1; i >= 0; i--) {
+        if (existingChain[i].hopCount === 0) {
+          lastResetIdx = i;
+          break;
+        }
+      }
+      const activeChainWindow =
+        lastResetIdx >= 0 ? existingChain.slice(lastResetIdx) : existingChain;
+      const chainLimit = existingChain.length
+        ? Math.min(effectiveMaxHops, ...existingChain.map((m) => m.maxHops))
+        : effectiveMaxHops;
+      const projectedHop = Math.max(
+        1,
+        typeof args.hopCount === "number" ? args.hopCount : 1,
+        ...activeChainWindow.map((m) => m.hopCount + 1),
+      );
+      const reachedAutoHopLimit =
+        (requestedMode === "run_now" || storedMode === "wake_on_stop") &&
+        projectedHop >= chainLimit;
+
+      if (reachedAutoHopLimit) {
+        resultMail = await deps.mailbox.enqueue(
+          { ...enqueuePayload, deliveryMode: "wake_on_stop" },
+          "mcp",
         );
-        if (projectedHop >= chainLimit) {
-          if (requestedMode === "run_now") {
-            throw new Error("达到 maxHops，拒绝继续自动唤醒");
-          }
+        wakeSkippedReason = "hop_limit_reached";
+        wakeHint = "已达到该协作链的连续往返上限，消息已安全暂存在队列中等待用户在主程序确认继续。";
+      } else if (canAutoWakeCandidate) {
+        try {
+          resultMail = await deps.mailbox.enqueueAndStartRun(
+            enqueuePayload,
+            "mcp",
+            deps.wakeRunner,
+          );
+          autoWoke = resultMail.status === "running" || resultMail.status === "delivered";
+        } catch {
+          // 若同一瞬间已有后台运行，则回退为安全入队等待，不丢消息
           resultMail = await deps.mailbox.enqueue(enqueuePayload, "mcp");
-          wakeSkippedReason = "hop_limit_reached";
-          wakeHint = "已达到该协作链的 maxHops 上限，消息仅排队未自动唤醒。";
-        } else {
-          try {
-            resultMail = await deps.mailbox.enqueueAndStartRun(
-              enqueuePayload,
-              "mcp",
-              deps.wakeRunner,
-            );
-            autoWoke = true;
-          } catch {
-            // 若同一瞬间已有后台运行，则回退为安全入队等待，不丢消息
-            resultMail = await deps.mailbox.enqueue(enqueuePayload, "mcp");
-            wakeSkippedReason = "wake_conflict_fallback";
-            wakeHint = "目标会话正在执行其他后台任务，消息已入队等待当前任务结束后处理。";
-          }
+          wakeSkippedReason = "wake_conflict_fallback";
+          wakeHint = "目标会话正在执行其他后台任务，消息已入队等待当前任务结束后处理。";
         }
       } else {
-        if (requestedMode === "run_now") {
-          const existingChain =
-            typeof args.chainId === "string"
-              ? (await deps.mailbox.list()).filter((m) => m.chainId === args.chainId)
-              : [];
-          const chainLimit = existingChain.length
-            ? Math.min(effectiveMaxHops, ...existingChain.map((m) => m.maxHops))
-            : effectiveMaxHops;
-          const projectedHop = Math.max(
-            1,
-            typeof args.hopCount === "number" ? args.hopCount : 1,
-            ...existingChain.map((m) => m.hopCount + 1),
-          );
-          if (projectedHop >= chainLimit) {
-            throw new Error("达到 maxHops，拒绝继续自动唤醒");
-          }
-        }
         resultMail = await deps.mailbox.enqueue(enqueuePayload, "mcp");
-
-        if (standbyWaiting) {
+        if (resultMail.status === "paused_hop_limit") {
+          wakeSkippedReason = "hop_limit_reached";
+          wakeHint = "已达到该协作链的连续往返上限，消息已安全暂存在队列中等待用户在主程序确认继续。";
+        } else if (standbyWaiting) {
           wakeSkippedReason = "standby_already_waiting";
           wakeHint = "目标会话正在原地待命中，将立即自动认领该任务。";
         } else if (hasPendingReview) {

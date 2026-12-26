@@ -162,7 +162,10 @@ export function configRevision(action: string, plans: ConfigPlan[]) {
   return createHash("sha256").update(JSON.stringify([action, plans])).digest("hex");
 }
 
-export function commitPlans(plans: ConfigPlan[]) {
+export function commitPlans(
+  plans: ConfigPlan[],
+  options?: { backupDir?: string },
+) {
   const seenFiles = new Set<string>();
   for (const p of plans) {
     if (Buffer.byteLength(p.after, "utf8") > MAX_CONFIG_BYTES) {
@@ -183,12 +186,22 @@ export function commitPlans(plans: ConfigPlan[]) {
     }
   }
 
+  const isolatedBackupDir = options?.backupDir?.trim()
+    ? path.resolve(options.backupDir.trim())
+    : undefined;
+  if (isolatedBackupDir && changed.some((p) => p.exists)) {
+    fs.mkdirSync(isolatedBackupDir, { recursive: true });
+  }
+
   const backups = new Map<string, string>();
   for (const p of changed) {
     if (!p.exists) {
       fs.mkdirSync(path.dirname(p.writeFile), { recursive: true });
     } else {
-      const backup = `${p.writeFile}.chat-roamer.bak`;
+      const flatName = p.relative.replace(/[\\/]+/g, "__");
+      const backup = isolatedBackupDir
+        ? path.join(isolatedBackupDir, `${flatName}.bak`)
+        : `${p.writeFile}.chat-roamer.bak`;
       writeAtomic(backup, p.before);
       backups.set(p.relative, backup);
     }

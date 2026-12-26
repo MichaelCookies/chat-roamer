@@ -27,6 +27,8 @@ const props = withDefaults(
     queueOrder?: number;
     blockedQueuedCount?: number;
     hideSingleRun?: boolean;
+    probeSummary?: string;
+    probing?: boolean;
   }>(),
   {
     sourceUri: "",
@@ -35,6 +37,8 @@ const props = withDefaults(
     queueOrder: undefined,
     blockedQueuedCount: 0,
     hideSingleRun: false,
+    probeSummary: "",
+    probing: false,
   },
 );
 
@@ -47,6 +51,8 @@ const emit = defineEmits<{
   "refill-create": [];
   cancel: [];
   "abort-running": [];
+  "probe-peer": [];
+  "reset-hops": [];
   copy: [];
   "copy-pull": [];
   jump: [];
@@ -57,6 +63,7 @@ const confirmingDanger = ref(false);
 const confirmingRetry = ref(false);
 
 const needsReview = computed(() => isMailNeedsReview(props.item));
+const isPausedHopLimit = computed(() => props.item.status === "paused_hop_limit");
 const isQueued = computed(() => props.item.status === "queued" && !needsReview.value);
 const isBlockedByReview = computed(
   () => isQueued.value && props.item.waitReasonCode === "blocked_by_review",
@@ -107,12 +114,18 @@ const statusBadge = computed<{
       return { label: "新建中断，需确认", tone: "error" };
     }
     if (props.item.timeoutKind === "hard_cap") {
-      return { label: "运行满 90 分钟，需确认", tone: "error" };
+      return { label: "已达时长上限，需确认", tone: "error" };
     }
     if (props.item.timeoutKind === "idle") {
       return { label: "长时间无进展，需确认", tone: "error" };
     }
     return { label: "已暂停，需确认", tone: "error" };
+  }
+  if (isPausedHopLimit.value) {
+    return {
+      label: `已达上限（${props.item.hopCount}/${props.item.maxHops} 轮）`,
+      tone: "primary",
+    };
   }
   if (isQueued.value) {
     return {
@@ -168,7 +181,7 @@ const reviewNoticeText = computed(() => {
   const base =
     props.hintText ||
     (props.item.timeoutKind === "hard_cap"
-      ? "连续运行已达 90 分钟上限，已暂停等待。请先打开原对话确认是否已完成，避免重复执行。"
+      ? "连续运行已达设定时长上限，已暂停等待。请先打开原对话确认是否已完成，避免重复执行。"
       : "长时间没有新进展，已暂停等待。请先打开原对话确认结果，避免重复执行。");
   if (props.blockedQueuedCount > 0 && !base.includes("暂未发出")) {
     return `${base} 下方还有 ${props.blockedQueuedCount} 条消息暂未发出。`;
@@ -284,7 +297,7 @@ function handleRetryClick() {
       {{ cleanedBody }}
     </p>
 
-    <!-- 需确认或上次失败提示条 -->
+    <!-- 需确认、联动上限或探测诊断提示条 -->
     <UiAlert
       v-if="needsReview && reviewNoticeText"
       tone="error"
@@ -294,12 +307,32 @@ function handleRetryClick() {
       {{ reviewNoticeText }}
     </UiAlert>
     <UiAlert
+      v-else-if="isPausedHopLimit"
+      tone="info"
+      role="status"
+      class="pending-mail-alert"
+    >
+      {{
+        canRunNow
+          ? "回复内容已完整保留，确认继续后将重置本轮计数并立即发送。"
+          : "回复内容已完整保留，确认继续后将重置本轮计数。"
+      }}
+    </UiAlert>
+    <UiAlert
       v-else-if="hintText && hintIsError"
       tone="error"
       role="status"
       class="pending-mail-alert"
     >
       {{ hintText }}
+    </UiAlert>
+    <UiAlert
+      v-if="probeSummary"
+      tone="info"
+      role="status"
+      class="pending-mail-alert"
+    >
+      {{ probeSummary }}
     </UiAlert>
 
     <!-- 参考对话胶囊 -->
@@ -321,6 +354,15 @@ function handleRetryClick() {
       <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap">
         <UiButton variant="ghost" @click.stop="emit('preview')">
           查看全文
+        </UiButton>
+
+        <UiButton
+          v-if="!isHistory && (running || isQueued || isPausedHopLimit || needsReview)"
+          variant="ghost"
+          :disabled="busy || probing"
+          @click.stop="emit('probe-peer')"
+        >
+          {{ probing ? "探测中…" : "探测对方状态" }}
         </UiButton>
 
         <UiButton
@@ -368,7 +410,7 @@ function handleRetryClick() {
         </template>
 
         <!-- 撤销 / 放弃（二次确认） -->
-        <template v-if="(isQueued || needsReview) && !running && !isHistory">
+        <template v-if="(isQueued || isPausedHopLimit || needsReview) && !running && !isHistory">
           <UiButton
             variant="ghost"
             tone="danger"
@@ -418,6 +460,17 @@ function handleRetryClick() {
             @click.stop="emit('resolve-review', 'done')"
           >
             {{ blockedQueuedCount > 0 ? "确认已完成，继续下一条" : "确认已完成" }}
+          </UiButton>
+        </template>
+
+        <template v-else-if="isPausedHopLimit && !running">
+          <UiButton
+            variant="filled"
+            size="sm"
+            :disabled="busy"
+            @click.stop="emit('reset-hops')"
+          >
+            {{ canRunNow ? "重置本轮并立即运行" : "重置本轮继续等待" }}
           </UiButton>
         </template>
 

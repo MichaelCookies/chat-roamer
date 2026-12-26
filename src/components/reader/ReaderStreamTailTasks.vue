@@ -17,10 +17,14 @@ const props = defineProps<{
   externalOpenAction: ResolvedExternalOpenAction | null;
   isTailItemRunning: (item: ContextMail) => boolean;
   tailHintFor: (item: ContextMail) => string;
+  probeSummaries?: Record<string, string>;
+  probingIds?: ReadonlySet<string>;
 }>();
 
 const emit = defineEmits<{
   run: [item: ContextMail, retryReview: boolean];
+  resetHops: [item: ContextMail];
+  probePeer: [item: ContextMail];
   resolveReview: [item: ContextMail, action: "done" | "cancel"];
   cancel: [item: ContextMail];
   requestStop: [item: ContextMail];
@@ -84,6 +88,7 @@ function isErrorItem(item: ContextMail): boolean {
 
 function stateLabelFor(item: ContextMail): string {
   if (props.isTailItemRunning(item)) return "已发出";
+  if (item.status === "paused_hop_limit") return "待确认继续";
   if (isErrorItem(item)) return "未完成";
   return props.canCliRunNow ? "排队中" : "已存留言";
 }
@@ -166,6 +171,13 @@ function handleDanger(item: ContextMail) {
               查看指令
             </UiButton>
             <UiButton
+              variant="ghost"
+              :disabled="busy || Boolean(probingIds?.has(item.id))"
+              @click="emit('probePeer', item)"
+            >
+              {{ probingIds?.has(item.id) ? "探测中…" : "探测对方状态" }}
+            </UiButton>
+            <UiButton
               v-if="item.canAbort !== false"
               variant="ghost"
               tone="danger"
@@ -177,7 +189,7 @@ function handleDanger(item: ContextMail) {
           </div>
         </header>
         <p class="reader-inline-thinking-sub">
-          后台正在处理，生成完成后将自动写入当前对话正文
+          {{ probeSummaries?.[item.id] || "后台正在处理，生成完成后将自动写入当前对话正文" }}
         </p>
       </UiCard>
 
@@ -257,15 +269,29 @@ function handleDanger(item: ContextMail) {
           <UiIcon :name="canCliRunNow ? 'clock' : 'chat'" :size="16" class="reader-inline-note-icon" />
           <span>
             {{
-              canCliRunNow
-                ? tailHintFor(item)
-                : "已存入窗口留言，切回原窗口发任意消息即可自动带入"
+              probeSummaries?.[item.id] ||
+                (item.status === "paused_hop_limit"
+                  ? tailHintFor(item)
+                  : canCliRunNow
+                    ? tailHintFor(item)
+                    : "已存入窗口留言，切回原窗口发任意消息即可自动带入")
             }}
           </span>
         </div>
 
         <div class="reader-inline-actions">
-          <template v-if="!canCliRunNow">
+          <template v-if="item.status === 'paused_hop_limit'">
+            <UiButton
+              variant="filled"
+              size="sm"
+              :disabled="busy"
+              @click="emit('resetHops', item)"
+            >
+              <span>{{ canCliRunNow && !hasActiveSiblingRun ? "重置本轮并立即运行" : "重置本轮继续等待" }}</span>
+            </UiButton>
+          </template>
+
+          <template v-else-if="!canCliRunNow">
             <UiButton
               v-if="externalOpenAction"
               variant="tonal"
@@ -300,6 +326,14 @@ function handleDanger(item: ContextMail) {
               <span>复制正文</span>
             </UiButton>
           </template>
+
+          <UiButton
+            variant="ghost"
+            :disabled="busy || Boolean(probingIds?.has(item.id))"
+            @click="emit('probePeer', item)"
+          >
+            <span>{{ probingIds?.has(item.id) ? "探测中…" : "探测对方状态" }}</span>
+          </UiButton>
 
           <UiButton
             variant="ghost"

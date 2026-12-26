@@ -344,22 +344,28 @@ async function creationServer(t: TestContext, cliCreateRunner?: ArchiveHttpServe
   return { ...ctx, root, dataDir, profile, url, rpc, http, mcp, listTargets, mailbox: ctx.mcpGateway.mailbox };
 }
 
-test("MCP 新建需明确勾选，新装与旧配置均不自动扩权，开启后重启仍有效", async t => {
+test("C2 工具开关收敛：默认放行全部跨助手工具，高级设置可手动排除且重启后保持", async t => {
   const root = tempDir(t);
   const defaults = new McpConfigStore(root).getConfig().enabledTools;
-  assert.ok(!defaults.includes(createTool));
-  assert.ok(!defaults.includes("archive_rename_conversation"));
-  assert.ok(!defaults.includes("archive_rename_project"));
+  assert.ok(defaults.includes(createTool));
+  assert.ok(defaults.includes("archive_rename_conversation"));
+  assert.ok(defaults.includes("archive_rename_project"));
   const file = path.join(root, "mcp-config.json");
-  for (const enabledTools of [undefined, ["archive_enqueue_context", "archive_pull_context"]]) {
-    fs.writeFileSync(file, JSON.stringify({ version: 1, enabled: true, allowInjection: true, enabledTools }));
-    const store = new McpConfigStore(file);
-    const old = store.getConfig().enabledTools;
-    assert.ok(old.includes("archive_enqueue_context") && !old.includes(createTool));
-    assert.ok(!old.includes("archive_rename_conversation") && !old.includes("archive_rename_project"));
-    await store.updateConfig({ enabledTools: [...old, createTool] });
-    assert.deepEqual(new McpConfigStore(file).getConfig().enabledTools, [...old, createTool]);
-  }
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      schemaRevision: 5,
+      enabled: true,
+      allowInjection: true,
+      enabledTools: ["archive_enqueue_context", "archive_pull_context"],
+    }),
+  );
+  const store = new McpConfigStore(file);
+  const customized = store.getConfig().enabledTools;
+  assert.ok(customized.includes("archive_enqueue_context") && !customized.includes(createTool));
+  await store.updateConfig({ enabledTools: [...customized, createTool] });
+  assert.deepEqual(new McpConfigStore(file).getConfig().enabledTools, [...customized, createTool]);
 });
 
 test("HTTP 与 MCP 通过真实插件新建，模拟 CLI 收到隔离档案、模型和引用，提交 ID 后同一任务完成", async t => {
@@ -466,7 +472,12 @@ test("注入网关时 HTTP 与 MCP 无工程新建共用指定执行器，迟到
     replies = await Promise.all([http(input), mcp(input)]);
     assert.equal(getRunningTaskCount(), 2);
     assert.ok(fs.statSync(scratch).isDirectory());
-    assert.deepEqual(workspaces, [scratch, scratch]);
+    assert.equal(workspaces.length, 2);
+    assert.notEqual(workspaces[0], workspaces[1]);
+    assert.deepEqual(
+      new Set(workspaces.map(w => path.resolve(w))),
+      new Set(replies.map(r => path.resolve(scratch, r.item.id))),
+    );
     for (const reply of replies) {
       assert.deepEqual(Object.keys(reply), ["item"]);
       assert.equal(reply.item.status, "running");
@@ -663,7 +674,7 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
   );
   const migratedTools = new McpConfigStore(migratedFile).getConfig().enabledTools;
   assert.ok(migratedTools.includes("archive_task_status"));
-  assert.ok(!migratedTools.includes("archive_create_conversation"));
+  assert.ok(migratedTools.includes("archive_create_conversation"));
 
   const renamedCalls: Array<{ id: string; title: string }> = [];
   const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {

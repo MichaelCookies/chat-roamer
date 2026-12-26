@@ -25,6 +25,7 @@ import {
   UiInput,
   UiMenuItem,
   UiSegmented,
+  UiSelect,
   UiSettingGroup,
   UiStepper,
   UiSwitch,
@@ -324,6 +325,30 @@ const sendModeOptions: Array<{ id: SendModePreference; label: string }> = [
   { id: "next", label: "下次提问时附上" },
 ];
 
+const cliIdleTimeoutOptions = [
+  { value: "15", label: "15 分钟" },
+  { value: "30", label: "30 分钟（默认）" },
+  { value: "60", label: "60 分钟" },
+  { value: "0", label: "不自动限时" },
+];
+
+const cliHardTimeoutOptions = [
+  { value: "60", label: "1 小时" },
+  { value: "180", label: "3 小时（默认）" },
+  { value: "360", label: "6 小时" },
+  { value: "0", label: "不自动限时（仅手动停止）" },
+];
+
+function formatTimeoutOptionList(
+  current: number | undefined,
+  fallback: number,
+  presets: Array<{ value: string; label: string }>,
+): Array<{ value: string; label: string }> {
+  const val = String(current ?? fallback);
+  if (presets.some((opt) => opt.value === val)) return presets;
+  return [{ value: val, label: `${val} 分钟` }, ...presets];
+}
+
 const TOOL_LABELS: Record<McpToolName, { title: string; desc: string }> = {
   archive_list_sources: { title: "查看可用对话来源", desc: "列出当前已授权访问的对话数据源与目录状态" },
   archive_list_conversations: { title: "检索历史对话列表", desc: "按来源、关键字或工作区筛选近期对话记录" },
@@ -595,6 +620,38 @@ function formatShortTime(iso: string): string {
                 inc-label="增加次数上限"
                 :disabled="saving"
                 @update:model-value="(val) => stepMaxHops(val - (status!.config.defaultMaxHops ?? 3))"
+              />
+            </div>
+
+            <div class="settings-row settings-row--wrap">
+              <div class="settings-row-info">
+                <span class="settings-row-title">后台无新进展超时</span>
+                <span class="settings-row-desc">命令行输出与对话文件均无新活动超过该时长后自动暂停</span>
+              </div>
+              <UiSelect
+                :model-value="String(status.config.cliIdleTimeoutMin ?? 30)"
+                :options="formatTimeoutOptionList(status.config.cliIdleTimeoutMin, 30, cliIdleTimeoutOptions)"
+                variant="plain"
+                align="right"
+                label="后台无新进展超时"
+                :disabled="saving"
+                @update:model-value="(val) => applyPatch({ cliIdleTimeoutMin: Number(val) })"
+              />
+            </div>
+
+            <div class="settings-row settings-row--wrap">
+              <div class="settings-row-info">
+                <span class="settings-row-title">单次运行总时长上限</span>
+                <span class="settings-row-desc">单轮后台助手任务的最长运行时间</span>
+              </div>
+              <UiSelect
+                :model-value="String(status.config.cliHardTimeoutMin ?? 180)"
+                :options="formatTimeoutOptionList(status.config.cliHardTimeoutMin, 180, cliHardTimeoutOptions)"
+                variant="plain"
+                align="right"
+                label="单次运行总时长上限"
+                :disabled="saving"
+                @update:model-value="(val) => applyPatch({ cliHardTimeoutMin: Number(val) })"
               />
             </div>
           </UiSettingGroup>

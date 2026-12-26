@@ -13,6 +13,7 @@ import type {
   McpStdioLaunchSpec,
   ProcessProbeSnapshot,
 } from "../../shared/types";
+import { cleanupClientBridgeProcesses } from "./bridge-process-cleaner";
 import { resolveClientConnectionStatus } from "./client-connection-state";
 import type { EvaluatedClientSession } from "./mcp-session-tracker";
 import { builtinHost, type PluginHost } from "../../core/plugin-host";
@@ -747,12 +748,14 @@ export async function connectClientGlobal(
     connectOptions,
   );
   checkBridge(launch, action, true);
+  await cleanupClientBridgeProcesses(launch.dataDir, client);
   if (action === "install") {
     writeStagedMcpBridge(launch);
     writeWindowsHookWrapper(launch);
     clearClientFailure(launch.dataDir, client);
   }
-  const backups = Array.from(commitPlans(plans).values());
+  const backupDir = path.join(path.resolve(launch.dataDir), "backups", client);
+  const backups = Array.from(commitPlans(plans, { backupDir }).values());
   return {
     clients: await inspectClientConnections(root, host, {
       ...runtimeContext,
@@ -782,9 +785,11 @@ export async function declineClientRestartAndCleanup(
   backups: string[];
 }> {
   const root = configRoot("global", undefined, home);
+  await cleanupClientBridgeProcesses(launch.dataDir, client);
   const stdio = resolveMcpStdioLaunch(launch, client);
   const plans = await planEdits(host, client, root, "global", "uninstall", launch, endpoint, stdio);
-  const backups = Array.from(commitPlans(plans).values());
+  const backupDir = path.join(path.resolve(launch.dataDir), "backups", client);
+  const backups = Array.from(commitPlans(plans, { backupDir }).values());
 
   clearClientFailure(launch.dataDir, client);
 
@@ -876,7 +881,8 @@ export async function configureHooks(input: Record<string, unknown>, launch: Bri
   if (input.revision !== revision) throw new Error("配置或目标已变化，请重新预览");
   checkBridge(launch, action);
   if (action === "install") writeWindowsHookWrapper(launch);
-  const backups = commitPlans(plans);
+  const backupDir = path.join(path.resolve(launch.dataDir), "backups", input.harness);
+  const backups = commitPlans(plans, { backupDir });
   for (const [i, plan] of plans.entries()) view.files[i].backup = backups.get(plan.relative);
   return view;
 }

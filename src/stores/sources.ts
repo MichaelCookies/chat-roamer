@@ -30,6 +30,7 @@ import type {
 } from "../../shared/types";
 import { clearPluginIcon, refreshPluginIcon } from "../lib/plugin-icons";
 import {
+  clearMailboxHistory,
   declineClientRestartApp,
   fetchClientConnections,
   fetchMailbox,
@@ -401,6 +402,16 @@ export function useSourcesStore() {
   }) {
     const res = await stopMailboxStandby(body);
     await loadMailbox();
+    return res;
+  }
+
+  async function clearHistory() {
+    const res = await clearMailboxHistory();
+    if (state.mailboxView) {
+      state.mailboxView = { ...state.mailboxView, items: res.items };
+    } else {
+      await loadMailbox();
+    }
     return res;
   }
 
@@ -908,6 +919,7 @@ export function useSourcesStore() {
     loadMailbox,
     isConversationStandby,
     stopStandby,
+    clearHistory,
     loadClientConnections,
     connectClient,
     reconnectClient,

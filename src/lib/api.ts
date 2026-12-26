@@ -18,6 +18,7 @@ import type {
   McpCapabilitiesResponse,
   McpConfigPatch,
   McpStatusResponse,
+  PeerStatusProbeResult,
   PluginModelCatalogResponse,
   PluginPatch,
   PluginRemoveResponse,
@@ -241,6 +242,18 @@ export const mergeAndRunMailbox = (ids: string[]) =>
     ids,
     confirmed: true,
   });
+export const clearMailboxHistory = () =>
+  post<{ ok: boolean; removedCount: number; items: ContextMail[] }>(
+    "/api/mailbox/clear-history",
+    {},
+  );
+export const probeMailboxPeer = (id: string) =>
+  post<PeerStatusProbeResult>("/api/mailbox/probe-peer", { id });
+export const resetMailboxTaskHops = (id: string, triggerNow = true) =>
+  post<{ item: ContextMail; handedToStandby: boolean; triggered: boolean }>(
+    "/api/mailbox/reset-hops",
+    { id, triggerNow },
+  );
 export const stopMailboxStandby = (body: {
   targetSource: Harness;
   targetConversationId?: string;

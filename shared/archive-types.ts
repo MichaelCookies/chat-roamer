@@ -323,6 +323,10 @@ export interface McpConfig {
   defaultSendMode: SendModePreference;
   defaultMaxHops: number;
   preferredPort: number;
+  /** 后台 CLI 无新进展空闲超时（分钟，0 表示不自动限时，默认 30 分钟） */
+  cliIdleTimeoutMin: number;
+  /** 后台 CLI 单次运行总时长上限（分钟，0 表示不自动限时，默认 180 分钟 = 3 小时） */
+  cliHardTimeoutMin: number;
 }
 
 export interface McpConfigPatch {
@@ -335,6 +339,8 @@ export interface McpConfigPatch {
   defaultSendMode?: SendModePreference;
   defaultMaxHops?: number;
   preferredPort?: number;
+  cliIdleTimeoutMin?: number;
+  cliHardTimeoutMin?: number;
 }
 
 export interface McpEffectiveSourceSummary {

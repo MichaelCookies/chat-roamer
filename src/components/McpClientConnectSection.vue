@@ -432,7 +432,7 @@ function processStateLabel(info?: ClientConnectionStatus): string {
             :disabled="saving"
             @click="handleClientResync(item.id, item.name)"
           >
-            修复配置
+            {{ clients?.[item.id]?.viewStatus === "drifted" ? "更新配置" : "修复配置" }}
           </UiButton>
           <UiButton
             v-else-if="clients?.[item.id]?.primaryAction === 'reconnect'"
@@ -504,7 +504,12 @@ function processStateLabel(info?: ClientConnectionStatus): string {
               <span>重新同步配置</span>
             </UiMenuItem>
             <UiMenuItem
-              v-if="clients?.[item.id]?.canRestartClient"
+              v-if="
+                clients?.[item.id]?.canRestartClient &&
+                (clients?.[item.id]?.serverReloadMode !== 'config_change' ||
+                  clients?.[item.id]?.viewStatus === 'config_locked' ||
+                  clients?.[item.id]?.viewStatus === 'recovery_failed')
+              "
               :disabled="saving"
               @click="
                 openClientRestartDialog({

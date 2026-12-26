@@ -5,7 +5,7 @@ import type { ContextMail, MailReference, MailTimeoutKind } from "../shared/type
 import { MailboxStorage, type MutableMailboxState } from "./mailbox-storage";
 
 export const DAY = 86_400_000;
-export const RUN_LEASE_MS = 95 * 60_000;
+export const RUN_LEASE_MS = 25 * 3600_000;
 
 export function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -378,6 +378,9 @@ export abstract class MailboxRuns extends MailboxStorage {
       if (!created.targetConversationId) {
         throw new Error("CLI 续跑需要精确会话 ID");
       }
+      if (created.status === "paused_hop_limit") {
+        return created;
+      }
       const now = Date.now();
       this.assertNoActiveSibling(state.items, created, now);
       const idx = state.items.findIndex((m) => m.id === created.id);
@@ -394,6 +397,9 @@ export abstract class MailboxRuns extends MailboxStorage {
       state.items[idx] = running;
       return running;
     });
+    if (mail.status === "paused_hop_limit") {
+      return mail;
+    }
     this.spawnManagedExecution(mail, execute);
     return mail;
   }

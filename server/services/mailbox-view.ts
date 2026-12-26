@@ -205,7 +205,20 @@ export async function enrichMailboxItems(
           : "running_turn"
         : item.status);
     const canAbort =
-      item.status === "queued" || (item.status === "running" && liveSupRunning);
+      item.status === "queued" ||
+      item.status === "paused_hop_limit" ||
+      (item.status === "running" && liveSupRunning);
+
+    if (item.status === "paused_hop_limit") {
+      return {
+        ...item,
+        executionPhase: "paused_hop_limit",
+        canAbort,
+        waitReasonCode: "hop_limit",
+        waitReasonText: `已达连续联动上限（${item.hopCount}/${item.maxHops} 轮），确认后可重置继续`,
+        ...(progress ? { targetProgress: progress } : {}),
+      };
+    }
 
     if (item.status !== "queued") {
       return {

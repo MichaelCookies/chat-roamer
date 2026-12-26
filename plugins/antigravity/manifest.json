@@ -172,13 +172,11 @@
     ],
     "displayName": "Antigravity",
     "reloadPolicy": {
-      "terminateMode": "immediate_force",
-      "sweepInstallDir": true,
       "readySignal": "tools_list",
       "serverReloadMode": "config_change",
       "startupGraceMs": 25000,
-      "activatingHint": "正在启动 Antigravity 并挂载工具（约 10~15 秒），请等此处提示就绪后再发消息…",
-      "readyHint": "Antigravity 工具已挂载就绪，现在可以直接开始对话"
+      "activatingHint": "正在等待 Antigravity 同步工具列表（约 10~15 秒），请等此处提示就绪后再发消息…",
+      "readyHint": "Antigravity 工具已同步就绪，现在可以直接开始对话"
     }
   },
   "order": 3

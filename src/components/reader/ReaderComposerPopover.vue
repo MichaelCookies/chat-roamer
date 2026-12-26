@@ -43,6 +43,8 @@ const props = defineProps<{
   activeSendOption: SendOptionItem;
   isTailItemRunning: (item: ContextMail) => boolean;
   tailHintFor: (item: ContextMail) => string;
+  probeSummaries?: Record<string, string>;
+  probingIds?: ReadonlySet<string>;
 }>();
 
 const emit = defineEmits<{
@@ -62,6 +64,8 @@ const emit = defineEmits<{
   openGlobalQueue: [];
   preview: [title: string, subtitle: string, instructionText: string, references: MailReference[]];
   runTail: [item: ContextMail, retryReview?: boolean];
+  resetHops: [item: ContextMail];
+  probePeer: [item: ContextMail];
   resolveReview: [item: ContextMail, action: "done" | "cancel"];
   cancelTail: [item: ContextMail];
   requestStopItem: [item: ContextMail];
@@ -409,6 +413,8 @@ watch(
                   :busy="composerBusy"
                   :hint-text="tailHintFor(item)"
                   :source-uri="sourceUri"
+                  :probe-summary="probeSummaries?.[item.id]"
+                  :probing="Boolean(probingIds?.has(item.id))"
                   @preview="
                     emit(
                       'preview',
@@ -423,6 +429,8 @@ watch(
                       emit('preview', '参考对话内容预览', '以下内容附带 MCP 索引供目标助手按需读取', '', [refItem])
                   "
                   @run="emit('runTail', item)"
+                  @reset-hops="emit('resetHops', item)"
+                  @probe-peer="emit('probePeer', item)"
                   @retry-review="emit('runTail', item, true)"
                   @resolve-review="(action) => emit('resolveReview', item, action)"
                   @cancel="emit('cancelTail', item)"
@@ -531,6 +539,8 @@ watch(
                   :busy="composerBusy"
                   :hint-text="tailHintFor(item)"
                   :source-uri="sourceUri"
+                  :probe-summary="probeSummaries?.[item.id]"
+                  :probing="Boolean(probingIds?.has(item.id))"
                   @preview="
                     emit(
                       'preview',
@@ -545,6 +555,8 @@ watch(
                       emit('preview', '参考对话内容预览', '以下内容附带 MCP 索引供目标助手按需读取', '', [refItem])
                   "
                   @run="emit('runTail', item)"
+                  @reset-hops="emit('resetHops', item)"
+                  @probe-peer="emit('probePeer', item)"
                   @retry-review="emit('runTail', item, true)"
                   @resolve-review="(action) => emit('resolveReview', item, action)"
                   @cancel="emit('cancelTail', item)"

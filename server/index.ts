@@ -168,7 +168,7 @@ export function createArchiveHttpServerWithContext(
   const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
   const collabService = mcpGateway.collabService;
   const mailbox = collabService.mailbox;
-  const executeCli = collabService.cli.run.bind(collabService.cli);
+  const executeCli = collabService.executeCli.bind(collabService);
   const launch = resolveBridgeLaunch(options);
   const isIsolatedUserHome =
     path.resolve(userHome).toLowerCase() !== path.resolve(os.homedir()).toLowerCase();
@@ -263,7 +263,8 @@ export function createArchiveHttpServerWithContext(
   });
 
   server.once("listening", () => {
-    if (options.autoSyncClients !== false) {
+    // C1 契约：默认关闭启动静默修改外部客户端配置（仅做只读巡检标出 drifted，由用户显式点击修复/连接才写盘）
+    if (options.autoSyncClients === true) {
       const addr = server.address();
       const activePort = addr && typeof addr === "object" ? addr.port : port;
       const endpoint = `http://${bindAddress}:${activePort}/mcp`;

@@ -12,6 +12,53 @@ export interface MutableMailboxState {
   items: StoredCollabTask[];
 }
 
+export const HISTORY_RETENTION_MS = 30 * 24 * 3600_000;
+export const HISTORY_MAX_ITEMS = 100;
+
+function isTerminalHistoryTask(item: Pick<StoredCollabTask, "status">): boolean {
+  return item.status === "delivered" || item.status === "cancelled";
+}
+
+function resolveTerminalSettledMs(item: StoredCollabTask): number {
+  const raw = item.completedAt || item.deliveredAt || item.createdAt;
+  return typeof raw === "string" ? Date.parse(raw) : NaN;
+}
+
+/**
+ * 协作任务定量/定龄保留策略（C4）：
+ * - 进行中、待复核、达到联动上限待确认的任务永不被 TTL 淘汰；
+ * - 未认领的 queued 消息（含瞬态待命/结对握手控制消息）仍按其 expiresAt 自动过期；
+ * - 已完成/已取消终态历史不再按 24h expiresAt 蒸发，统一保留最近 30 天内最新 100 条。
+ */
+export function pruneMailboxItems(items: StoredCollabTask[], now: number): StoredCollabTask[] {
+  const terminalCandidates: Array<{ id: string; settledMs: number; index: number }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const m = items[i];
+    if (!isTerminalHistoryTask(m)) continue;
+    const settledMs = resolveTerminalSettledMs(m);
+    if (!Number.isFinite(settledMs) || now - settledMs > HISTORY_RETENTION_MS) continue;
+    terminalCandidates.push({ id: m.id, settledMs, index: i });
+  }
+  terminalCandidates.sort((a, b) => b.settledMs - a.settledMs || b.index - a.index);
+  const keptTerminalIds = new Set(
+    terminalCandidates.slice(0, HISTORY_MAX_ITEMS).map((entry) => entry.id),
+  );
+
+  return items.filter((m) => {
+    if (isTerminalHistoryTask(m)) {
+      return keptTerminalIds.has(m.id);
+    }
+    if (
+      m.status === "running" ||
+      m.status === "paused_hop_limit" ||
+      isMailNeedsReview(m)
+    ) {
+      return true;
+    }
+    return Date.parse(m.expiresAt) > now;
+  });
+}
+
 const STORED_TASK_ALLOWED_KEYS = new Set<string>([
   "id",
   "origin",
@@ -112,16 +159,10 @@ export class MailboxStorage {
       let result!: T;
       await this.store.update((current) => {
         const now = Date.now();
-        // isMailNeedsReview 同时保护旧版 queued 新建记录，迁移回调运行前不能按 TTL 清掉它。
-        const items = current.items.filter(
-          (m) =>
-            m.status === "running" ||
-            isMailNeedsReview(m) ||
-            Date.parse(m.expiresAt) > now,
-        );
+        const items = pruneMailboxItems(current.items, now);
         const state: MutableMailboxState = { items };
         result = change(state);
-        const sanitizedNext = state.items.map(sanitizeStoredCollabTask);
+        const sanitizedNext = pruneMailboxItems(state.items, now).map(sanitizeStoredCollabTask);
         const itemsSame =
           sanitizedNext.length === current.items.length &&
           sanitizedNext.every((m, i) => current.items[i] === m);

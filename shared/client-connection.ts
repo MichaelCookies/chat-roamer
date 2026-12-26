@@ -134,7 +134,8 @@ export type MailExecutionPhase =
   | "running_turn"
   | "delivered"
   | "cancelled"
-  | "needs_review";
+  | "needs_review"
+  | "paused_hop_limit";
 
 export interface MinimalClientViewEntry {
   harness: string;

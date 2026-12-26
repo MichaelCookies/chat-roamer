@@ -20,6 +20,7 @@ export interface CollabTaskServiceOptions {
   wakeRunner?: (item: ContextMail) => Promise<void>;
   canWakeSource?: (source: Harness) => boolean;
   allowAutoCallback?: () => boolean;
+  getCliTimeouts?: () => { idleTimeoutMs: number; hardTimeoutMs: number };
 }
 
 /**
@@ -36,13 +37,16 @@ export class CollabTaskService {
   readonly createCli: CliSupervisor;
   readonly wakeRunner: (item: ContextMail) => Promise<void>;
   readonly canWakeSource: (source: Harness) => boolean;
+  private readonly getCliTimeouts?: CollabTaskServiceOptions["getCliTimeouts"];
 
   constructor(options: CollabTaskServiceOptions) {
     this.registry = options.registry;
+    this.getCliTimeouts = options.getCliTimeouts;
     this.cli = options.cli ?? new CliSupervisor();
     this.cliCreateRunner = options.cliCreateRunner;
     this.createCli = new CliSupervisor((mail, opts) =>
       (this.cliCreateRunner ?? runCliCreate)(mail, {
+        ...this.getCliTimeouts?.(),
         host: this.registry.pluginHost,
         ...(opts ?? {}),
       }),
@@ -60,7 +64,7 @@ export class CollabTaskService {
             mail.targetConversationId,
           ),
         ]);
-        await this.cli.run(mail, {
+        await this.executeCli(mail, {
           cwd,
           extraEnv,
           host: this.registry.pluginHost,
@@ -105,11 +109,15 @@ export class CollabTaskService {
       input,
       origin,
       Boolean(this.cliCreateRunner),
+      this.getCliTimeouts?.(),
     );
   }
 
   executeCli(mail: ContextMail, options?: CliRunOptions): Promise<void> {
-    return this.cli.run(mail, options);
+    return this.cli.run(mail, {
+      ...this.getCliTimeouts?.(),
+      ...(options ?? {}),
+    });
   }
 
   getRunningTaskCount(): number {

@@ -59,8 +59,10 @@ test("唤醒链递增、防重入、到期清理与撤销", async (t) => {
   const first = await box.enqueue(message, "mcp");
   const relay = { ...message, chainId: first.chainId, hopCount: 1 };
   assert.equal((await box.enqueue(relay, "mcp")).hopCount, 2);
-  await assert.rejects(box.enqueue({ ...relay, maxHops: 10 }, "mcp"), /maxHops/);
-  await assert.rejects(box.enqueue({ ...message, hopCount: 3 }, "mcp"), /maxHops/);
+  const paused1 = await box.enqueue({ ...relay, maxHops: 10 }, "mcp");
+  assert.equal(paused1.status, "paused_hop_limit");
+  const paused2 = await box.enqueue({ ...message, hopCount: 3 }, "mcp");
+  assert.equal(paused2.status, "paused_hop_limit");
   assert.ok(await box.claim(target, "stop"));
   assert.equal(await box.claim(target, "stop"), null);
   const next = await box.claim(target, "user_prompt_submit");
@@ -68,12 +70,20 @@ test("唤醒链递增、防重入、到期清理与撤销", async (t) => {
   const cancelled = await box.enqueue(message, "web");
   await box.cancel(cancelled.id);
   assert.equal(await box.claim(target, "mcp"), null);
+  await box.cancel(paused1.id);
+  await box.cancel(paused2.id);
+  const queuedExpiring = await box.enqueue(message, "web");
   const file = path.join(dir, "mailbox.json");
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
-  data.items[0].expiresAt = new Date(0).toISOString();
+  // 终态记录超 30 天自动淘汰，待认领 queued 消息跨过 expiresAt 自动淘汰
+  data.items[0].completedAt = new Date(0).toISOString();
+  data.items[0].deliveredAt = new Date(0).toISOString();
+  const qEntry = data.items.find((it: { id: string }) => it.id === queuedExpiring.id);
+  qEntry.expiresAt = new Date(0).toISOString();
   fs.writeFileSync(file, JSON.stringify(data));
-  assert.equal((await box.list()).length, 2);
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).items.length, 2);
+  const remaining = await box.list();
+  assert.equal(remaining.some((it) => it.id === first.id), false);
+  assert.equal(remaining.some((it) => it.id === queuedExpiring.id), false);
 });
 
 test("CLI 在执行期间独占条目，失败保留，成功才标记送达", async (t) => {
@@ -314,7 +324,9 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
   const hop2 = await box.enqueue({ ...message, deliveryMode: "wake_on_stop" }, "mcp");
   assert.equal(hop2.chainId, seed.chainId);
   assert.equal(hop2.hopCount, 2);
-  await assert.rejects(box.enqueue({ ...message, deliveryMode: "wake_on_stop" }, "mcp"), /maxHops/);
+  const hop3 = await box.enqueue({ ...message, deliveryMode: "wake_on_stop" }, "mcp");
+  assert.equal(hop3.chainId, seed.chainId);
+  assert.equal(hop3.status, "paused_hop_limit");
 
   if (process.platform === "win32") {
     const binDir = path.join(dir, "npm-bin");
@@ -590,14 +602,13 @@ test("HTTP 接口 /api/clients/status、/api/clients/connect 与 /api/system/act
   });
   const url = await serve(t, server, dir);
 
-  // 空队列下，若 Codex 最近有活跃生成中的会话，active-tasks 必须如实返回 busy: true
+  // C3 防回归断言：空队列下，即使外部独立打开的 Codex 正在写会话文件，漫游机自身无托管任务也不得误报 busy: true
   const emptyQueueProbeRes = await fetch(`${url}/api/system/active-tasks`);
   assert.equal(emptyQueueProbeRes.status, 200);
   const emptyQueueProbe = (await emptyQueueProbeRes.json()) as ActiveTaskProbe;
   assert.equal(emptyQueueProbe.pendingQueueCount, 0);
-  assert.equal(emptyQueueProbe.busy, true);
-  assert.equal(emptyQueueProbe.runningConversations.length, 1);
-  assert.equal(emptyQueueProbe.runningConversations[0]?.id, activeThreadId);
+  assert.equal(emptyQueueProbe.busy, false);
+  assert.equal(emptyQueueProbe.runningConversations.length, 0);
 
   // Hook 预览必须使用注入的 userHome 与 dataDir，绝不落回真实用户主目录
   const hookPreviewRes = await fetch(`${url}/api/hooks/preview`, {
@@ -719,8 +730,8 @@ test("全局连接保留 CC-Switch 零字节硬链接，重新同步和卸载均
   assert.equal(entry(), undefined);
 });
 
-test("全局连接保留目录联接，在真实目录备份并合并空白 JSON", async (t) => {
-  const { home, config, hooks, mcp, connect } = connectionHome(t);
+test("全局连接保留目录联接，备份统一隔离在数据目录 backups 下并合并空白 JSON", async (t) => {
+  const { home, launch, config, hooks, mcp, connect } = connectionHome(t);
   const real = path.join(home, "dotfiles", "gemini");
   fs.mkdirSync(real, { recursive: true });
   fs.mkdirSync(path.dirname(config));
@@ -731,18 +742,19 @@ test("全局连接保留目录联接，在真实目录备份并合并空白 JSON
   assert.equal(installed.clients.antigravity.configured, true);
   assert.equal(installed.clients.antigravity.connected, false);
   assert.equal(installed.backups.length, 2);
-  for (const backup of installed.backups) assert.equal(path.dirname(backup), real);
+  const expectedBackupDir = path.join(path.resolve(launch.dataDir), "backups", "antigravity");
+  for (const backup of installed.backups) assert.equal(path.dirname(backup), expectedBackupDir);
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), "\uFEFF \r\n\t");
   assert.equal(fs.readFileSync(hooks, "utf8")[0], "\uFEFF");
   assert.equal(JSON.parse(fs.readFileSync(mcp, "utf8")).mcpServers["chat-roamer"].command, process.execPath);
   await connect("uninstall");
   assert.ok(fs.lstatSync(config).isSymbolicLink());
   assert.equal(fs.realpathSync.native(config), real);
-  assert.ok(fs.readdirSync(real).every((name) => !name.endsWith(".tmp")));
+  assert.ok(fs.readdirSync(real).every((name) => !name.endsWith(".tmp") && !name.endsWith(".bak")));
 });
 
 test("全局连接允许用户主目录外 dotfiles 目录联接，但拒绝悬空目录联接", async (t) => {
-  const { home, config, connect } = connectionHome(t);
+  const { home, launch, config, connect } = connectionHome(t);
   const outside = temporary(t);
   const externalFile = path.join(outside, "mcp_config.json");
   fs.writeFileSync(externalFile, "{}");
@@ -751,7 +763,10 @@ test("全局连接允许用户主目录外 dotfiles 目录联接，但拒绝悬�
   const installed = await connect("install");
   assert.equal(installed.clients.antigravity.configured, true);
   assert.equal(installed.clients.antigravity.connected, false);
-  assert.equal(installed.backups[0], path.join(outside, "mcp_config.json.chat-roamer.bak"));
+  assert.equal(
+    installed.backups[0],
+    path.join(path.resolve(launch.dataDir), "backups", "antigravity", ".gemini__config__mcp_config.json.bak"),
+  );
   assert.ok(JSON.parse(fs.readFileSync(externalFile, "utf8")).mcpServers["chat-roamer"]);
   await connect("uninstall");
   fs.unlinkSync(config);
@@ -759,8 +774,8 @@ test("全局连接允许用户主目录外 dotfiles 目录联接，但拒绝悬�
   await assert.rejects(() => connect("install"), /\.gemini\/config\/hooks\.json.*悬空/);
 });
 
-test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles 时保链，仅生成单一滚动备份并拒绝悬空", async (t) => {
-  const { home, config, hooks, mcp, connect } = connectionHome(t);
+test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles 时保链，仅在隔离备份目录生成单一滚动备份并拒绝悬空", async (t) => {
+  const { home, launch, config, hooks, mcp, connect } = connectionHome(t);
   const outside = temporary(t);
   fs.mkdirSync(config, { recursive: true });
   const real = path.join(home, "dotfiles");
@@ -783,7 +798,8 @@ test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles �
   const installed = await connect("install");
   assert.ok(installed.clients.antigravity.configured);
   assert.equal(installed.clients.antigravity.connected, false);
-  assert.ok(installed.backups.every((file) => path.dirname(file) === real && file.endsWith(".chat-roamer.bak")));
+  const expectedBackupDir = path.join(path.resolve(launch.dataDir), "backups", "antigravity");
+  assert.ok(installed.backups.every((file) => path.dirname(file) === expectedBackupDir && file.endsWith(".bak")));
   assert.match(fs.readFileSync(realHook, "utf8"), /hook-bridge\.(?:mjs|cmd)/);
   verify();
   assert.equal(JSON.parse(fs.readFileSync(alias, "utf8")).mcpServers["chat-roamer"].command, process.execPath);
@@ -793,7 +809,8 @@ test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles �
   assert.equal(fs.readlinkSync(hooks), realHook);
   assert.equal(fs.readlinkSync(mcp), realMcp);
   assert.deepEqual(JSON.parse(fs.readFileSync(realHook, "utf8")), {});
-  assert.equal(fs.readdirSync(real).filter((f) => f.includes(".chat-roamer.")).length, 2);
+  assert.equal(fs.readdirSync(real).filter((f) => f.endsWith(".bak")).length, 0);
+  assert.equal(fs.readdirSync(expectedBackupDir).filter((f) => f.endsWith(".bak")).length, 2);
   fs.unlinkSync(mcp);
   fs.symlinkSync(path.join(real, "missing"), mcp, "file");
   await assert.rejects(() => connect("install"), /mcp_config\.json.*悬空/);
@@ -838,7 +855,10 @@ test("工作区允许硬链接保 inode 写入，全局预览后内容变更须�
   const input = { harness: "antigravity", scope: "workspace", workspace };
   const wsPreview = await configureHooks(input, launch, "install", false, home);
   const wsCommitted = await configureHooks({ ...input, revision: wsPreview.revision }, launch, "install", true, home);
-  assert.ok(wsCommitted.files[0].backup?.endsWith(".chat-roamer.bak"));
+  assert.ok(
+    wsCommitted.files[0].backup?.startsWith(path.join(path.resolve(launch.dataDir), "backups", "antigravity")) &&
+      wsCommitted.files[0].backup?.endsWith(".bak"),
+  );
   verify();
   const global = { harness: "antigravity", scope: "global" };
   const { revision } = await configureHooks(global, launch, "install", false, home);
@@ -858,7 +878,10 @@ test("Codex 全局连接对共用的硬链接 TOML 只保留单一滚动备份�
   const verify = checkHardLinkPair(toml, alias);
   const installed = await connectClientGlobal("codex", launch, firstEndpoint, "install", home);
   assert.equal(installed.backups.length, 1);
-  assert.ok(installed.backups[0].endsWith(".chat-roamer.bak"));
+  assert.ok(
+    installed.backups[0].startsWith(path.join(path.resolve(launch.dataDir), "backups", "codex")) &&
+      installed.backups[0].endsWith(".bak"),
+  );
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), original);
   assert.ok(installed.clients.codex.configured);
   assert.equal(installed.clients.codex.connected, false);

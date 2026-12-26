@@ -582,8 +582,8 @@ export function formatCliExitError(
   return `${prefix}（退出码 ${code ?? "未知"}）${summary ? `：${summary}` : ""}`;
 }
 
-export const DEFAULT_CLI_IDLE_TIMEOUT_MS = 15 * 60_000;
-export const DEFAULT_CLI_HARD_TIMEOUT_MS = 90 * 60_000;
+export const DEFAULT_CLI_IDLE_TIMEOUT_MS = 30 * 60_000;
+export const DEFAULT_CLI_HARD_TIMEOUT_MS = 180 * 60_000;
 export const DEFAULT_CLI_ACTIVITY_POLL_MS = 15_000;
 
 export class TaskCancelledByUserError extends Error {
@@ -767,19 +767,16 @@ async function executeCliProcess(params: {
       ...(cwd ? { cwd } : {}),
       ...(env ? { env } : {}),
     });
-    const idleTimeoutMs = Math.max(
-      100,
-      options.idleTimeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS,
-    );
-    const hardTimeoutMs = Math.max(
-      idleTimeoutMs,
-      options.hardTimeoutMs ?? DEFAULT_CLI_HARD_TIMEOUT_MS,
-    );
+    const rawIdle = options.idleTimeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS;
+    const idleTimeoutMs = rawIdle <= 0 ? 0 : Math.max(100, rawIdle);
+    const rawHard = options.hardTimeoutMs ?? DEFAULT_CLI_HARD_TIMEOUT_MS;
+    const hardTimeoutMs =
+      rawHard <= 0 ? 0 : Math.max(idleTimeoutMs > 0 ? idleTimeoutMs : 100, rawHard);
     const activityPollMs = Math.max(
       50,
       Math.min(
         options.activityPollMs ?? DEFAULT_CLI_ACTIVITY_POLL_MS,
-        Math.max(50, Math.floor(idleTimeoutMs / 3)),
+        idleTimeoutMs > 0 ? Math.max(50, Math.floor(idleTimeoutMs / 3)) : DEFAULT_CLI_ACTIVITY_POLL_MS,
       ),
     );
 
@@ -842,7 +839,7 @@ async function executeCliProcess(params: {
     };
 
     const resetIdleTimer = () => {
-      if (finished || interrupted) return;
+      if (finished || interrupted || idleTimeoutMs <= 0) return;
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         const mins = Math.round(idleTimeoutMs / 60_000);
@@ -856,17 +853,19 @@ async function executeCliProcess(params: {
     };
 
     resetIdleTimer();
-    hardTimer = setTimeout(() => {
-      const mins = Math.round(hardTimeoutMs / 60_000);
-      const label =
-        mins >= 1
-          ? `连续运行已达 ${mins} 分钟上限，已自动暂停`
-          : "连续运行已达时长上限，已自动暂停";
-      interrupt(label, "hard_cap");
-    }, hardTimeoutMs);
-    hardTimer.unref();
+    if (hardTimeoutMs > 0) {
+      hardTimer = setTimeout(() => {
+        const mins = Math.round(hardTimeoutMs / 60_000);
+        const label =
+          mins >= 1
+            ? `连续运行已达 ${mins} 分钟上限，已自动暂停`
+            : "连续运行已达时长上限，已自动暂停";
+        interrupt(label, "hard_cap");
+      }, hardTimeoutMs);
+      hardTimer.unref();
+    }
 
-    if (options.probeActivityTimestamp) {
+    if (options.probeActivityTimestamp && idleTimeoutMs > 0) {
       const probe = options.probeActivityTimestamp;
       void probe()
         .then((ts) => {

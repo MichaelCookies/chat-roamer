@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveCliCommand, type CliSupervisor } from "../../core/cli-supervisor";
+import { resolveCliCommand, type CliRunOptions, type CliSupervisor } from "../../core/cli-supervisor";
 import { SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
 import type { ContextMail, SourceCapabilities } from "../../shared/types";
 import { harness, normalizeCwd, type ContextMailbox } from "./context-mailbox";
@@ -33,6 +34,36 @@ export function supportsCliCreate(caps: SourceCapabilities, scratch = false): bo
   );
 }
 
+const STALE_EMPTY_SCRATCH_TTL_MS = 24 * 3600_000;
+
+/**
+ * 仅回收超过 24 小时且完全为空（0 个文件/子项）的无工程临时子目录；
+ * 含任何用户产物的目录严格保留，并使用 fs.rmdirSync 在内核层杜绝误删非空目录。
+ */
+export function pruneEmptyStaleScratchDirs(sourceScratchBase: string, nowMs = Date.now()): number {
+  let removed = 0;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(sourceScratchBase, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const childDir = path.join(sourceScratchBase, entry.name);
+    try {
+      const stat = fs.statSync(childDir);
+      if (nowMs - stat.mtimeMs <= STALE_EMPTY_SCRATCH_TTL_MS) continue;
+      if (fs.readdirSync(childDir).length !== 0) continue;
+      fs.rmdirSync(childDir);
+      removed += 1;
+    } catch {
+      // 非空、正被占用或已移除时直接跳过
+    }
+  }
+  return removed;
+}
+
 /** HTTP 和 MCP 都交给同一个新建任务监督器，ID 绑定和结算由信箱负责。 */
 export async function createCliConversation(
   registry: SourcePluginRegistry,
@@ -41,6 +72,7 @@ export async function createCliConversation(
   input: Record<string, unknown>,
   origin: ContextMail["origin"],
   customRunner: boolean,
+  cliTimeouts?: Pick<CliRunOptions, "idleTimeoutMs" | "hardTimeoutMs">,
 ) {
   const host = registry.pluginHost;
   const targetSource = harness(input.targetSource, host);
@@ -55,10 +87,14 @@ export async function createCliConversation(
     throw new Error("存储档案标识无效");
   }
   const extraEnv = registry.resolveStorageProfileEnv(targetSource, input.targetStorageProfileId);
+  const taskId = randomUUID();
   let cwd: string;
   if (input.workspaceMode === "scratch") {
     if (!supportsCliCreate(caps, true)) throw new Error("当前助手暂不支持无工程临时聊天模式，请选择工程目录");
-    cwd = path.join(registry.dataDir, SCRATCH_WORKSPACE_DIRNAME, targetSource);
+    const sourceScratchBase = path.join(registry.dataDir, SCRATCH_WORKSPACE_DIRNAME, targetSource);
+    fs.mkdirSync(sourceScratchBase, { recursive: true });
+    pruneEmptyStaleScratchDirs(sourceScratchBase);
+    cwd = path.join(sourceScratchBase, taskId);
     fs.mkdirSync(cwd, { recursive: true });
   } else {
     if (input.workspaceMode !== undefined && input.workspaceMode !== "bound") throw new Error("工作区模式无效");
@@ -71,9 +107,16 @@ export async function createCliConversation(
     }
   }
   return mailbox.enqueueAndStartCreate(
-    { ...input, targetSource, targetCwd: cwd, targetClientChannel: "cli" },
+    { ...input, id: taskId, targetSource, targetCwd: cwd, targetClientChannel: "cli" },
     origin,
-    (mail, onConversationId) => supervisor.run(mail, { cwd, extraEnv, host, onConversationId }),
+    (mail, onConversationId) =>
+      supervisor.run(mail, {
+        ...cliTimeouts,
+        cwd,
+        extraEnv,
+        host,
+        onConversationId,
+      }),
   );
 }
 

@@ -106,9 +106,9 @@ function makeDummyMail(id: string): ContextMail {
   };
 }
 
-test("CLI default timeouts are 15m idle / 90m hard cap, and dual activity signals reset idle timer while respecting hard cap", async () => {
-  assert.equal(DEFAULT_CLI_IDLE_TIMEOUT_MS, 15 * 60_000);
-  assert.equal(DEFAULT_CLI_HARD_TIMEOUT_MS, 90 * 60_000);
+test("CLI default timeouts are 30m idle / 180m hard cap, and dual activity signals reset idle timer while respecting hard cap", async () => {
+  assert.equal(DEFAULT_CLI_IDLE_TIMEOUT_MS, 30 * 60_000);
+  assert.equal(DEFAULT_CLI_HARD_TIMEOUT_MS, 180 * 60_000);
 
   // 1. 持续输出 stdout 续命，越过 idleTimeoutMs 仍正常完成
   const dir1 = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-cli-stdout-"));

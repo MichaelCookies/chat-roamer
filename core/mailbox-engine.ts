@@ -3,7 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { isAutoClaimableMail, isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
 import type { ContextMail, HookEvent, MailTarget, StandbySessionInfo } from "../shared/types";
 import { transientIO } from "./atomic-json-store";
-import type { MutableMailboxState } from "./mailbox-storage";
+import { pruneMailboxItems, type MutableMailboxState } from "./mailbox-storage";
 import { DAY, MailboxRuns } from "./mailbox-runs";
 export { ExecutionInterrupted, isPidAlive } from "./mailbox-runs";
 import { builtinHost, type PluginHost } from "./plugin-host";
@@ -53,14 +53,7 @@ export class MailboxEngine extends MailboxRuns {
       await this.recoverStaleRunning({ now });
       items = this.store.readSync().data.items;
     }
-    if (
-      items.some(
-        (item) =>
-          item.status !== "running" &&
-          !isMailNeedsReview(item) &&
-          Date.parse(item.expiresAt) <= now,
-      )
-    ) {
+    if (pruneMailboxItems(items, now).length !== items.length) {
       return this.transaction(({ items: current }) => current.slice().reverse());
     }
     return items.slice().reverse();
@@ -155,25 +148,37 @@ export class MailboxEngine extends MailboxRuns {
       }
     }
     const chain = items.filter((m) => m.chainId === chainId);
+    let lastResetIdx = -1;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      if (chain[i].hopCount === 0) {
+        lastResetIdx = i;
+        break;
+      }
+    }
+    const activeChainWindow = lastResetIdx >= 0 ? chain.slice(lastResetIdx) : chain;
     const maxHops = chain.length
       ? Math.min(limit, ...chain.map((m) => m.maxHops))
       : limit;
     const hopCount =
       origin === "web"
         ? 0
-        : Math.max(1, hop, ...chain.map((m) => m.hopCount + 1));
-    if (deliveryMode === "wake_on_stop" && hopCount >= maxHops) {
-      throw new Error("达到 maxHops，拒绝继续停笔唤醒");
-    }
+        : Math.max(1, hop, ...activeChainWindow.map((m) => m.hopCount + 1));
+    const reachedHopLimit = deliveryMode === "wake_on_stop" && hopCount >= maxHops;
     if (
       items.length >= 1000 ||
       items.reduce((n, m) => n + m.content.length, content.length) > 4_000_000
     ) {
       throw new Error("信箱已满，请等待旧条目过期");
     }
+    const requestedId =
+      typeof input.id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.id) &&
+      !items.some((m) => m.id === input.id)
+        ? input.id.toLowerCase()
+        : randomUUID();
     const item: ContextMail = {
       ...address,
-      id: randomUUID(),
+      id: requestedId,
       content,
       deliveryMode,
       chainId,
@@ -188,7 +193,8 @@ export class MailboxEngine extends MailboxRuns {
       ...launchFields,
       createdAt: new Date().toISOString(),
       expiresAt: new Date(expires).toISOString(),
-      status: "queued",
+      status: reachedHopLimit ? "paused_hop_limit" : "queued",
+      ...(reachedHopLimit ? { executionPhase: "paused_hop_limit" as const } : {}),
     };
     items.push(item);
     return item;
@@ -326,6 +332,43 @@ export class MailboxEngine extends MailboxRuns {
     });
     this.notifyChanged();
     return out;
+  }
+
+  async clearHistory(): Promise<{ removedCount: number; items: ContextMail[] }> {
+    const out = await this.transaction((state) => {
+      const before = state.items.length;
+      state.items = state.items.filter(
+        (m) => m.status !== "delivered" && m.status !== "cancelled",
+      );
+      return {
+        removedCount: before - state.items.length,
+        items: state.items.slice().reverse(),
+      };
+    });
+    if (out.removedCount > 0) this.notifyChanged();
+    return out;
+  }
+
+  async resetTaskHops(id: string): Promise<ContextMail> {
+    const updated = await this.transaction((state) => {
+      const idx = state.items.findIndex((m) => m.id === id);
+      if (idx < 0) throw new Error("该任务不存在或已过期");
+      const current = state.items[idx];
+      if (current.status !== "paused_hop_limit" && current.status !== "queued") {
+        throw new Error("当前任务状态不支持重置轮次");
+      }
+      const next: ContextMail = {
+        ...current,
+        hopCount: 0,
+        status: "queued",
+        executionPhase: "queued",
+      };
+      state.items.splice(idx, 1);
+      state.items.push(next);
+      return next;
+    });
+    this.notifyChanged();
+    return updated;
   }
 
   resolveReview(id: string, action: "done" | "cancel") {

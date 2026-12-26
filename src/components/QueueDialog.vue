@@ -2,21 +2,11 @@
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
-import type {
-  ContextMail,
-  Harness,
-  MailReference,
-  MailTargetProgress,
-  StandbySessionInfo,
-} from "../../shared/types";
+import type { ContextMail, Harness, MailReference, MailTargetProgress, StandbySessionInfo } from "../../shared/types";
 import type { CreateConversationDraft } from "./collab/types";
-import { mergeAndRunMailbox, resolveMailboxReview, updateMailbox } from "../lib/api";
+import { mergeAndRunMailbox, probeMailboxPeer, resetMailboxTaskHops, resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
-import {
-  formatMailOriginLabel,
-  formatTargetProgressSummary,
-  resolveMailTargetTitle,
-} from "../lib/mail-display";
+import { formatMailOriginLabel, formatTargetProgressSummary, resolveMailTargetTitle } from "../lib/mail-display";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
 import { UiAlert, UiAvatar, UiButton, UiCard, UiDialog, UiIcon, UiSegmented } from "./ui";
@@ -47,6 +37,9 @@ const noticeMsg = ref("");
 const confirmingStandbyKey = ref("");
 const stopConfirmItem = ref<ContextMail | null>(null);
 const stopConfirmError = ref("");
+const clearHistoryConfirmOpen = ref(false);
+const probeSummaries = ref<Record<string, string>>({});
+const probingIds = ref<Set<string>>(new Set());
 const previewState = ref<{
   open: boolean;
   title: string;
@@ -254,14 +247,21 @@ const pendingGroups = computed<PendingConversationGroup[]>(() => {
       !blockedByReview &&
       g.runningItems.length === 0 &&
       Boolean(g.targetConversationId) &&
-      g.queuedItems.every((item) => canRunNow(item));
+      g.queuedItems.every((item) => item.status === "queued" && canRunNow(item));
+
+    const sourceName = sources.getPluginLabel(g.targetSource);
+    const rawTargetLabel = resolveMailTargetTitle(g.sample, (sourceId) => sources.getBucket(sourceId).items);
+    const targetLabel =
+      rawTargetLabel.toLowerCase().startsWith(`${sourceName.toLowerCase()} `)
+        ? rawTargetLabel.slice(sourceName.length).trim() || rawTargetLabel
+        : rawTargetLabel;
 
     list.push({
       key,
       targetSource: g.targetSource,
       targetConversationId: g.targetConversationId,
-      sourceName: sources.getPluginLabel(g.targetSource),
-      targetLabel: resolveMailTargetTitle(g.sample, (sourceId) => sources.getBucket(sourceId).items),
+      sourceName,
+      targetLabel,
       progressSummary: formatTargetProgressSummary(g.progress, {
         forceRunning: g.runningItems.length > 0,
       }),
@@ -334,16 +334,25 @@ function itemHintText(item: ContextMail): string {
       return item.interruptedReason || item.lastError || "新建对话中断，请确认后再处理";
     }
     if (item.timeoutKind === "hard_cap") {
-      return "连续运行已达 90 分钟上限，已自动暂停。请先打开原对话确认是否已完成，避免重复执行。";
+      return (
+        item.interruptedReason ||
+        "连续运行已达设定时长上限，已自动暂停。请先打开原对话确认是否已完成，避免重复执行。"
+      );
     }
     if (item.timeoutKind === "idle") {
-      return "超过 15 分钟没有新进展，已自动暂停。请先打开原对话确认结果，避免重复执行。";
+      return (
+        item.interruptedReason ||
+        "长时间没有新进展，已自动暂停。请先打开原对话确认结果，避免重复执行。"
+      );
     }
     return (
       item.interruptedReason ||
       item.lastError ||
       "上次运行被中断，请先打开原对话确认结果再决定是否重新发送。"
     );
+  }
+  if (item.status === "paused_hop_limit") {
+    return item.waitReasonText || `已达连续联动上限（${item.hopCount}/${item.maxHops} 轮），确认后可重置继续`;
   }
   if (item.status === "queued" && item.lastError) {
     return `上次发送失败：${item.lastError}`;
@@ -375,9 +384,14 @@ function canRunNow(item: ContextMail): boolean {
   if (item.isNewConversation && !item.targetConversationId) {
     return false;
   }
-  if ((item.status !== "queued" && !isMailNeedsReview(item)) || !item.targetConversationId) {
+  if (
+    item.status !== "queued" &&
+    item.status !== "paused_hop_limit" &&
+    !isMailNeedsReview(item)
+  ) {
     return false;
   }
+  if (!item.targetConversationId) return false;
   if (
     item.status === "queued" &&
     !isMailNeedsReview(item) &&
@@ -527,6 +541,60 @@ async function cancelItem(item: ContextMail) {
     await sources.loadMailbox();
   }
 }
+
+async function probePeerStatus(item: ContextMail) {
+  if (probingIds.value.has(item.id)) return;
+  probingIds.value = new Set([...probingIds.value, item.id]);
+  try {
+    const res = await probeMailboxPeer(item.id);
+    probeSummaries.value = { ...probeSummaries.value, [item.id]: res.summaryText };
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    const next = new Set(probingIds.value);
+    next.delete(item.id);
+    probingIds.value = next;
+  }
+}
+
+async function resetAndRunItem(item: ContextMail) {
+  busy.value = true;
+  clearFeedback();
+  const triggerNow = canRunNow(item);
+  if (triggerNow) runningIds.value = new Set([...runningIds.value, item.id]);
+  try {
+    const res = await resetMailboxTaskHops(item.id, triggerNow);
+    noticeMsg.value = res.handedToStandby
+      ? "已重置联动轮次并转交待命对话继续处理。"
+      : res.triggered
+        ? "已重置联动轮次并在后台立即继续运行。"
+        : "已重置联动轮次，将在原窗口下一次提问时带入。";
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    if (triggerNow) {
+      const next = new Set(runningIds.value);
+      next.delete(item.id);
+      runningIds.value = next;
+    }
+    busy.value = false;
+    await sources.loadMailbox();
+  }
+}
+
+async function confirmClearHistory() {
+  busy.value = true;
+  clearFeedback();
+  try {
+    const res = await sources.clearHistory();
+    clearHistoryConfirmOpen.value = false;
+    noticeMsg.value = `已清空 ${res.removedCount} 条历史记录。`;
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    busy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -545,6 +613,15 @@ async function cancelItem(item: ContextMail) {
           label="队列视图切换"
           tabular
         />
+        <UiButton
+          v-if="tab === 'history' && historyItems.length > 0"
+          variant="ghost"
+          tone="danger"
+          :disabled="busy"
+          @click="clearHistoryConfirmOpen = true"
+        >
+          清空历史记录
+        </UiButton>
       </div>
 
       <UiAlert
@@ -684,11 +761,14 @@ async function cancelItem(item: ContextMail) {
                     :busy="busy"
                     :hint-text="itemHintText(item)"
                     :blocked-queued-count="group.queuedItems.length"
+                    :probe-summary="probeSummaries[item.id]"
+                    :probing="probingIds.has(item.id)"
                     @preview="openPreview(item)"
                     @preview-ref="(refItem) => openPreview(item, [refItem], '')"
                     @retry-review="runItem(item, true)"
                     @resolve-review="(action) => resolveItemReview(item, action, group.queuedItems.length)"
                     @refill-create="refillCreateFromItem(item)"
+                    @probe-peer="probePeerStatus(item)"
                     @copy="copyItem(item)"
                     @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
                   />
@@ -706,9 +786,12 @@ async function cancelItem(item: ContextMail) {
                     :can-run-now="false"
                     :busy="busy"
                     :hint-text="itemHintText(item)"
+                    :probe-summary="probeSummaries[item.id]"
+                    :probing="probingIds.has(item.id)"
                     @preview="openPreview(item)"
                     @preview-ref="(refItem) => openPreview(item, [refItem], '')"
                     @abort-running="requestStopRunning(item)"
+                    @probe-peer="probePeerStatus(item)"
                     @copy="copyItem(item)"
                     @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
                   />
@@ -767,9 +850,13 @@ async function cancelItem(item: ContextMail) {
                     :can-run-now="canRunNow(item)"
                     :busy="busy"
                     :hint-text="itemHintText(item)"
+                    :probe-summary="probeSummaries[item.id]"
+                    :probing="probingIds.has(item.id)"
                     @preview="openPreview(item)"
                     @preview-ref="(refItem) => openPreview(item, [refItem], '')"
                     @run="runItem(item)"
+                    @reset-hops="resetAndRunItem(item)"
+                    @probe-peer="probePeerStatus(item)"
                     @cancel="cancelItem(item)"
                     @copy="copyItem(item)"
                     @copy-pull="copyPullPrompt(item)"
@@ -830,5 +917,20 @@ async function cancelItem(item: ContextMail) {
       @cancel="() => { if (!busy) { stopConfirmItem = null; stopConfirmError = ''; } }"
       @confirm="confirmStopRunning"
     />
+
+    <UiDialog
+      variant="confirm"
+      :open="clearHistoryConfirmOpen"
+      title="清空历史记录"
+      @close="() => { if (!busy) clearHistoryConfirmOpen = false; }"
+    >
+      <p class="active-task-confirm-desc md3e-tabular">
+        确定清空全部 {{ historyItems.length }} 条已完成与已取消的历史记录吗？进行中和等待发送的任务不会受影响。
+      </p>
+      <template #actions>
+        <UiButton variant="outlined" size="md" :disabled="busy" @click="clearHistoryConfirmOpen = false">取消</UiButton>
+        <UiButton variant="filled" tone="danger" size="md" :disabled="busy" @click="confirmClearHistory">确认清空</UiButton>
+      </template>
+    </UiDialog>
   </UiDialog>
 </template>

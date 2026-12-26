@@ -15,7 +15,8 @@ export function isPendingMail(
   return (
     item.status === "queued" ||
     item.status === "running" ||
-    item.status === "needs_review"
+    item.status === "needs_review" ||
+    item.status === "paused_hop_limit"
   );
 }
 
