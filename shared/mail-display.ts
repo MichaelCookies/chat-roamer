@@ -42,6 +42,8 @@ export function stripMarkdownForPreview(text: string): string {
     .replace(/\\([\\`*_{}[\]()#+\-.!])/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/gm, " ")
+    .replace(/\s*\|\s*/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -60,7 +62,7 @@ export function extractMailHeadline(content: string, maxLength = 68): string {
 }
 
 /**
- * 提取除首行主标题外的其余正文摘要，避免多行消息在卡片主标题和摘要第一行重复念两遍。
+ * 提取除首行主标题外的其余正文摘要，避免多行或单段长消息在卡片主标题和摘要中重复渲染相同前缀。
  */
 export function extractMailRestExcerpt(content: string, headlineMaxLength = 68): string {
   const lines = content
@@ -69,9 +71,56 @@ export function extractMailRestExcerpt(content: string, headlineMaxLength = 68):
     .filter(Boolean);
   if (lines.length === 0) return "";
   if (lines.length === 1) {
-    return lines[0].length > headlineMaxLength ? lines[0] : "";
+    if (lines[0].length <= headlineMaxLength) return "";
+    const remainder = lines[0].slice(headlineMaxLength - 1).trimStart();
+    return remainder ? `…${remainder}` : "";
   }
   return lines.slice(1).join(" ");
+}
+
+/**
+ * 消除会话卡片/主从列表中“自动取首句作标题、下方摘要又把同一句原样复读一遍”的视觉冗余。
+ */
+export function deduplicatePreviewAgainstTitle(title: string, preview?: string): string {
+  const cleanPreview = stripMarkdownForPreview(preview || "");
+  if (!cleanPreview) return "";
+  const cleanTitle = stripMarkdownForPreview(title || "")
+    .replace(/(?:\.{2,}|…)+$/u, "")
+    .trim();
+  if (!cleanTitle) return cleanPreview;
+
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[\s_.,，。!！?？:：;；、"'“”‘’()（）[\]【】\-—]+/gu, "");
+
+  const normTitle = normalize(cleanTitle);
+  const cleanPreviewHead = cleanPreview.replace(/(?:\.{2,}|…)+$/u, "").trim();
+  const normPreviewHead = normalize(cleanPreviewHead);
+  if (!normPreviewHead) return "";
+  if (!normTitle) return cleanPreview;
+
+  if (normPreviewHead === normTitle || normTitle.startsWith(normPreviewHead)) {
+    return "";
+  }
+
+  if (normPreviewHead.startsWith(normTitle) && normTitle.length >= 6) {
+    let matchedNorm = 0;
+    let cutIdx = 0;
+    while (cutIdx < cleanPreview.length && matchedNorm < normTitle.length) {
+      const chNorm = normalize(cleanPreview[cutIdx]);
+      if (chNorm) matchedNorm += chNorm.length;
+      cutIdx += 1;
+    }
+    const tail = cleanPreview
+      .slice(cutIdx)
+      .replace(/^[\s.,，。!！?？:：;；、\-—…]+/u, "")
+      .trim();
+    if (normalize(tail.replace(/(?:\.{2,}|…)+$/u, "")).length <= 6) return "";
+    return `…${tail}`;
+  }
+
+  return cleanPreview;
 }
 
 /**

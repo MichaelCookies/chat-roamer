@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SourcePluginSummary } from "../../../shared/types";
-import { UiButton, UiCheckbox, UiFileTrigger, UiIcon, UiIconButton, UiNavItem } from "../ui";
+import { UiButton, UiFileTrigger, UiIcon, UiIconButton, UiNavItem } from "../ui";
 
 export interface WorkspaceRailGroup {
   id: string;
@@ -124,18 +124,19 @@ function onFilesChanged(files: FileList | null) {
           </div>
         </div>
 
-        <UiCheckbox
+        <UiNavItem
           v-if="plugin.capabilities.supportsCliScope"
-          variant="compact-filter"
-          :model-value="includeCli"
-          class="overview-rail-cli-check filter-cli-checkbox"
-          :class="{ 'is-checked': includeCli }"
+          variant="rail"
+          :active="includeCli"
+          :aria-pressed="includeCli"
+          class="overview-rail-cli-chip"
           title="切换是否在统计与列表中包含 CLI 会话"
-          @update:model-value="emit('update:includeCli', $event)"
+          @click="emit('update:includeCli', !includeCli)"
         >
-          <span class="overview-rail-item-label">{{ plugin.capabilities.cliScopeLabel || "包含 CLI 会话" }}</span>
+          <UiIcon name="terminal" :size="15" />
+          <span class="overview-rail-item-label">含 CLI 会话</span>
           <span v-if="cliCount > 0" class="overview-rail-item-count md3e-tabular">{{ cliCount }}</span>
-        </UiCheckbox>
+        </UiNavItem>
       </div>
 
       <div class="overview-rail-scroll-body">

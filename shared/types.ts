@@ -125,6 +125,66 @@ export interface SourceCapabilities {
   supportsProjectRename?: boolean;
 }
 
+export type WorkbenchShellPreset =
+  | "split-timeline"
+  | "split-tree"
+  | "gallery-archive";
+
+export type WorkbenchListItemStyle =
+  | "compact-code"
+  | "editorial-card"
+  | "conversational"
+  | "agent-trajectory";
+
+export type WorkbenchReaderHeaderStyle =
+  | "compact-inline"
+  | "document-brief"
+  | "trajectory-strip";
+
+export type WorkbenchOutlinePlacement =
+  | "right-rail"
+  | "dock-popover";
+
+export type WorkbenchGroupingMode = "time" | "workspace" | "flat";
+
+export interface PluginWorkbenchManifest {
+  shellPreset?: WorkbenchShellPreset;
+  listItemStyle?: WorkbenchListItemStyle;
+  readerHeaderStyle?: WorkbenchReaderHeaderStyle;
+  outlinePlacement?: WorkbenchOutlinePlacement;
+  defaultGrouping?: WorkbenchGroupingMode;
+  defaultMasterPaneOpen?: boolean;
+}
+
+export type ResolvedPluginWorkbench = Required<PluginWorkbenchManifest>;
+
+export const DEFAULT_PLUGIN_WORKBENCH: ResolvedPluginWorkbench = Object.freeze({
+  shellPreset: "split-timeline",
+  listItemStyle: "conversational",
+  readerHeaderStyle: "compact-inline",
+  outlinePlacement: "right-rail",
+  defaultGrouping: "time",
+  defaultMasterPaneOpen: true,
+});
+
+export function resolvePluginWorkbench(
+  raw?: PluginWorkbenchManifest | null,
+): ResolvedPluginWorkbench {
+  return {
+    shellPreset: raw?.shellPreset ?? DEFAULT_PLUGIN_WORKBENCH.shellPreset,
+    listItemStyle: raw?.listItemStyle ?? DEFAULT_PLUGIN_WORKBENCH.listItemStyle,
+    readerHeaderStyle:
+      raw?.readerHeaderStyle ?? DEFAULT_PLUGIN_WORKBENCH.readerHeaderStyle,
+    outlinePlacement:
+      raw?.outlinePlacement ?? DEFAULT_PLUGIN_WORKBENCH.outlinePlacement,
+    defaultGrouping: raw?.defaultGrouping ?? DEFAULT_PLUGIN_WORKBENCH.defaultGrouping,
+    defaultMasterPaneOpen:
+      typeof raw?.defaultMasterPaneOpen === "boolean"
+        ? raw.defaultMasterPaneOpen
+        : DEFAULT_PLUGIN_WORKBENCH.defaultMasterPaneOpen,
+  };
+}
+
 export interface SourcePluginSummary {
   id: SourceId;
   name: string;
@@ -141,6 +201,7 @@ export interface SourcePluginSummary {
   defaultDirHint: string;
   dirExists: boolean;
   capabilities: SourceCapabilities;
+  workbench?: ResolvedPluginWorkbench;
 }
 
 export type PluginKind = "source" | "exporter";
@@ -194,6 +255,7 @@ export interface PluginPackageSummary {
   defaultDirHint?: string;
   dirExists?: boolean;
   storage?: PluginStorageManifest;
+  workbench?: PluginWorkbenchManifest;
   sourceCapabilities?: SourceCapabilities;
   capabilities?: SourceCapabilities | ExporterSpecManifest;
   exporterSpec?: ExporterSpecManifest;

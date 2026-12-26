@@ -4,7 +4,16 @@
     height: 100dvh;
     overflow: hidden;
     display: flex;
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .app-workspace-column {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
   .app-main {
     flex: 1 1 auto;
@@ -45,7 +54,7 @@
     padding-block: 20px 36px;
   }
   .page-main:has(.reader-shell) {
-    padding-bottom: 16px;
+    padding-bottom: 0;
   }
   @media (min-width: 1100px) {
     .app-main:has(.overview-workspace-shell) {
@@ -129,6 +138,7 @@
   }
   [data-desktop-shell="win32"] .brand,
   [data-desktop-shell="win32"] .header-back-btn,
+  [data-desktop-shell="win32"] .reader-export-flyout,
   [data-desktop-shell="win32"] .source-switcher-wrap,
   [data-desktop-shell="win32"] .header-search-pill,
   [data-desktop-shell="win32"] .header-dock,
@@ -231,8 +241,14 @@
   .header-back-btn:hover {
     background-color: var(--m3-surface-container-highest);
   }
-  .source-switcher-wrap {
-    position: relative;
+  .header-context-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--m3-on-surface);
+    background-color: transparent;
+    padding: 0 4px;
+    white-space: nowrap;
     flex-shrink: 0;
   }
   .header-soft-pill {
@@ -648,23 +664,24 @@
         var(--m3-motion-effect-fast);
   }
   .header-mcp-btn.is-off {
-    background-color: color-mix(in srgb, var(--m3-error) 12%, transparent);
-    color: var(--m3-error);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+    color: var(--m3-on-surface-variant);
   }
   .header-mcp-btn.is-off:hover {
-    background-color: color-mix(in srgb, var(--m3-error) 18%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
+    color: var(--m3-on-surface);
   }
   .header-mcp-btn.is-off:active {
-    background-color: color-mix(in srgb, var(--m3-error) 24%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off {
-    background-color: color-mix(in srgb, var(--m3-error) 18%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off:hover {
-    background-color: color-mix(in srgb, var(--m3-error) 25%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off:active {
-    background-color: color-mix(in srgb, var(--m3-error) 31%, transparent);
+    background-color: color-mix(in srgb, var(--m3-on-surface) 20%, transparent);
   }
   .header-mcp-btn.is-on {
     background-color: color-mix(in srgb, var(--m3-success) 13%, transparent);

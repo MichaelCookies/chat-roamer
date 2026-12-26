@@ -1,17 +1,23 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
+import { deduplicatePreviewAgainstTitle } from "../../../shared/mail-display";
 import { isScratchConversation } from "../../../shared/scratch-workspace";
 import type { ConversationSummary } from "../../../shared/types";
 import { formatDateRange } from "../../lib/format";
 import type { ReadingProgressEntry } from "../../lib/progress";
 import { UiBadge, UiCard, UiIcon, UiIconButton } from "../ui";
 
-defineProps<{
+const props = defineProps<{
   item: ConversationSummary;
   progress: ReadingProgressEntry | null;
   workspaceAlias?: string;
   canRenameConversation?: boolean;
 }>();
+
+const distinctPreview = computed(() =>
+  deduplicatePreviewAgainstTitle(props.item.title, props.item.preview),
+);
 
 const emit = defineEmits<{
   toggleStar: [source: string, id: string];
@@ -74,7 +80,7 @@ function formatCwdShort(item: ConversationSummary): string {
 
       <div
         v-if="item.cwd || item.isScratchWorkspace || item.gitBranch"
-        class="codex-cwd-line"
+        class="card-workspace-line"
         :class="{ 'is-scratch': isScratchConversation(item) }"
         :title="isScratchConversation(item) ? '不绑定本地代码仓库的临时会话' : (item.cwd || item.gitBranch)"
       >
@@ -89,7 +95,7 @@ function formatCwdShort(item: ConversationSummary): string {
         </template>
       </div>
 
-      <p v-if="item.preview" class="conversation-card-preview">{{ item.preview }}</p>
+      <p v-if="distinctPreview" class="conversation-card-preview">{{ distinctPreview }}</p>
 
       <div
         v-if="item.storageProfileLabel || item.archived || (item.threadKind && item.threadKind !== 'user') || item.meta.tags.length > 0"

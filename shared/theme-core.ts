@@ -58,8 +58,9 @@ export type MotionPresetName =
 export type ThemeCraftColorKey = (typeof THEME_CRAFT_COLOR_KEYS)[number];
 export type ThemeCraftModeColors = Record<ThemeCraftColorKey, string>;
 
-export type ThemeSurfaceMaterial = "mica" | "tonal" | "flat";
+export type ThemeSurfaceMaterial = "mica" | "tonal" | "flat" | "immersive";
 export type ThemeControlChrome = "fluent" | "md3";
+export type ThemeNavChrome = "rail-compact" | "rail-pill";
 export type ThemeHeaderChrome = "elevated" | "seamless";
 export type ThemeTurnLayout = "cards" | "bubble-stream";
 export type ThemeSettingsLayout = "separated" | "grouped";
@@ -72,12 +73,15 @@ export interface CraftTokens {
   surfaceStyle: SurfaceStyleId;
   surfaceMaterial: ThemeSurfaceMaterial;
   controlChrome: ThemeControlChrome;
+  navChrome: ThemeNavChrome;
   borderWidth: number;
   controlRadius: number;
   searchRadius: number;
   flyoutRadius: number;
   backdropBlur: number;
   cardOpacity: number;
+  specularRimStrength: number;
+  ambientGlowStrength: number;
   progressTrackHeight: number;
   headerChrome: ThemeHeaderChrome;
   turnLayout: ThemeTurnLayout;
@@ -92,12 +96,15 @@ export interface CraftSeedSpec {
   surfaceStyle?: SurfaceStyleId;
   surfaceMaterial?: ThemeSurfaceMaterial;
   controlChrome?: ThemeControlChrome;
+  navChrome?: ThemeNavChrome;
   borderWidth?: number;
   controlRadius?: number;
   searchRadius?: number;
   flyoutRadius?: number;
   backdropBlur?: number;
   cardOpacity?: number;
+  specularRimStrength?: number;
+  ambientGlowStrength?: number;
   progressTrackHeight?: number;
   headerChrome?: ThemeHeaderChrome;
   turnLayout?: ThemeTurnLayout;
@@ -603,12 +610,15 @@ export function styleDefaults(
         surfaceStyle: styleId,
         surfaceMaterial: "tonal" as ThemeSurfaceMaterial,
         controlChrome: "md3" as ThemeControlChrome,
+        navChrome: "rail-pill" as ThemeNavChrome,
         borderWidth: 0,
         controlRadius: 9999,
         searchRadius: 9999,
         flyoutRadius: 20,
         backdropBlur: 0,
         cardOpacity: 100,
+        specularRimStrength: 0,
+        ambientGlowStrength: 0,
         progressTrackHeight: 10,
         headerChrome: "elevated" as ThemeHeaderChrome,
         turnLayout: "cards" as ThemeTurnLayout,
@@ -629,12 +639,15 @@ export function styleDefaults(
       surfaceStyle: styleId,
       surfaceMaterial: "mica" as ThemeSurfaceMaterial,
       controlChrome: "fluent" as ThemeControlChrome,
+      navChrome: "rail-compact" as ThemeNavChrome,
       borderWidth: 1,
       controlRadius: 4,
       searchRadius: 9999,
       flyoutRadius: 8,
       backdropBlur: 24,
       cardOpacity: 74,
+      specularRimStrength: 12,
+      ambientGlowStrength: 6,
       progressTrackHeight: 1,
       headerChrome: "seamless" as ThemeHeaderChrome,
       turnLayout: "bubble-stream" as ThemeTurnLayout,
@@ -1020,16 +1033,27 @@ function mergeCraftTokens(
   override: CraftSeedSpec | undefined,
   surfaceStyle: SurfaceStyleId,
 ): CraftTokens {
+  const resolvedMaterial = override?.surfaceMaterial ?? defaults.surfaceMaterial;
+  const resolvedChrome = override?.controlChrome ?? defaults.controlChrome;
+  const defaultSpecular =
+    resolvedMaterial === "immersive" ? 28 : resolvedMaterial === "mica" ? 12 : 0;
+  const defaultAmbient =
+    resolvedMaterial === "immersive" ? 22 : resolvedMaterial === "mica" ? 6 : 0;
   return {
     surfaceStyle,
-    surfaceMaterial: override?.surfaceMaterial ?? defaults.surfaceMaterial,
-    controlChrome: override?.controlChrome ?? defaults.controlChrome,
+    surfaceMaterial: resolvedMaterial,
+    controlChrome: resolvedChrome,
+    navChrome:
+      override?.navChrome ??
+      (resolvedChrome === "md3" ? "rail-pill" : "rail-compact"),
     borderWidth: override?.borderWidth ?? defaults.borderWidth,
     controlRadius: override?.controlRadius ?? defaults.controlRadius,
     searchRadius: override?.searchRadius ?? defaults.searchRadius,
     flyoutRadius: override?.flyoutRadius ?? defaults.flyoutRadius,
     backdropBlur: override?.backdropBlur ?? defaults.backdropBlur,
     cardOpacity: override?.cardOpacity ?? defaults.cardOpacity,
+    specularRimStrength: override?.specularRimStrength ?? defaultSpecular,
+    ambientGlowStrength: override?.ambientGlowStrength ?? defaultAmbient,
     progressTrackHeight:
       override?.progressTrackHeight ?? defaults.progressTrackHeight,
     headerChrome: override?.headerChrome ?? defaults.headerChrome,
@@ -1305,9 +1329,11 @@ export function defineFluent2Theme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
 
 export function resolveThemeCapabilityAttrs(theme: Md3eThemePackage): ThemeCapabilityAttrs {
   const { craft } = theme;
+  const navChrome = craft.navChrome ?? (craft.controlChrome === "md3" ? "rail-pill" : "rail-compact");
   const attrs: ThemeCapabilityAttrs = {
     "data-surface-material": craft.surfaceMaterial,
     "data-control-chrome": craft.controlChrome,
+    "data-nav-chrome": navChrome,
     "data-header-chrome": craft.headerChrome,
     "data-turn-layout": craft.turnLayout,
     "data-settings-layout": craft.settingsLayout,
@@ -1324,10 +1350,20 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   dark: Record<string, string>;
 } {
   const { craft } = theme;
-  const isMicaOrFlat = craft.surfaceMaterial === "mica" || craft.surfaceMaterial === "flat";
+  const isImmersive = craft.surfaceMaterial === "immersive";
+  const hasOpticalBlur =
+    (craft.surfaceMaterial === "mica" || isImmersive) && craft.backdropBlur > 0;
+  const isMicaOrFlat =
+    craft.surfaceMaterial === "mica" ||
+    craft.surfaceMaterial === "flat" ||
+    isImmersive;
   const isFlat = craft.surfaceMaterial === "flat";
   const isFluent = craft.controlChrome === "fluent";
+  const navChrome = craft.navChrome ?? (isFluent ? "rail-compact" : "rail-pill");
+  const isRailPill = navChrome === "rail-pill";
   const isFluentFocus = craft.focusRingStyle === "fluent-dual-ring";
+  const specularPct = Math.max(0, Math.min(100, Number(craft.specularRimStrength ?? 0)));
+  const ambientPct = Math.max(0, Math.min(100, Number(craft.ambientGlowStrength ?? 0)));
   const micaCardBg =
     "color-mix(in srgb, var(--m3-surface-container-lowest) var(--m3-card-opacity), transparent)";
 
@@ -1335,8 +1371,9 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-focus-outline-color": isFluentFocus ? "var(--m3-on-surface)" : "var(--m3-primary)",
     "--ui-focus-shadow": isFluentFocus ? "0 0 0 1px var(--m3-surface)" : "none",
     "--ui-flyout-padding": isMicaOrFlat ? "5px" : "8px",
-    "--ui-flyout-backdrop":
-      craft.surfaceMaterial === "mica" ? "blur(var(--m3-backdrop-blur)) saturate(165%)" : "none",
+    "--ui-flyout-backdrop": hasOpticalBlur
+      ? "blur(var(--m3-backdrop-blur)) saturate(165%)"
+      : "none",
     "--ui-flyout-split-inner-radius": isMicaOrFlat
       ? "var(--m3-flyout-radius)"
       : "var(--m3-shape-md)",
@@ -1549,6 +1586,20 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
         : "var(--m3-shape-md)",
     "--ui-alert-border": isMicaOrFlat ? "1px solid transparent" : "0",
     "--ui-alert-close-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-full)",
+    "--ui-rail-width": isRailPill ? "64px" : "52px",
+    "--ui-rail-item-radius": isRailPill ? "var(--m3-shape-full)" : "var(--m3-control-radius)",
+    "--ui-rail-indicator-display": isRailPill ? "none" : "block",
+    "--ui-dock-bar-backdrop": hasOpticalBlur
+      ? "blur(var(--m3-backdrop-blur)) saturate(165%)"
+      : "none",
+    "--ui-specular-rim":
+      specularPct > 0
+        ? `inset 0 1px 0 0 color-mix(in srgb, var(--craft-elevation-highlight) ${specularPct}%, transparent)`
+        : "none",
+    "--ui-ambient-glow":
+      ambientPct > 0
+        ? `0 8px 28px -8px color-mix(in srgb, var(--m3-primary) ${ambientPct}%, transparent)`
+        : "none",
   };
 
   const light: Record<string, string> = {
@@ -1563,6 +1614,26 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
         ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
         : "var(--m3-outline-variant)",
     "--ui-flyout-border-width": isMicaOrFlat ? "1px" : "0px",
+    "--ui-rail-bg": isFlat
+      ? "var(--m3-surface)"
+      : isMicaOrFlat
+        ? "color-mix(in srgb, var(--m3-surface) 88%, transparent)"
+        : "var(--m3-surface-container-low)",
+    "--ui-rail-border": isMicaOrFlat
+      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
+      : "0",
+    "--ui-rail-item-active-bg": isRailPill
+      ? "var(--m3-secondary-container)"
+      : "color-mix(in srgb, var(--m3-on-surface) 6.5%, transparent)",
+    "--ui-rail-item-active-color": isRailPill
+      ? "var(--m3-on-secondary-container)"
+      : "var(--m3-on-surface)",
+    "--ui-dock-bar-bg": isFlat
+      ? "var(--m3-surface)"
+      : isMicaOrFlat
+        ? "color-mix(in srgb, var(--m3-surface-container-lowest) 94%, transparent)"
+        : "var(--m3-surface-container-low)",
+    "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)",
     "--ui-card-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container)",
     "--ui-card-bg-lowest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-lowest)",
     "--ui-card-bg-low": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
@@ -1597,7 +1668,7 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-selectable-selected-bg": isMicaOrFlat
       ? "color-mix(in srgb, var(--m3-primary) 9%, var(--m3-surface-container-lowest))"
       : "color-mix(in srgb, var(--m3-primary-container) 36%, var(--m3-surface-container-lowest))",
-    "--ui-dialog-bg": isMicaOrFlat ? "var(--m3-surface)" : "var(--m3-surface-container-lowest)",
+    "--ui-dialog-bg": "var(--m3-surface-container-lowest)",
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
@@ -1655,6 +1726,26 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
         ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
         : "var(--m3-outline-variant)",
     "--ui-flyout-border-width": isMicaOrFlat ? "1px" : "0px",
+    "--ui-rail-bg": isFlat
+      ? "var(--m3-surface)"
+      : isMicaOrFlat
+        ? "color-mix(in srgb, var(--m3-surface) 88%, transparent)"
+        : "var(--m3-surface-container)",
+    "--ui-rail-border": isMicaOrFlat
+      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
+      : "0",
+    "--ui-rail-item-active-bg": isRailPill
+      ? "var(--m3-secondary-container)"
+      : "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)",
+    "--ui-rail-item-active-color": isRailPill
+      ? "var(--m3-on-secondary-container)"
+      : "var(--m3-on-surface)",
+    "--ui-dock-bar-bg": isFlat
+      ? "var(--m3-surface)"
+      : isMicaOrFlat
+        ? "color-mix(in srgb, var(--m3-surface-container) 94%, transparent)"
+        : "var(--m3-surface-container)",
+    "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent)",
     "--ui-card-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container)",
     "--ui-card-bg-lowest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-lowest)",
     "--ui-card-bg-low": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
@@ -1689,7 +1780,7 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-selectable-selected-bg": isMicaOrFlat
       ? "color-mix(in srgb, var(--m3-primary) 9%, var(--m3-surface-container-lowest))"
       : "color-mix(in srgb, var(--m3-primary-container) 28%, var(--m3-surface-container))",
-    "--ui-dialog-bg": isMicaOrFlat ? "var(--m3-surface)" : "var(--m3-surface-container-high)",
+    "--ui-dialog-bg": isMicaOrFlat ? "var(--m3-surface-container)" : "var(--m3-surface-container-high)",
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "0",

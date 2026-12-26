@@ -660,11 +660,14 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     !readerHeader.includes("继续提问") && !readerHeader.includes("reader-composer-trigger"),
     "ReaderHeaderCard.vue 不得在顶部重复堆叠「继续提问」按钮（底部悬浮按钮已常驻提供该入口）",
   );
+  const readerExportMenu = fs.readFileSync(path.join(ROOT, "src/components/reader/ReaderExportMenu.vue"), "utf8");
   assert.ok(
-    (readerHeader.includes('class="reader-text-trigger is-primary"') ||
-      (readerHeader.includes('variant="ghost"') && readerHeader.includes('tone="primary"'))) &&
-      readerHeader.includes("引用并新建对话"),
-    "ReaderHeaderCard.vue 导出须为无边框主题色文字按钮且提供「引用并新建对话」入口",
+    readerHeader.includes("<ReaderExportMenu") &&
+      readerHeader.includes("!readerExport.headerScrolledOut.value") &&
+      readerExportMenu.includes('variant="ghost"') &&
+      readerExportMenu.includes('tone="primary"') &&
+      !readerHeader.includes("引用并新建对话"),
+    "ReaderHeaderCard.vue 须挂载共享无边框主题色导出菜单（滚出头卡时自动移交顶栏），且顶部更多选项不得重复挂载「引用并新建对话」",
   );
   const readerPage = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf8");
   assert.ok(
@@ -714,14 +717,19 @@ test("前后端核心模块（core / server / src）零硬编码具体数据源�
     path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"),
     "utf8",
   );
-  assert.ok(
-    !readerSrc.includes("exportConversationToMarkdown") &&
-      !readerHeaderSrc.includes("exportConversationToMarkdown"),
-    "ReaderPage / ReaderHeaderCard 不得再硬编码调用 exportConversationToMarkdown，须通过动态导出插件执行",
+  const readerExportSrc = fs.readFileSync(
+    path.join(ROOT, "src/composables/useReaderExport.ts"),
+    "utf8",
   );
   assert.ok(
-    readerHeaderSrc.includes("runExporterPlugin"),
-    "ReaderHeaderCard.vue 须通过 runExporterPlugin 执行导出",
+    !readerSrc.includes("exportConversationToMarkdown") &&
+      !readerHeaderSrc.includes("exportConversationToMarkdown") &&
+      !readerExportSrc.includes("exportConversationToMarkdown"),
+    "ReaderPage / ReaderHeaderCard / useReaderExport 不得硬编码调用 exportConversationToMarkdown，须通过动态导出插件执行",
+  );
+  assert.ok(
+    readerHeaderSrc.includes("ReaderExportMenu") && readerExportSrc.includes("runExporterPlugin"),
+    "阅读页导出须通过共享 ReaderExportMenu 与 useReaderExport 调用 runExporterPlugin 执行",
   );
 
   const builtinIds = builtinHost.listPlugins().filter((p) => p.origin === "builtin").map((p) => p.id);
@@ -756,17 +764,25 @@ test("v1.3.0 桌面大屏去网页味骨架守卫：一体化顶栏、总览轻�
   const headerVue = extractTemplate(
     fs.readFileSync(path.join(ROOT, "src/components/AppHeader.vue"), "utf8"),
   );
-  assert.ok(!headerVue.includes("brand-title-text"), "AppHeader.vue 总览左上角须保持纯图标，不得渲染文字标题 brand-title-text");
-  assert.ok(headerVue.includes("brand-icon-only"), "AppHeader.vue 须使用纯图标品牌触发器 brand-icon-only");
+  const sourceRailVue = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/AppSourceRail.vue"), "utf8"),
+  );
+  assert.ok(!headerVue.includes("brand-title-text"), "AppHeader.vue 左上角不得渲染品牌文字标题 brand-title-text");
+  assert.ok(
+    sourceRailVue.includes("brand-icon-only") && !headerVue.includes("brand-icon-only"),
+    "纯图标品牌触发器 brand-icon-only 须唯一置于全高左轨 AppSourceRail.vue 顶端，不得在 AppHeader.vue 重复挂载",
+  );
+  assert.ok(
+    sourceRailVue.includes('name="settings"') &&
+      !sourceRailVue.includes('name="palette"') &&
+      !headerVue.includes('name="settings"'),
+    "全局「设置」入口须唯一收口于全高左轨底部齿轮按钮，严禁左轨调色盘与顶栏齿轮双图标重复指向同一弹窗",
+  );
   assert.ok(headerVue.includes("header-overview-stats"), "AppHeader.vue 须融合总览统计入口 header-overview-stats");
-  assert.ok(headerVue.includes("header-path-capsule"), "AppHeader.vue 须融合归档目录胶囊 header-path-capsule");
+  assert.ok(!headerVue.includes("header-path-capsule"), "AppHeader.vue 顶栏不得直接裸露底层磁盘路径胶囊 header-path-capsule");
   assert.ok(headerVue.includes("header-reader-title-btn"), "AppHeader.vue 须支持阅读页滚出头卡后浮现当前对话标题");
 
   const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
-  assert.ok(
-    layoutCss.includes("max-width: 1279px") && layoutCss.includes(".hero-path-slot.header-path-capsule"),
-    "layout.css 须在 <1280px 断点通过 .hero-path-slot.header-path-capsule 可靠隐藏顶栏路径胶囊",
-  );
   assert.ok(layoutCss.includes("max-width: 1023px"), "layout.css 须包含 <1024px 隐藏顶栏统计与折叠搜索图标断点");
   const media1023Idx = layoutCss.indexOf("@media (max-width: 1023px)", layoutCss.indexOf(".header-search-pill"));
   assert.ok(media1023Idx >= 0, "layout.css 须在 .header-search-pill 后包含 @media (max-width: 1023px) 断点");
@@ -979,10 +995,17 @@ test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、�
   );
   const fixedTopIdx = railTpl.indexOf("overview-rail-fixed-top");
   const scrollBodyIdx = railTpl.indexOf("overview-rail-scroll-body");
-  const cliCheckIdx = railTpl.indexOf("filter-cli-checkbox");
+  const cliChipIdx = railTpl.indexOf("overview-rail-cli-chip");
   assert.ok(
-    fixedTopIdx >= 0 && scrollBodyIdx > fixedTopIdx && cliCheckIdx > fixedTopIdx && cliCheckIdx < scrollBodyIdx,
-    "OverviewFilterRail.vue 须将「新建对话」与「包含 CLI 会话」置于顶部固定区 overview-rail-fixed-top 内，不随下半段目录列表滚走",
+    fixedTopIdx >= 0 && scrollBodyIdx > fixedTopIdx && cliChipIdx > fixedTopIdx && cliChipIdx < scrollBodyIdx,
+    "OverviewFilterRail.vue 须将「新建对话」与「含 CLI 会话」筛选芯片置于顶部固定区 overview-rail-fixed-top 内，不随下半段目录列表滚走",
+  );
+  const toolbarTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/overview/OverviewFilterToolbar.vue"), "utf8"),
+  );
+  assert.ok(
+    !railTpl.includes("UiCheckbox") && !toolbarTpl.includes("UiCheckbox"),
+    "总览页筛选栏与侧轨严禁混搭裸复选框 UiCheckbox，CLI 会话范围统一使用 UiChip 表达选态",
   );
 
   const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
@@ -999,11 +1022,13 @@ test("V1.3 第 5 批静态守卫：roamer 安全协议、零 .origin 误判、�
       !aboutSrc.includes("settings-group") &&
       aboutSrc.includes("replayOnboarding") &&
       aboutSrc.includes("replayFeatureGuide") &&
-      aboutSrc.includes("重新开始新手引导") &&
-      aboutSrc.includes("查看新版本新增功能引导") &&
+      aboutSrc.includes('title="功能引导"') &&
+      aboutSrc.includes("重新开始") &&
+      aboutSrc.includes("本版新功能") &&
+      !aboutSrc.includes("重新开始新手引导") &&
       aboutSrc.includes("隐私政策") &&
       aboutSrc.includes("开源许可"),
-    "AboutDialog.vue 须将新手引导、新版本功能气泡引导、隐私政策与开源许可归入同级列表",
+    "AboutDialog.vue 须采用无同行重复词的精简引导操作，并将引导、隐私政策与开源许可归入同级列表",
   );
   const releaseDialogPath = path.join(ROOT, "src/components/ReleaseNotesDialog.vue");
   assert.equal(fs.existsSync(releaseDialogPath), true, "须提供独立 ReleaseNotesDialog.vue 组件");

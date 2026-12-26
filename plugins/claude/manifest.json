@@ -6,6 +6,14 @@
   "icon": "icon.svg",
   "defaultEnabled": true,
   "defaultDirHint": "~/.claude",
+  "workbench": {
+    "shellPreset": "split-timeline",
+    "listItemStyle": "conversational",
+    "readerHeaderStyle": "compact-inline",
+    "outlinePlacement": "right-rail",
+    "defaultGrouping": "time",
+    "defaultMasterPaneOpen": true
+  },
   "schemaVersion": 1,
   "version": "1.3.0",
   "kind": "source",

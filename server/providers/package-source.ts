@@ -5,12 +5,13 @@ import type { PluginHost } from "../../core/plugin-host";
 import type { PluginManifest } from "../../core/plugin-manifest";
 import { normalizeMeta } from "../../shared/markdown-export";
 import { stripVerbatimPrefix } from "../../shared/text-utils";
-import type {
-  ArchiveListResponse,
-  ConversationDetail,
-  ConversationMeta,
-  ConversationSummary,
-  SearchHit,
+import {
+  resolvePluginWorkbench,
+  type ArchiveListResponse,
+  type ConversationDetail,
+  type ConversationMeta,
+  type ConversationSummary,
+  type SearchHit,
 } from "../../shared/types";
 import type { LocalMetaStore } from "../meta-store";
 import { buildProfileEnvRecord, type ResolvedStorageProfile } from "./storage-profiles";
@@ -31,6 +32,7 @@ export function packageSource(manifest: PluginManifest): ArchiveSourcePlugin {
     defaultDirHint,
     icon: id,
     capabilities: sourceCapabilities,
+    workbench: resolvePluginWorkbench(manifest.workbench),
     sandboxed: true,
     defaultEnabled: manifest.defaultEnabled ?? true,
     resolveDefaultDir(env) {
@@ -64,6 +66,7 @@ export class PackageSource implements ArchiveSourceInstance {
   readonly sourceId: string;
   private profiles: ResolvedStorageProfile[];
   private readonly conversationProfileMap = new Map<string, string>();
+  private readonly conversationMetaKeyMap = new Map<string, string>();
   private readonly profileConversationCounts = new Map<string, number>();
 
   constructor(
@@ -140,6 +143,7 @@ export class PackageSource implements ArchiveSourceInstance {
       this.profiles[0] = { ...this.profiles[0], rootDir: dir, dirExists: true };
     }
     this.conversationProfileMap.clear();
+    this.conversationMetaKeyMap.clear();
     this.profileConversationCounts.clear();
     return this.listConversations({ refresh: true });
   }
@@ -253,12 +257,14 @@ export class PackageSource implements ArchiveSourceInstance {
     if (!this.hasMultipleProfiles) {
       const primary = this.profiles[0];
       const list = await this.listSingleProfile(primary, options);
+      this.conversationMetaKeyMap.clear();
       let userVisibleCount = 0;
       for (const item of list.items) {
         item.source = this.sourceId;
         item.meta = this.meta(item, allMeta);
         this.stampProfileFields(item, primary);
         this.conversationProfileMap.set(item.id, primary.id);
+        this.conversationMetaKeyMap.set(item.id, this.key(item));
         if (!item.archived && (!item.threadKind || item.threadKind === "user")) {
           userVisibleCount += 1;
         }
@@ -315,11 +321,13 @@ export class PackageSource implements ArchiveSourceInstance {
     let internalCount = 0;
     let cliCount = 0;
 
+    this.conversationMetaKeyMap.clear();
     for (const { item, profile } of mergedById.values()) {
       item.source = this.sourceId;
       item.meta = this.meta(item, allMeta);
       this.stampProfileFields(item, profile);
       this.conversationProfileMap.set(item.id, profile.id);
+      this.conversationMetaKeyMap.set(item.id, this.key(item));
       items.push(item);
 
       totals.conversations += 1;
@@ -390,6 +398,7 @@ export class PackageSource implements ArchiveSourceInstance {
       }
       if (detail) {
         this.conversationProfileMap.set(id, profile.id);
+        this.conversationMetaKeyMap.set(id, this.key(detail));
         const enriched: ConversationDetail = {
           ...detail,
           source: this.sourceId,
@@ -434,9 +443,13 @@ export class PackageSource implements ArchiveSourceInstance {
   }
 
   async updateConversationMeta(id: string, patch: Partial<ConversationMeta>) {
-    const item = await this.getConversation(id);
-    if (!item) return null;
-    const key = this.key(item);
+    let key = this.conversationMetaKeyMap.get(id);
+    if (!key) {
+      const item = await this.getConversation(id);
+      if (!item) return null;
+      key = this.key(item);
+      this.conversationMetaKeyMap.set(id, key);
+    }
     return this.store.updateScoped(
       this.sourceId,
       key,

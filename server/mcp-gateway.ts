@@ -92,7 +92,12 @@ export class McpGateway {
   readonly mailbox: ContextMailbox;
   readonly cli: CliSupervisor;
   cliCreateRunner?: McpGatewayOptions["cliCreateRunner"];
-  readonly createCli = new CliSupervisor((mail, opts) => (this.cliCreateRunner ?? runCliCreate)(mail, opts ?? {}));
+  readonly createCli = new CliSupervisor((mail, opts) =>
+    (this.cliCreateRunner ?? runCliCreate)(mail, {
+      host: this.registry.pluginHost,
+      ...(opts ?? {}),
+    }),
+  );
   private readonly registry: SourcePluginRegistry;
   private readonly modelCatalog?: ModelCatalogStore;
   private readonly configStore: McpConfigStore;

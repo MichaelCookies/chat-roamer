@@ -10,12 +10,13 @@ import type { CliQueryRequest, CliQueryResult, SandboxedCliApi } from "../../cor
 import { executeCliQuery, resolveCliCommand } from "../../core/cli-supervisor";
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  SourceId,
-  PluginPatch,
-  PluginsListResponse,
-  SourcePluginSummary,
-  SourcesStatusResponse,
+import {
+  resolvePluginWorkbench,
+  type SourceId,
+  type PluginPatch,
+  type PluginsListResponse,
+  type SourcePluginSummary,
+  type SourcesStatusResponse,
 } from "../../shared/types";
 import { LocalMetaStore } from "../meta-store";
 import { SourceConfigStore } from "../source-config";
@@ -387,6 +388,7 @@ export class SourcePluginRegistry {
         defaultDirHint: plugin.defaultDirHint,
         dirExists,
         capabilities: plugin.capabilities,
+        workbench: resolvePluginWorkbench(plugin.workbench),
       });
     }
     return out;

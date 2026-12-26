@@ -20,6 +20,7 @@ import { getAppScrollTop, scrollAppTo } from "../lib/scroll-viewport";
 import type { SelectMenuOption } from "../components/ui/UiSelect.vue";
 import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
+import { useWorkbenchLayout } from "../composables/useWorkbenchLayout";
 
 defineOptions({
   name: "SourceOverviewPage",
@@ -73,6 +74,7 @@ const route = useRoute();
 const router = useRouter();
 const sources = useSourcesStore();
 const headerCtx = useHeaderContext();
+const workbench = useWorkbenchLayout();
 const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
 
 const selectedProfile = ref("all");
@@ -404,6 +406,7 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
     }
   }
   if (map.size === 0 && noCwdCount === 0) return [];
+  if (map.size + (noCwdCount > 0 ? 1 : 0) < 2) return [];
 
   const entries = Array.from(map.entries()).map(([key, val]) => {
     const segs = extractPathSegments(val.rawPath);
@@ -443,6 +446,13 @@ const workspaceGroups = computed<WorkspaceRailGroup[]>(() => {
     });
   }
   return groups;
+});
+
+watch(workspaceGroups, (groups) => {
+  if (selectedWorkspace.value === "all") return;
+  if (!groups.some((g) => g.id === selectedWorkspace.value)) {
+    selectedWorkspace.value = "all";
+  }
 });
 
 watch(workspaceGroups, (groups) => {
@@ -574,7 +584,7 @@ watch(() => displayedItems.value.length, (total) => {
 });
 
 const limitOptions = computed<SelectMenuOption[]>(() => [
-  { value: "all", label: `全部 (${filteredItems.value.length})` },
+  { value: "all", label: "显示全部" },
   { value: "10", label: "前 10 条" },
   { value: "5", label: "前 5 条" },
 ]);
@@ -742,8 +752,12 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
     class="overview-page-stack"
     @wheel="onOverviewBlankWheel"
   >
-    <div class="overview-workspace-shell">
+    <div
+      class="overview-workspace-shell"
+      :class="`overview-shell--${workbench.resolveWorkbench(activePlugin).shellPreset}`"
+    >
       <OverviewFilterRail
+        class="overview-local-rail"
         :plugin="activePlugin"
         :profile-groups="profileGroups"
         :selected-profile="selectedProfile"

@@ -521,12 +521,12 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
   assert.equal(codexCmd.stdinText, "第一行\n第二行");
 
   const claudeCmd = await buildCliLaunchArgs("claude", "sess-1", "hi");
-  assert.deepEqual(claudeCmd.args, ["--resume", "sess-1", "-p", "hi"]);
-  assert.equal(claudeCmd.stdinText, undefined);
+  assert.deepEqual(claudeCmd.args, ["--resume", "sess-1", "-p"]);
+  assert.equal(claudeCmd.stdinText, "hi");
 
   const agyCmd = await buildCliLaunchArgs("antigravity", "conv-1", "hi");
-  assert.deepEqual(agyCmd.args, ["--conversation", "conv-1", "-p", "hi"]);
-  assert.equal(agyCmd.stdinText, undefined);
+  assert.deepEqual(agyCmd.args, ["--conversation", "conv-1", "-p"]);
+  assert.equal(agyCmd.stdinText, "hi");
 
   assert.equal(
     formatCliExitError(1, "warn line\nError: thread/resume failed\n"),

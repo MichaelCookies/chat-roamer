@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
+import { stripMarkdownForPreview } from "../../shared/mail-display";
 import {
   detectPluginDeepLink,
   type DetectedPluginDeepLink,
@@ -29,7 +30,6 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const route = useRoute();
 const router = useRouter();
 const sources = useSourcesStore();
 
@@ -40,6 +40,28 @@ const searchSource = ref<string>("all");
 const loading = ref(false);
 const error = ref("");
 const hits = ref<SearchHit[]>([]);
+const activeFlatIndex = ref(0);
+
+const flatMatches = computed(() => {
+  const rows: Array<{
+    hit: SearchHit;
+    matchIndex: number;
+    turnNumber: number;
+    messageId: string;
+  }> = [];
+  for (const hit of hits.value) {
+    for (let idx = 0; idx < hit.matches.length; idx++) {
+      const m = hit.matches[idx];
+      rows.push({
+        hit,
+        matchIndex: idx,
+        turnNumber: m.turnNumber,
+        messageId: m.messageId,
+      });
+    }
+  }
+  return rows;
+});
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let searchAbortController: AbortController | null = null;
@@ -62,7 +84,8 @@ function escapeHtml(text: string): string {
 }
 
 function highlightSnippet(snippet: string): string {
-  const escapedSnippet = escapeHtml(snippet);
+  const cleaned = stripMarkdownForPreview(snippet) || snippet.trim();
+  const escapedSnippet = escapeHtml(cleaned);
   const q = query.value.trim();
   if (!q) return escapedSnippet;
   const escapedQuery = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -103,6 +126,7 @@ async function runSearch() {
     });
     if (reqSeq !== searchSeq) return;
     hits.value = res.hits;
+    activeFlatIndex.value = 0;
   } catch (err) {
     if (controller.signal.aborted || reqSeq !== searchSeq) return;
     error.value = err instanceof Error ? err.message : "搜索失败";
@@ -117,16 +141,12 @@ watch(
   () => props.open,
   async (val) => {
     if (val) {
-      const currentSid =
-        typeof route.params.sourceId === "string" ? route.params.sourceId : "";
-      const isEnabled = sources.enabledPlugins.value.some(
-        (p) => p.id === currentSid,
-      );
-      searchSource.value = isEnabled
-        ? currentSid
-        : sources.enabledPlugins.value.length === 1
+      // 全局搜索默认覆盖全部已启用来源，消除单源误漏检陷阱
+      searchSource.value =
+        sources.enabledPlugins.value.length === 1
           ? sources.enabledPlugins.value[0].id
           : "all";
+      activeFlatIndex.value = 0;
       await nextTick();
       inputRef.value?.focus();
     } else {
@@ -135,6 +155,46 @@ watch(
     }
   },
 );
+
+function onSearchDialogKeydown(event: KeyboardEvent) {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const total = flatMatches.value.length;
+    if (total === 0) return;
+    event.preventDefault();
+    activeFlatIndex.value =
+      event.key === "ArrowDown"
+        ? (activeFlatIndex.value + 1) % total
+        : (activeFlatIndex.value - 1 + total) % total;
+    void nextTick(() => {
+      document
+        .querySelector<HTMLElement>(".search-match-btn.is-active")
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return;
+  }
+  if (event.key === "Enter" && !event.isComposing) {
+    if (detectedDeepLink.value) {
+      event.preventDefault();
+      void jumpDirectLink(detectedDeepLink.value);
+      return;
+    }
+    const picked = flatMatches.value[activeFlatIndex.value];
+    if (picked) {
+      event.preventDefault();
+      jumpToMatch(picked.hit, picked.turnNumber, picked.messageId);
+    }
+  }
+}
+
+function isMatchSelected(hit: SearchHit, matchIndex: number): boolean {
+  const cur = flatMatches.value[activeFlatIndex.value];
+  return Boolean(
+    cur &&
+      cur.hit.source === hit.source &&
+      cur.hit.conversationId === hit.conversationId &&
+      cur.matchIndex === matchIndex,
+  );
+}
 
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer);
@@ -180,7 +240,12 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
 </script>
 
 <template>
-  <UiDialog :open="open" title="全局搜索对话历史" @close="emit('close')">
+  <UiDialog
+    :open="open"
+    title="全局搜索对话历史"
+    @close="emit('close')"
+    @keydown="onSearchDialogKeydown"
+  >
     <div style="display: grid; gap: 16px">
       <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
         <UiSearchInput
@@ -288,6 +353,7 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               :key="idx"
               variant="bare"
               class="search-match-btn"
+              :active="isMatchSelected(hit, idx)"
               @click="jumpToMatch(hit, m.turnNumber, m.messageId)"
             >
               <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--m3-on-surface-variant)">

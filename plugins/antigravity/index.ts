@@ -38,7 +38,8 @@ export function buildWakePlan(
   if (!id) return null;
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: ["--conversation", id, ...buildAgyModelArgs(mail), "-p", text],
+    args: ["--conversation", id, ...buildAgyModelArgs(mail), "-p"],
+    stdinText: text,
     errors: ctx.manifest.cli!.errors ?? [],
   };
 }
@@ -62,7 +63,8 @@ export function buildCreatePlan(
 ) {
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: [...buildAgyModelArgs(input), "--output-format", "stream-json", "-p", input.text],
+    args: [...buildAgyModelArgs(input), "--output-format", "stream-json", "-p"],
+    stdinText: input.text,
     outputParse: AGY_CLI_OUTPUT_SPEC,
     errors: ctx.manifest.cli!.errors ?? [],
   };

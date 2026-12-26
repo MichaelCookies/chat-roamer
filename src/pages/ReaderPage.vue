@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
-import type { ConversationDetail, Harness, MailReference } from "../../shared/types";
+import {
+  resolvePluginWorkbench,
+  type ConversationDetail,
+  type Harness,
+  type MailReference,
+} from "../../shared/types";
 import { UiAlert, UiButton, UiCard, UiEmptyState, UiIcon, UiIconButton } from "../components/ui";
 import AutoCollabDialog from "../components/AutoCollabDialog.vue";
 import ConversationMessage from "../components/ConversationMessage.vue";
@@ -13,12 +18,14 @@ import ReaderFloatingDock, { type TocTurnItem } from "../components/reader/Reade
 import ReaderHeaderCard, { type SharedExportContentOptions } from "../components/reader/ReaderHeaderCard.vue";
 import ReaderStreamTailTasks from "../components/reader/ReaderStreamTailTasks.vue";
 import ReaderTurnOutline from "../components/reader/ReaderTurnOutline.vue";
+import SelectiveExportDialog from "../components/reader/SelectiveExportDialog.vue";
 import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
 import RenameDialog from "../components/RenameDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
 import { useAppToasts } from "../composables/useAppToasts";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
+import { useReaderExport } from "../composables/useReaderExport";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
 import { buildPdfDocumentHtml, printHtmlInHiddenIframe } from "../lib/pdf-document";
@@ -33,6 +40,7 @@ const router = useRouter();
 const sources = useSourcesStore();
 const theme = useTheme();
 const headerCtx = useHeaderContext();
+const readerExport = useReaderExport();
 const { pushToast } = useAppToasts();
 const openGlobalQueueDialog = inject<() => void>("openQueueDialog", () => {});
 
@@ -82,6 +90,14 @@ const sourceId = computed(() =>
 );
 const conversationId = computed(() => (typeof route.params.id === "string" ? route.params.id : ""));
 const activePlugin = computed(() => sources.getPlugin(sourceId.value));
+const activeWorkbench = computed(() =>
+  resolvePluginWorkbench(activePlugin.value?.workbench),
+);
+const showRightOutline = computed(
+  () =>
+    Boolean(detail.value && userTurns.value.length > 0) &&
+    activeWorkbench.value.outlinePlacement === "right-rail",
+);
 const backRoute = computed(() => `/source/${sourceId.value}`);
 const isLocalAssistant = computed(() => Boolean(activePlugin.value?.capabilities.supportsCollaboration));
 const externalOpenAction = computed(() =>
@@ -218,20 +234,36 @@ function attachHeaderCardObserver() {
   headerCardObserver?.disconnect();
   headerCardObserver = null;
   if (typeof IntersectionObserver === "undefined" || !headerCardAnchorRef.value) return;
+  const targetEl =
+    headerCardAnchorRef.value.querySelector<HTMLElement>(".reader-title") ??
+    headerCardAnchorRef.value;
   headerCardObserver = new IntersectionObserver(
     (entries) => {
       const entry = entries[0];
       if (!entry) return;
-      headerCardScrolledOut.value = !entry.isIntersecting && getAppScrollTop() > 64;
+      headerCardScrolledOut.value = !entry.isIntersecting && getAppScrollTop() > 16;
       syncReaderHeaderContext();
     },
     {
       root: getAppScrollEl(),
       threshold: 0,
-      rootMargin: "-8px 0px 0px 0px",
+      rootMargin: "-4px 0px 0px 0px",
     },
   );
-  headerCardObserver.observe(headerCardAnchorRef.value);
+  headerCardObserver.observe(targetEl);
+}
+
+function recheckHeaderCardScrolledOut() {
+  const targetEl =
+    headerCardAnchorRef.value?.querySelector<HTMLElement>(".reader-title") ??
+    headerCardAnchorRef.value;
+  if (!targetEl) return;
+  const rect = targetEl.getBoundingClientRect();
+  const next = rect.bottom < 64 && getAppScrollTop() > 16;
+  if (headerCardScrolledOut.value !== next) {
+    headerCardScrolledOut.value = next;
+    syncReaderHeaderContext();
+  }
 }
 
 watch(
@@ -242,33 +274,25 @@ watch(
     await nextTick();
     if (!unmounted && detail.value) {
       attachHeaderCardObserver();
-      if (headerCardAnchorRef.value) {
-        const rect = headerCardAnchorRef.value.getBoundingClientRect();
-        headerCardScrolledOut.value = rect.bottom < 64 && getAppScrollTop() > 64;
-        syncReaderHeaderContext();
-      }
+      recheckHeaderCardScrolledOut();
     }
   },
 );
 
-function toggleAllThoughts() {
-  forceThoughtExpanded.value = forceThoughtExpanded.value === true ? false : true;
-}
-
-function toggleAllTools() {
-  forceToolsExpanded.value = forceToolsExpanded.value === true ? false : true;
-}
-
-async function exportConversationPdf(options?: SharedExportContentOptions) {
-  if (pdfExporting.value || !detail.value) return;
-  const currentTitle = detail.value.title?.trim() || detail.value.id || "conversation";
+async function exportConversationPdf(
+  options?: SharedExportContentOptions,
+  targetDetail?: ConversationDetail,
+) {
+  const exportSource = targetDetail ?? detail.value;
+  if (pdfExporting.value || !exportSource) return;
+  const currentTitle = exportSource.title?.trim() || exportSource.id || "conversation";
   pdfExporting.value = true;
   try {
-    const docHtml = buildPdfDocumentHtml(detail.value, {
+    const docHtml = buildPdfDocumentHtml(exportSource, {
       includeThoughts: options?.includeThoughts ?? true,
       includeGrounding: options?.includeGrounding ?? true,
       includeMetadata: options?.includeMetadata ?? true,
-      sourceLabel: activePlugin.value?.title || detail.value.source,
+      sourceLabel: activePlugin.value?.title || exportSource.source,
       baseHref: typeof window !== "undefined" ? `${window.location.origin}/` : undefined,
     });
 
@@ -367,6 +391,26 @@ async function submitRename(nextValue: string) {
   }
 }
 
+function toggleAllThoughts() {
+  forceThoughtExpanded.value = forceThoughtExpanded.value === true ? false : true;
+}
+
+function toggleAllTools() {
+  forceToolsExpanded.value = forceToolsExpanded.value === true ? false : true;
+}
+
+watchEffect(() => {
+  readerExport.syncContext({
+    detail: detail.value,
+    sourceId: sourceId.value,
+    activePlugin: activePlugin.value,
+    activeTurn: Math.max(1, viewport.activeTurn.value || 1),
+    headerScrolledOut: headerCardScrolledOut.value,
+    pdfExporting: pdfExporting.value,
+    onExportPdf: exportConversationPdf,
+  });
+});
+
 function openQuoteCreateDialog() {
   if (!detail.value || !canCreateAny.value) return;
   quoteCreateOpen.value = true;
@@ -440,6 +484,12 @@ async function loadConversation() {
     viewport.unlockManualScroll();
     document.title = `${loaded.title} ${activePlugin.value?.title || PRODUCT.productName}`;
     await viewport.applyLoadedPosition(loaded, () => !unmounted && reqSeq === loadSeq);
+    recheckHeaderCardScrolledOut();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!unmounted && reqSeq === loadSeq) recheckHeaderCardScrolledOut();
+      });
+    }
     if (route.query.creating === "1") {
       const nextQuery = { ...route.query };
       delete nextQuery.creating;
@@ -494,7 +544,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   if (document.querySelector("dialog[open]")) return;
   const hasChildDialog =
-    quoteCreateOpen.value || refPickerOpen.value || renameState.value.open || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
+    readerExport.selectiveDialogOpen.value || quoteCreateOpen.value || refPickerOpen.value || renameState.value.open || previewState.value.open || collab.restartConfirm.value.open || settingsOpen.value || autoCollabOpen.value;
   if (hasChildDialog) return;
   if (viewport.viewMenuOpen.value) { viewport.viewMenuOpen.value = false; return; }
   if (composerOpen.value) { composerOpen.value = false; return; }
@@ -532,6 +582,7 @@ onBeforeUnmount(() => {
   headerCardObserver?.disconnect();
   headerCardObserver = null;
   headerCtx.resetReaderHeader();
+  readerExport.resetContext();
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   window.removeEventListener("keydown", onKeyDown);
   document.title = PRODUCT.productName;
@@ -744,6 +795,7 @@ onBeforeUnmount(() => {
             :is-at-top="viewport.isAtTop.value"
             :has-updates="viewport.hasUpdates.value"
             :is-local-assistant="isLocalAssistant"
+            :can-create-any="canCreateAny"
             :manual-refreshing="manualRefreshing"
             :is-dock-hidden="viewport.isDockHidden.value"
             :composer-open="composerOpen"
@@ -755,10 +807,12 @@ onBeforeUnmount(() => {
             @toggle-thoughts="toggleAllThoughts"
             @edge-jump="viewport.handleEdgeJump"
             @refresh-now="refreshConversationNow"
+            @open-create-from-ref="openQuoteCreateDialog"
             @toggle-composer="toggleFloatingComposer"
           />
         </div>
 
+        <SelectiveExportDialog />
         <ReferencePickerDialog :open="refPickerOpen" :initial-references="collab.composerRefs.value" :exclude-source="detail.source" :exclude-id="detail.id" @close="refPickerOpen = false" @confirm="handleRefsConfirmed" />
         <MessagePreviewDialog :open="previewState.open" :title="previewState.title" :subtitle="previewState.subtitle" :instruction-text="previewState.instructionText" :references="previewState.references" @close="previewState.open = false" />
         <RestartConfirmDialog :open="collab.restartConfirm.value.open" :action-label="collab.restartConfirm.value.actionLabel" :probe="collab.restartConfirm.value.probe" @cancel="collab.restartConfirm.value.open = false; collab.restartConfirm.value.run = null" @confirm="collab.confirmRestartAction" />
@@ -792,7 +846,7 @@ onBeforeUnmount(() => {
     </main>
 
     <ReaderTurnOutline
-      v-if="detail && userTurns.length > 0"
+      v-if="showRightOutline"
       :user-turns="userTurns"
       :active-turn="viewport.activeTurn.value"
       :total-turns="totalTurns"

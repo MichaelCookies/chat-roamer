@@ -39,7 +39,7 @@ try {
       port.close();
       return;
     }
-    try { port.postMessage({ id, result: await sandbox.invoke(hook, args) }); }
+    try { port.postMessage({ id, json: await sandbox.invokeJson(hook, args) }); }
     catch (err) { port.postMessage({ id, error: String(err) }); }
   });
   port.postMessage({ id: 0 });

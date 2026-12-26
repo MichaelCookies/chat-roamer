@@ -149,6 +149,11 @@
     background-color: var(--m3-surface-container);
     color: var(--m3-on-surface);
   }
+  :is(.article-prose td > code, .article-prose td :not(pre) > code):not(.md-file-ref) {
+    white-space: nowrap;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
   .article-prose code.md-file-ref {
     text-decoration: none;
     overflow-wrap: anywhere;

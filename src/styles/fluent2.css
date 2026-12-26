@@ -422,7 +422,7 @@
 
   /* 2. 总览页卡片表面与 1px 细轨进度条 */
   html[data-control-chrome="fluent"] .app-select-pill {
-    height: 32px;
+    height: var(--ui-btn-sm-min-height);
     border-radius: var(--m3-control-radius);
     border: 1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
     background-color: color-mix(
@@ -739,38 +739,27 @@
     );
   }
 
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-floating-toolbar {
-    height: 42px;
-    padding: 4px 6px;
-    border-radius: var(--m3-flyout-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
-    background-color: color-mix(in srgb, var(--craft-menu-surface) 86%, transparent);
-    backdrop-filter: blur(var(--m3-backdrop-blur)) saturate(165%);
-    box-shadow: var(--m3-shadow-menu);
-  }
-
-  html[data-surface-material="flat"] .reader-floating-toolbar {
-    background-color: var(--craft-menu-surface);
-    backdrop-filter: none;
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"], html[data-surface-material="immersive"]) .reader-floating-dock {
+    border-radius: var(--m3-flyout-radius) var(--m3-flyout-radius) 0 0;
   }
 
   html[data-control-chrome="fluent"] .reader-floating-toolbar .md3e-btn--sm,
   html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
-    min-height: 32px;
-    height: 32px;
+    min-height: var(--ui-btn-sm-min-height);
+    height: var(--ui-btn-sm-min-height);
     border-radius: var(--m3-control-radius);
   }
 
   html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
-    width: 32px;
+    width: var(--ui-btn-sm-min-height);
   }
 
   html[data-control-chrome="fluent"] .reader-floating-fab {
-    height: 42px;
+    height: 34px;
     border-radius: var(--m3-control-radius);
     border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
     border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));
-    box-shadow: var(--m3-shadow-menu);
+    box-shadow: none;
   }
 
   html[data-control-chrome="fluent"] .reader-floating-fab:active,

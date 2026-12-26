@@ -49,15 +49,25 @@ export async function loadSandbox(code: string, options: ToolboxOptions, timeout
   });
   script.runInContext(context, { timeout });
 
+  async function runHook(name: string, args: unknown[]) {
+    const exportsObj = mod.exports as Record<string, unknown>;
+    const defaultObj = exportsObj.default as Record<string, unknown> | undefined;
+    const hook = (exportsObj[name] ?? defaultObj?.[name]) as ((...callArgs: unknown[]) => unknown) | undefined;
+    if (typeof hook !== "function") throw new Error(`插件缺少钩子 ${name}`);
+    const firstArg = name === "resolveDefaultDir" ? ctx.envHints : ctx;
+    return await hook(firstArg, ...args);
+  }
+
   return {
     async invoke(name: string, args: unknown[]) {
-      const exportsObj = mod.exports as Record<string, unknown>;
-      const defaultObj = exportsObj.default as Record<string, unknown> | undefined;
-      const hook = (exportsObj[name] ?? defaultObj?.[name]) as ((...callArgs: unknown[]) => unknown) | undefined;
-      if (typeof hook !== "function") throw new Error(`插件缺少钩子 ${name}`);
-      const firstArg = name === "resolveDefaultDir" ? ctx.envHints : ctx;
-      const first = (await hook(firstArg, ...args));
+      const first = await runHook(name, args);
       return first === undefined ? null : JSON.parse(JSON.stringify(first));
+    },
+    async invokeJson(name: string, args: unknown[]): Promise<string> {
+      const first = await runHook(name, args);
+      if (first === undefined) return "null";
+      const serialized = JSON.stringify(first);
+      return serialized === undefined ? "null" : serialized;
     },
     dispose() {
       for (const id of [...timers.keys()]) cancel(id);

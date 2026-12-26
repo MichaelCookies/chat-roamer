@@ -3,7 +3,6 @@ import { computed } from "vue";
 import type { SourcePluginSummary } from "../../../shared/types";
 import {
   UiButton,
-  UiCheckbox,
   UiChip,
   UiFileTrigger,
   UiIcon,
@@ -178,6 +177,17 @@ function onFilesChanged(files: FileList | null) {
           #{{ tag }}
         </UiChip>
 
+        <UiChip
+          v-if="plugin.capabilities.supportsCliScope"
+          :active="includeCli"
+          title="切换是否在统计与列表中包含 CLI 会话"
+          @click="emit('update:includeCli', !includeCli)"
+        >
+          <UiIcon name="terminal" :size="14" />
+          <span>含 CLI</span>
+          <span v-if="cliCount > 0" class="md3e-tabular">({{ cliCount }})</span>
+        </UiChip>
+
         <span v-if="archivedCount > 0 || internalCount > 0" class="filter-divider" aria-hidden="true" />
 
         <UiChip
@@ -212,19 +222,6 @@ function onFilesChanged(files: FileList | null) {
       </div>
 
       <div class="filter-controls">
-        <UiCheckbox
-          v-if="plugin.capabilities.supportsCliScope"
-          variant="compact-filter"
-          :model-value="includeCli"
-          class="overview-compact-only"
-          :class="{ 'is-checked': includeCli }"
-          title="切换是否在统计与列表中包含 CLI 会话"
-          @update:model-value="emit('update:includeCli', $event)"
-        >
-          <span>{{ plugin.capabilities.cliScopeLabel || "包含 CLI 会话" }}</span>
-          <span v-if="cliCount > 0" class="filter-cli-count md3e-tabular">({{ cliCount }})</span>
-        </UiCheckbox>
-
         <UiSelect
           :model-value="sortMode"
           :options="sortOptions"

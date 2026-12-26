@@ -44,6 +44,7 @@ export type InstallInfo = Pick<PluginState, "sourceSpec" | "localDir"> & {
 export type PluginEvent = "install" | "update" | "remove" | "refresh";
 const builtinDir = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../dist/plugins/" : "../plugins/", import.meta.url));
 const elevated = new Set<PluginPermission>(["spawn_cli", "edit_client_config"]);
+const SCOPED_RUNNER_IDLE_TTL_MS = 5 * 60_000;
 
 /** 注册表只保存安装来源和用户选择。代码、图标、声明始终取自已校验的静态包。 */
 export class PluginHost {
@@ -120,9 +121,21 @@ export class PluginHost {
     return () => { this.listeners.delete(fn); };
   }
 
+  private sweepIdleScopedRunners(now = Date.now()) {
+    for (const entry of this.entries.values()) {
+      for (const [rootKey, runner] of entry.scopedRunners.entries()) {
+        if (runner.isIdle(SCOPED_RUNNER_IDLE_TTL_MS, now)) {
+          runner.dispose();
+          entry.scopedRunners.delete(rootKey);
+        }
+      }
+    }
+  }
+
   /** 在 HTTP 和 CLI 共享数据目录时按注册表版本刷新，回收旧 Worker。 */
-  refresh() {
+  refresh(_force = true) {
     if (this.closed) return;
+    this.sweepIdleScopedRunners();
     const states = this.store?.readChanged();
     if (!states) return;
     const previous = this.states;
@@ -184,7 +197,7 @@ export class PluginHost {
 
   isBuiltin(id: string) { return this.reserved.has(id); }
   installation(id: string) {
-    this.refresh();
+    this.refresh(false);
     const state = this.states[id];
     return state && structuredClone(state);
   }
@@ -203,14 +216,14 @@ export class PluginHost {
   }
   private requireEntry(id: string) {
     if (this.closed) throw new Error("插件宿主已关闭");
-    this.refresh();
+    this.refresh(false);
     const entry = this.entries.get(id);
     if (!entry) throw new Error(this.errors.get(id) ?? `未知插件：${id}`);
     return entry;
   }
 
   capabilities(id: string) {
-    this.refresh();
+    this.refresh(false);
     return this.effectiveCapabilities(this.entries.get(id));
   }
 
@@ -240,7 +253,7 @@ export class PluginHost {
   }
 
   listPlugins() {
-    this.refresh();
+    this.refresh(false);
     return Array.from(this.entries.values(), entry => {
       const { manifest, enabled, grants, origin } = entry;
       const state = this.states[manifest.id];
@@ -260,7 +273,7 @@ export class PluginHost {
     return this.isEnabled(id) && !!this.entries.get(id)?.grants.has(permission);
   }
   manifest(id: string) {
-    this.refresh();
+    this.refresh(false);
     const manifest = this.entries.get(id)?.manifest;
     return manifest && structuredClone(manifest);
   }
@@ -268,9 +281,9 @@ export class PluginHost {
     return this.listPlugins().filter(p => p.enabled && p.kind === "source" && p.sourceCapabilities?.supportsCollaboration &&
       (!permission || p.grantedPermissions.includes(permission))).sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
   }
-  listErrors() { this.refresh(); return Array.from(this.errors, ([id, error]) => ({ id, error })); }
-  isEnabled(id: string) { this.refresh(); return !this.closed && !!this.entries.get(id)?.enabled; }
-  getIcon(id: string) { this.refresh(); return this.entries.get(id)?.icon; }
+  listErrors() { this.refresh(false); return Array.from(this.errors, ([id, error]) => ({ id, error })); }
+  isEnabled(id: string) { this.refresh(false); return !this.closed && !!this.entries.get(id)?.enabled; }
+  getIcon(id: string) { this.refresh(false); return this.entries.get(id)?.icon; }
   listExporters() {
     return this.listPlugins().filter(p => p.enabled && p.kind === "exporter").map(p => ({ ...p, ...p.exporterSpec }));
   }
@@ -436,10 +449,10 @@ export class PluginHost {
       "update",
     );
   }
-  sourceRoot(id: string) { this.refresh(); return this.entries.get(id)?.rootDir ?? ""; }
-  extraSourceRoots(id: string) { this.refresh(); return [...(this.entries.get(id)?.extraRootDirs ?? [])]; }
-  disabledSourceProfiles(id: string) { this.refresh(); return [...(this.entries.get(id)?.disabledProfileIds ?? [])]; }
-  sourceProfileAliases(id: string) { this.refresh(); return { ...(this.entries.get(id)?.profileAliases ?? {}) }; }
+  sourceRoot(id: string) { this.refresh(false); return this.entries.get(id)?.rootDir ?? ""; }
+  extraSourceRoots(id: string) { this.refresh(false); return [...(this.entries.get(id)?.extraRootDirs ?? [])]; }
+  disabledSourceProfiles(id: string) { this.refresh(false); return [...(this.entries.get(id)?.disabledProfileIds ?? [])]; }
+  sourceProfileAliases(id: string) { this.refresh(false); return { ...(this.entries.get(id)?.profileAliases ?? {}) }; }
 
   reloadPlugin(id: string) {
     assertPluginId(id);
@@ -547,5 +560,16 @@ export class PluginHost {
   }
 }
 
-// 仅用于无服务实例的独立调用和内置清单发现，不扫描用户数据目录。
-export const builtinHost = new PluginHost({});
+let lazyBuiltinHost: PluginHost | null = null;
+function ensureBuiltinHost(): PluginHost {
+  return (lazyBuiltinHost ??= new PluginHost({}));
+}
+
+// 惰性初始化只读内置清单宿主，消除模块导入期同步磁盘扫描副作用。
+export const builtinHost: PluginHost = new Proxy({} as PluginHost, {
+  get(_target, prop) {
+    const instance = ensureBuiltinHost();
+    const val = Reflect.get(instance, prop, instance);
+    return typeof val === "function" ? val.bind(instance) : val;
+  },
+});

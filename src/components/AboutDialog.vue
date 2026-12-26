@@ -231,7 +231,7 @@ function toggleNotice(id: string) {
       </UiCard>
 
       <UiSettingGroup>
-        <UiSettingRow title="新手引导" class="about-guide-row">
+        <UiSettingRow title="功能引导" class="about-guide-row">
           <template #control>
             <div class="about-guide-actions">
               <UiButton
@@ -241,7 +241,7 @@ function toggleNotice(id: string) {
                 class="about-guide-btn"
                 @click="emit('replayOnboarding')"
               >
-                重新开始新手引导
+                重新开始
               </UiButton>
               <span class="reader-meta-divider" aria-hidden="true" />
               <UiButton
@@ -251,7 +251,7 @@ function toggleNotice(id: string) {
                 class="about-guide-btn"
                 @click="emit('replayFeatureGuide')"
               >
-                查看新版本新增功能引导
+                本版新功能
               </UiButton>
             </div>
           </template>

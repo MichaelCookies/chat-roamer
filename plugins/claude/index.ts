@@ -39,7 +39,8 @@ export function buildWakePlan(
   if (!id) return null;
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: ["--resume", id, ...buildClaudeModelArgs(mail), "-p", text],
+    args: ["--resume", id, ...buildClaudeModelArgs(mail), "-p"],
+    stdinText: text,
     errors: ctx.manifest.cli!.errors ?? [],
   };
 }
@@ -55,7 +56,8 @@ export function buildCreatePlan(
   const sessionId = crypto.randomUUID();
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: ["-p", input.text, "--session-id", sessionId, ...buildClaudeModelArgs(input)],
+    args: ["-p", "--session-id", sessionId, ...buildClaudeModelArgs(input)],
+    stdinText: input.text,
     preallocatedConversationId: sessionId,
     errors: ctx.manifest.cli!.errors ?? [],
   };

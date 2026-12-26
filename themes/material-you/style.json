@@ -3,6 +3,7 @@
   "craft": {
     "surfaceMaterial": "tonal",
     "controlChrome": "md3",
+    "navChrome": "rail-pill",
     "headerChrome": "elevated",
     "turnLayout": "cards",
     "settingsLayout": "separated",
@@ -15,6 +16,8 @@
     "flyoutRadius": 20,
     "backdropBlur": 0,
     "cardOpacity": 100,
+    "specularRimStrength": 0,
+    "ambientGlowStrength": 0,
     "progressTrackHeight": 10
   }
 }

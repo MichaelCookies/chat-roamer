@@ -6,6 +6,14 @@
   "icon": "icon.svg",
   "defaultEnabled": true,
   "defaultDirHint": "~/.gemini/antigravity",
+  "workbench": {
+    "shellPreset": "split-timeline",
+    "listItemStyle": "agent-trajectory",
+    "readerHeaderStyle": "trajectory-strip",
+    "outlinePlacement": "right-rail",
+    "defaultGrouping": "time",
+    "defaultMasterPaneOpen": true
+  },
   "schemaVersion": 1,
   "version": "1.3.0",
   "kind": "source",

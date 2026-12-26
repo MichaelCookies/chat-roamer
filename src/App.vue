@@ -20,6 +20,7 @@ import type { MailReference } from "../shared/types";
 import type { AppUpdateState } from "../shared/updater";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
+import AppSourceRail from "./components/AppSourceRail.vue";
 import AppTeachingTip, { type TeachingTipStep } from "./components/AppTeachingTip.vue";
 import AppToastHost from "./components/AppToastHost.vue";
 import AppearanceDialog from "./components/AppearanceDialog.vue";
@@ -29,9 +30,12 @@ import CreateConversationDialog from "./components/CreateConversationDialog.vue"
 import McpConsoleDialog from "./components/McpConsoleDialog.vue";
 import OverlayScrollThumb from "./components/OverlayScrollThumb.vue";
 import QueueDialog from "./components/QueueDialog.vue";
+import ReaderReferenceSplitPane from "./components/reader/ReaderReferenceSplitPane.vue";
 import ReleaseNotesDialog from "./components/ReleaseNotesDialog.vue";
 import SearchDialog from "./components/SearchDialog.vue";
 import SourcePluginsDialog from "./components/SourcePluginsDialog.vue";
+import WorkbenchMasterPane from "./components/workbench/WorkbenchMasterPane.vue";
+import { useWorkbenchLayout } from "./composables/useWorkbenchLayout";
 import {
   fetchReleaseNotes,
   fetchUserPreferences,
@@ -64,6 +68,18 @@ const UpdateDialog = __ROAMER_HAS_UPDATER__
 const sources = useSourcesStore();
 const router = useRouter();
 const currentRoute = useRoute();
+const workbench = useWorkbenchLayout();
+
+type ExclusiveGlobalModal =
+  | "about"
+  | "update"
+  | "releaseNotes"
+  | "search"
+  | "plugins"
+  | "queue"
+  | "mcp"
+  | "appearance"
+  | "createRefill";
 
 const aboutOpen = ref(false);
 const updateOpen = ref(false);
@@ -116,15 +132,61 @@ function updateViewport() {
   viewportHeight.value = window.innerHeight;
 }
 
+const activeShellSourceId = computed(() => {
+  if (typeof currentRoute.params.sourceId === "string" && currentRoute.params.sourceId) {
+    return currentRoute.params.sourceId;
+  }
+  return sources.preferredSourceId.value;
+});
+const activeShellPlugin = computed(() =>
+  activeShellSourceId.value ? sources.getPlugin(activeShellSourceId.value) : undefined,
+);
+const isReaderRoute = computed(() => currentRoute.name === "reader");
+const canShowMasterToggle = computed(
+  () => isReaderRoute.value && Boolean(activeShellPlugin.value?.enabled),
+);
+const showMasterPane = computed(() =>
+  workbench.isMasterPaneOpen(
+    activeShellPlugin.value,
+    isReaderRoute.value,
+    viewportWidth.value,
+  ),
+);
+const showReferenceSplit = computed(
+  () =>
+    isReaderRoute.value &&
+    viewportWidth.value >= 1600 &&
+    Boolean(workbench.pinnedReference.value),
+);
+
+function openExclusiveModal(target: ExclusiveGlobalModal | null) {
+  tourSteps.value = [];
+  if (typeof document !== "undefined") {
+    for (const dlg of document.querySelectorAll<HTMLDialogElement>("dialog.md3e-dialog[open]")) {
+      dlg.classList.add("is-instant-close");
+      dlg.close();
+    }
+  }
+  aboutOpen.value = target === "about";
+  updateOpen.value = target === "update";
+  releaseNotesOpen.value = target === "releaseNotes";
+  searchOpen.value = target === "search";
+  pluginsOpen.value = target === "plugins";
+  queueOpen.value = target === "queue";
+  mcpOpen.value = target === "mcp";
+  appearanceOpen.value = target === "appearance";
+  createRefillOpen.value = target === "createRefill";
+}
+
 provide("openPluginsDialog", () => {
-  pluginsOpen.value = true;
+  openExclusiveModal("plugins");
 });
 provide("openQueueDialog", () => {
-  queueOpen.value = true;
+  openExclusiveModal("queue");
 });
 provide("openCreateWithDraft", (draft: CreateConversationDraft) => {
   refillDraft.value = draft;
-  createRefillOpen.value = true;
+  openExclusiveModal("createRefill");
 });
 
 function buildOnboardingSteps(): TeachingTipStep[] {
@@ -264,12 +326,12 @@ function buildVersionFeatureGuideSteps(): TeachingTipStep[] {
 
 function handleTourAction(actionKey: NonNullable<TeachingTipStep["actionKey"]>) {
   finishTour();
-  if (actionKey === "plugins") pluginsOpen.value = true;
-  else if (actionKey === "mcp") mcpOpen.value = true;
-  else if (actionKey === "settings") appearanceOpen.value = true;
-  else if (actionKey === "queue") queueOpen.value = true;
+  if (actionKey === "plugins") openExclusiveModal("plugins");
+  else if (actionKey === "mcp") openExclusiveModal("mcp");
+  else if (actionKey === "settings") openExclusiveModal("appearance");
+  else if (actionKey === "queue") openExclusiveModal("queue");
   else if (actionKey === "update") handleOpenUpdateDialog();
-  else if (actionKey === "about") aboutOpen.value = true;
+  else if (actionKey === "about") openExclusiveModal("about");
 }
 
 async function ensureOverviewForTour() {
@@ -281,8 +343,7 @@ async function ensureOverviewForTour() {
 }
 
 async function handleOpenAbout() {
-  tourSteps.value = [];
-  aboutOpen.value = true;
+  openExclusiveModal("about");
   if (hasUpgradeNotice.value) {
     hasUpgradeNotice.value = false;
     void markOnboardingSeen();
@@ -304,19 +365,12 @@ async function handleReleaseItemAction(item: ReleaseNoteItem) {
     await launchExternalUri(act);
     return;
   }
-  if (act === "open:plugins") {
-    pluginsOpen.value = true;
-  } else if (act === "open:mcp") {
-    mcpOpen.value = true;
-  } else if (act === "open:settings") {
-    appearanceOpen.value = true;
-  } else if (act === "open:search") {
-    searchOpen.value = true;
-  } else if (act === "open:queue") {
-    queueOpen.value = true;
-  } else if (act === "open:update") {
-    handleOpenUpdateDialog();
-  } else if (act === "spotlight:sources") {
+  if (act === "open:plugins") openExclusiveModal("plugins");
+  else if (act === "open:mcp") openExclusiveModal("mcp");
+  else if (act === "open:settings") openExclusiveModal("appearance");
+  else if (act === "open:search") openExclusiveModal("search");
+  else if (act === "open:queue") openExclusiveModal("queue");
+  else if (act === "open:update") handleOpenUpdateDialog(); else if (act === "spotlight:sources") {
     releaseNotesOpen.value = false;
     await startFeatureSpotlight("sources");
   } else if (act === "spotlight:mcp") {
@@ -539,9 +593,26 @@ function onRefillCreated(payload: { sourceId: string; conversationId?: string; o
 
 function onKeyDown(event: KeyboardEvent) {
   if (isViewportUnsupported.value) return;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-    event.preventDefault();
-    searchOpen.value = !searchOpen.value;
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === "k") {
+      event.preventDefault();
+      openExclusiveModal(searchOpen.value ? null : "search");
+      return;
+    }
+    if (key === "b" && canShowMasterToggle.value) {
+      event.preventDefault();
+      workbench.toggleMasterPane(showMasterPane.value);
+      return;
+    }
+  }
+  if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-9]$/.test(event.key)) {
+    const idx = Number(event.key) - 1;
+    const targetPlugin = sources.enabledPlugins.value[idx];
+    if (targetPlugin) {
+      event.preventDefault();
+      void router.push(`/source/${targetPlugin.id}`);
+    }
   }
 }
 
@@ -650,8 +721,7 @@ async function handleTogglePrerelease(enabled: boolean) {
 
 function handleOpenUpdateDialog() {
   if (!UPDATER_BUILT || !updateState.value?.enabled) return;
-  tourSteps.value = [];
-  updateOpen.value = true;
+  openExclusiveModal("update");
 }
 
 function handleOpenUpdateFromAbout() {
@@ -737,41 +807,72 @@ onBeforeUnmount(() => {
     </UiCard>
   </div>
 
-  <div v-show="!isViewportUnsupported" class="app-shell">
-    <AppHeader
+  <div
+    v-show="!isViewportUnsupported"
+    class="app-shell"
+    :class="{
+      'has-master-pane': showMasterPane,
+      'has-reference-split': showReferenceSplit,
+    }"
+  >
+    <AppSourceRail
+      :plugins="sources.enabledPlugins.value"
+      :active-source-id="activeShellSourceId"
+      :can-toggle-master="canShowMasterToggle"
+      :master-open="showMasterPane"
       :has-upgrade-notice="hasUpgradeNotice"
-      :update-notice-label="headerUpdateLabel"
-      :update-notice-tone="headerUpdateTone"
-      :update-notice-title="headerUpdateTitle"
-      :on-open-update="showUpdateEntry ? handleOpenUpdateDialog : undefined"
-      :on-open-about="handleOpenAbout"
-      :on-open-search="() => { tourSteps = []; searchOpen = true; }"
-      :on-open-plugins="() => { tourSteps = []; pluginsOpen = true; }"
-      :on-open-queue="() => { tourSteps = []; queueOpen = true; }"
-      :on-open-mcp="() => { tourSteps = []; mcpOpen = true; }"
-      :on-open-appearance="() => { tourSteps = []; appearanceOpen = true; }"
+      @open-about="handleOpenAbout"
+      @toggle-master="workbench.toggleMasterPane(showMasterPane)"
+      @open-plugins="openExclusiveModal('plugins')"
+      @open-appearance="openExclusiveModal('appearance')"
     />
 
-    <main class="app-main">
-      <div class="app-container page-main">
-        <ClientReloadBanner />
+    <div class="app-workspace-column">
+      <AppHeader
+        :update-notice-label="headerUpdateLabel"
+        :update-notice-tone="headerUpdateTone"
+        :update-notice-title="headerUpdateTitle"
+        :on-open-update="showUpdateEntry ? handleOpenUpdateDialog : undefined"
+        :on-open-search="() => openExclusiveModal('search')"
+        :on-open-queue="() => openExclusiveModal('queue')"
+        :on-open-mcp="() => openExclusiveModal('mcp')"
+      />
 
-        <RouterView v-slot="{ Component, route }">
-          <Transition name="md3e-page" appear>
-            <KeepAlive include="SourceOverviewPage">
-              <component
-                :is="Component"
-                :key="
-                  route.name === 'home' || route.name === 'source-overview'
-                    ? 'source-overview'
-                    : route.path
-                "
-              />
-            </KeepAlive>
-          </Transition>
-        </RouterView>
+      <div class="app-body-frame">
+        <WorkbenchMasterPane
+          v-if="showMasterPane && activeShellPlugin"
+          :plugin="activeShellPlugin"
+          @collapse="workbench.setMasterPaneOpen(false)"
+        />
+
+        <main class="app-main">
+          <div class="app-container page-main">
+            <ClientReloadBanner />
+
+            <RouterView v-slot="{ Component, route }">
+              <Transition name="md3e-page" appear>
+                <KeepAlive include="SourceOverviewPage">
+                  <component
+                    :is="Component"
+                    :key="
+                      route.name === 'home' || route.name === 'source-overview'
+                        ? 'source-overview'
+                        : route.path
+                    "
+                  />
+                </KeepAlive>
+              </Transition>
+            </RouterView>
+          </div>
+        </main>
+
+        <ReaderReferenceSplitPane
+          v-if="showReferenceSplit && workbench.pinnedReference.value"
+          :target="workbench.pinnedReference.value"
+          @close="workbench.clearPinnedReference()"
+        />
       </div>
-    </main>
+    </div>
 
     <OverlayScrollThumb />
     <AppToastHost />

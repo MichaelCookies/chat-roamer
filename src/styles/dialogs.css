@@ -135,7 +135,7 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-height: 28px;
+    min-height: var(--ui-btn-sm-min-height);
     padding: 5px 10px;
     border: 0;
     border-radius: var(--m3-shape-sm, 8px);
@@ -1378,6 +1378,92 @@
     margin: 0;
     font-size: 12.5px;
     line-height: 1.5;
+    color: var(--m3-on-surface-variant);
+  }
+
+  /* 选择指定轮次 / 文本导出弹窗与菜单高亮项 */
+  .reader-export-selective-item {
+    color: var(--m3-primary);
+    font-weight: 600;
+  }
+  .selective-export-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .selective-export-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .selective-export-quick-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .selective-export-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .selective-export-hint {
+    margin-inline-start: auto;
+    font-size: 12px;
+    color: var(--m3-on-surface-variant);
+  }
+  .selective-export-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    max-height: min(48dvh, 420px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-inline-end: 4px;
+  }
+  .selective-export-card {
+    width: 100%;
+    min-width: 0;
+    padding: 12px 14px;
+    gap: 6px;
+  }
+  .selective-export-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .selective-export-turn-num {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--m3-primary);
+  }
+  .selective-export-line {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--m3-on-surface);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .selective-export-line.is-reply {
+    color: var(--m3-on-surface-variant);
+  }
+  .selective-export-role {
+    font-weight: 600;
+  }
+  .selective-export-count {
+    margin-inline-end: auto;
+    font-size: 13px;
     color: var(--m3-on-surface-variant);
   }
 }

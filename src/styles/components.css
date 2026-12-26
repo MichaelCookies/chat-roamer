@@ -506,7 +506,9 @@
     }
   }
   .md3e-dialog.is-instant-close,
-  .md3e-dialog.is-instant-close::backdrop {
+  .md3e-dialog.is-instant-close::backdrop,
+  html[data-theme-switching="1"] .md3e-dialog,
+  html[data-theme-switching="1"] .md3e-dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }

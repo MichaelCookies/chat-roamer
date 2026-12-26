@@ -23,6 +23,7 @@ const props = defineProps<{
   isAtTop: boolean;
   hasUpdates: boolean;
   isLocalAssistant: boolean;
+  canCreateAny?: boolean;
   manualRefreshing: boolean;
   isDockHidden: boolean;
   composerOpen: boolean;
@@ -37,6 +38,7 @@ const emit = defineEmits<{
   toggleThoughts: [];
   edgeJump: [];
   refreshNow: [];
+  openCreateFromRef: [];
   toggleComposer: [];
 }>();
 
@@ -120,7 +122,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
   </Transition>
 
   <div class="reader-floating-dock" :class="{ 'is-dock-hidden': isDockHidden }">
-    <div role="toolbar" aria-label="阅读悬浮工具栏" class="reader-floating-toolbar">
+    <div role="toolbar" aria-label="阅读视图工具栏" class="reader-floating-toolbar">
       <UiButton
         variant="text"
         tone="neutral"
@@ -204,16 +206,30 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
       </UiButton>
     </div>
 
-    <UiButton
-      v-if="isLocalAssistant"
-      variant="fab"
-      class="reader-composer-trigger"
-      :active="composerOpen"
-      @click="emit('toggleComposer')"
-    >
-      <UiIcon name="send" :size="16" />
-      <span>继续提问</span>
-      <span v-if="tailPendingCount > 0" class="reader-fab-badge">{{ tailPendingCount }}</span>
-    </UiButton>
+    <div class="reader-dock-continuation">
+      <UiButton
+        v-if="canCreateAny"
+        variant="tonal"
+        tone="neutral"
+        size="sm"
+        class="reader-dock-quote-btn"
+        @click="emit('openCreateFromRef')"
+      >
+        <UiIcon name="plus" :size="15" />
+        <span>引用并新建对话</span>
+      </UiButton>
+
+      <UiButton
+        v-if="isLocalAssistant"
+        variant="fab"
+        class="reader-composer-trigger"
+        :active="composerOpen"
+        @click="emit('toggleComposer')"
+      >
+        <UiIcon name="send" :size="16" />
+        <span>继续提问</span>
+        <span v-if="tailPendingCount > 0" class="reader-fab-badge">{{ tailPendingCount }}</span>
+      </UiButton>
+    </div>
   </div>
 </template>

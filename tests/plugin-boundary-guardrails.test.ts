@@ -19,6 +19,8 @@ const FORBIDDEN_HOST_PATHS = [
 
 const BANNED_VENDOR_LITERALS_RE =
   /["'`](?:antigravity|codex|claude|aistudio|agy_stdout|codex_jsonl|claude_stream_json|antigravity_hooks|claude_hooks|codex_notify)["'`]/;
+const BANNED_VENDOR_CSS_CLASS_RE =
+  /\.(?:reader-)?(?:antigravity|codex|claude|aistudio)-[a-z0-9_-]+/i;
 const BANNED_ROOT_PLUGIN_IMPORT_RE =
   /(?:from|import)\s*\(?["'`](?:\.\.\/)+plugins\/[^"'`]+["'`]/;
 
@@ -36,12 +38,19 @@ export function verifyHostPluginBoundary(files: HostSourceSnapshot[]): void {
         violations.push(`${norm}: 禁止在宿主层保留客户端专属解析目录或兼容入口 (${bannedPath})`);
       }
     }
-    const lines = file.content.split(/\r?\n/);
+    const isCss = norm.endsWith(".css");
+    const effectiveText = isCss
+      ? file.content.replace(/\/\*[\s\S]*?\*\//g, "")
+      : file.content;
+    const lines = effectiveText.split(/\r?\n/);
     lines.forEach((line, idx) => {
       const trimmed = line.trim();
       if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
       if (BANNED_VENDOR_LITERALS_RE.test(line)) {
         violations.push(`${norm}:${idx + 1}: 宿主层出现特定客户端 ID 或旧版方言枚举字面量 -> ${trimmed}`);
+      }
+      if (isCss && BANNED_VENDOR_CSS_CLASS_RE.test(line)) {
+        violations.push(`${norm}:${idx + 1}: 宿主样式表禁止定义特定厂商前缀类名 -> ${trimmed}`);
       }
       if (BANNED_ROOT_PLUGIN_IMPORT_RE.test(line)) {
         violations.push(`${norm}:${idx + 1}: 宿主层禁止反向导入 plugins/ 源码 -> ${trimmed}`);
@@ -68,7 +77,7 @@ function collectHostFiles(rootDir: string): HostSourceSnapshot[] {
       const childRel = `${dirRel}/${entry.name}`;
       if (entry.isDirectory()) {
         walk(childRel);
-      } else if (/\.(?:ts|vue|mjs|cjs)$/.test(entry.name)) {
+      } else if (/\.(?:ts|vue|mjs|cjs|css)$/.test(entry.name)) {
         out.push({
           relPath: childRel,
           content: fs.readFileSync(path.join(rootDir, childRel), "utf8"),
@@ -109,6 +118,10 @@ test("宿主 ↔ 插件分治静态门禁：宿主层零厂商字面量、零插
     {
       label: "shared/providers 目录死灰复燃",
       snapshot: { relPath: "shared/providers/codex-parser.ts", content: "export const x = 1;\n" },
+    },
+    {
+      label: "宿主 CSS 样式表残留厂商专属类名",
+      snapshot: { relPath: "src/styles/overview.css", content: ".codex-cwd-line { display: flex; }\n" },
     },
   ];
   for (const neg of negativeCases) {

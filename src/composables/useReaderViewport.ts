@@ -491,17 +491,32 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
       landingScrollAnchor = getAppScrollTop();
     } else if (openAtBottom) {
       const lastTurn = loaded.messages[total - 1]?.turnNumber ?? loaded.stats.turnCount ?? 1;
-      lockProgrammaticTurn(Math.max(1, lastTurn), 220);
-      scrollAppTo({ top: getAppScrollHeight(), behavior: "auto" });
-      scheduleRaf(() => {
-        if (!isStillCurrent()) return;
+      const singleTurnFitsNearly =
+        (loaded.stats.turnCount ?? 1) <= 1 &&
+        getAppScrollHeight() - getAppViewportHeight() <= 180;
+      if (singleTurnFitsNearly) {
+        scrollAppTo({ top: 0, behavior: "auto" });
+        landingScrollAnchor = 0;
+      } else {
+        lockProgrammaticTurn(Math.max(1, lastTurn), 220);
         scrollAppTo({ top: getAppScrollHeight(), behavior: "auto" });
-        pinnedScrollY = getAppScrollTop();
-        landingScrollAnchor = pinnedScrollY;
-        lastDockScrollTop = pinnedScrollY;
-        dockScrollDelta = 0;
-        dockHidden.value = false;
-      });
+        scheduleRaf(() => {
+          if (!isStillCurrent()) return;
+          if (
+            (loaded.stats.turnCount ?? 1) <= 1 &&
+            getAppScrollHeight() - getAppViewportHeight() <= 180
+          ) {
+            scrollAppTo({ top: 0, behavior: "auto" });
+          } else {
+            scrollAppTo({ top: getAppScrollHeight(), behavior: "auto" });
+          }
+          pinnedScrollY = getAppScrollTop();
+          landingScrollAnchor = pinnedScrollY;
+          lastDockScrollTop = pinnedScrollY;
+          dockScrollDelta = 0;
+          dockHidden.value = false;
+        });
+      }
     } else {
       landingScrollAnchor = getAppScrollTop();
     }

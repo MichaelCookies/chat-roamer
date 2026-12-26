@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import type { SharedExportContentOptions } from "../../../shared/conversation-export";
 import { isScratchConversation } from "../../../shared/scratch-workspace";
-import type { ConversationDetail, ExporterOptionSpec, ExporterPluginSummary, SourcePluginSummary } from "../../../shared/types";
+import {
+  resolvePluginWorkbench,
+  type ConversationDetail,
+  type SourcePluginSummary,
+} from "../../../shared/types";
 import { useAppToasts } from "../../composables/useAppToasts";
-import { runExporterPlugin } from "../../lib/api";
+import { useReaderExport } from "../../composables/useReaderExport";
+import { useWorkbenchLayout } from "../../composables/useWorkbenchLayout";
 import { launchExternalUri, resolveExternalOpenAction } from "../../lib/external-open";
 import { formatDateTime } from "../../lib/format";
 import { writeClipboard } from "../../lib/markdown";
 import { useSourcesStore } from "../../stores/sources";
 import {
   UiAlert,
-  UiAvatar,
   UiBadge,
   UiButton,
   UiCard,
@@ -24,6 +29,9 @@ import {
   UiSpinner,
   type ProgressSegment,
 } from "../ui";
+import ReaderExportMenu from "./ReaderExportMenu.vue";
+
+export type { SharedExportContentOptions };
 
 const props = defineProps<{
   detail: ConversationDetail;
@@ -39,22 +47,6 @@ const props = defineProps<{
   pdfExporting?: boolean;
 }>();
 
-export interface SharedExportContentOptions {
-  includeThoughts: boolean;
-  includeGrounding: boolean;
-  includeMetadata: boolean;
-}
-
-const SHARED_EXPORT_OPTION_SPECS: ReadonlyArray<{
-  key: keyof SharedExportContentOptions;
-  label: string;
-}> = [
-  { key: "includeThoughts", label: "包含思考过程" },
-  { key: "includeGrounding", label: "包含联网溯源" },
-  { key: "includeMetadata", label: "包含模型与时间元信息" },
-];
-const SHARED_EXPORT_OPTION_KEYS = new Set<string>(SHARED_EXPORT_OPTION_SPECS.map((o) => o.key));
-
 const emit = defineEmits<{
   openCreateFromRef: [];
   openRename: [];
@@ -67,7 +59,28 @@ const emit = defineEmits<{
 
 const sources = useSourcesStore();
 const { pushToast } = useAppToasts();
-const openPluginsDialog = inject<() => void>("openPluginsDialog", () => {});
+const workbench = useWorkbenchLayout();
+const readerExport = useReaderExport();
+
+const headerStyle = computed(
+  () => resolvePluginWorkbench(props.activePlugin?.workbench).readerHeaderStyle,
+);
+const isPinnedAsSplit = computed(
+  () =>
+    workbench.pinnedReference.value?.sourceId === props.sourceId &&
+    workbench.pinnedReference.value?.conversationId === props.detail.id,
+);
+function togglePinSplit() {
+  if (isPinnedAsSplit.value) {
+    workbench.clearPinnedReference();
+  } else {
+    workbench.pinReference({
+      sourceId: props.sourceId,
+      conversationId: props.detail.id,
+      title: props.detail.title,
+    });
+  }
+}
 
 const isScratchCwd = computed(() => isScratchConversation(props.detail));
 const canRenameConversation = computed(
@@ -102,16 +115,7 @@ const folderExpanded = ref(false);
 const folderOverflows = ref(false);
 const sysInstOpen = ref(false);
 const cwdCopied = ref(false);
-const exportMenuOpen = ref(false);
 const moreMenuOpen = ref(false);
-const exportBusy = ref(false);
-const exportError = ref("");
-const sharedExportOptions = reactive<SharedExportContentOptions>({
-  includeThoughts: true,
-  includeGrounding: true,
-  includeMetadata: true,
-});
-const exporterOptions = reactive<Record<string, Record<string, boolean>>>({});
 let titleResizeObserver: ResizeObserver | null = null;
 let folderResizeObserver: ResizeObserver | null = null;
 
@@ -192,91 +196,8 @@ function copyCwd() {
   }).catch(() => undefined);
 }
 
-function ensureExporterOptionDefaults(exporter: ExporterPluginSummary): Record<string, boolean> {
-  let state = exporterOptions[exporter.id];
-  if (!state) { state = {}; exporterOptions[exporter.id] = state; }
-  for (const opt of exporter.exporterSpec.options ?? []) {
-    if (typeof state[opt.key] !== "boolean") state[opt.key] = opt.defaultValue;
-  }
-  return state;
-}
-
-function getExporterOption(exporter: ExporterPluginSummary, opt: ExporterOptionSpec): boolean {
-  return ensureExporterOptionDefaults(exporter)[opt.key] ?? opt.defaultValue;
-}
-
-function toggleExporterOption(exporter: ExporterPluginSummary, opt: ExporterOptionSpec): void {
-  const state = ensureExporterOptionDefaults(exporter);
-  state[opt.key] = !(state[opt.key] ?? opt.defaultValue);
-}
-
-function toggleExportMenu(): void {
-  exportMenuOpen.value = !exportMenuOpen.value;
-  if (exportMenuOpen.value && sources.state.packages.length === 0) void sources.loadPackages();
-}
-
-function extraOptionsForExporter(exporter: ExporterPluginSummary): ExporterOptionSpec[] {
-  return (exporter.exporterSpec.options ?? []).filter((opt) => !SHARED_EXPORT_OPTION_KEYS.has(opt.key));
-}
-
-const extraExporterOptionGroups = computed(() =>
-  sources.exporters.value
-    .map((exporter) => ({
-      exporter,
-      options: extraOptionsForExporter(exporter),
-    }))
-    .filter((group) => group.options.length > 0),
-);
-
-function toggleSharedExportOption(key: keyof SharedExportContentOptions): void {
-  sharedExportOptions[key] = !sharedExportOptions[key];
-}
-
-function triggerPdfExport(): void {
-  exportMenuOpen.value = false;
-  emit("print", { ...sharedExportOptions });
-}
-
-async function executeExporter(exporter: ExporterPluginSummary): Promise<void> {
-  if (exportBusy.value) return;
-  exportBusy.value = true;
-  exportError.value = "";
-  const defaults = ensureExporterOptionDefaults(exporter);
-  const options: Record<string, boolean> = {};
-  for (const opt of exporter.exporterSpec.options ?? []) {
-    if (opt.key in sharedExportOptions) {
-      options[opt.key] = Boolean(sharedExportOptions[opt.key as keyof SharedExportContentOptions]);
-    } else {
-      options[opt.key] = Boolean(defaults[opt.key] ?? opt.defaultValue);
-    }
-  }
-  try {
-    const payload = sources.isLocalOverlay(props.detail.source, props.detail.id)
-      ? { detail: props.detail, options }
-      : { source: props.detail.source, conversationId: props.detail.id, options };
-    const result = await runExporterPlugin(exporter.id, payload);
-    const blob = new Blob([result.content], { type: result.mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = result.suggestedFilename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    exportMenuOpen.value = false;
-  } catch (err) {
-    exportError.value = err instanceof Error ? err.message : "导出失败";
-    exportMenuOpen.value = false;
-  } finally {
-    exportBusy.value = false;
-  }
-}
-
 watch(() => props.detail.id, () => {
   moreMenuOpen.value = false;
-  exportMenuOpen.value = false;
-  exportError.value = "";
   sysInstOpen.value = false;
   titleExpanded.value = false;
   titleOverflows.value = false;
@@ -338,85 +259,10 @@ onBeforeUnmount(() => {
           <span>{{ externalOpenAction.label }}</span>
         </UiButton>
 
-        <UiButton
-          v-if="canCreateAny"
-          :variant="externalOpenAction ? 'ghost' : 'tonal'"
-          :tone="externalOpenAction ? 'primary' : 'neutral'"
-          size="sm"
-          @click="emit('openCreateFromRef')"
-        >
-          <UiIcon name="plus" :size="15" />
-          <span>引用并新建对话</span>
-        </UiButton>
-
-        <UiFlyout
-          :open="exportMenuOpen"
-          direction="down"
+        <ReaderExportMenu
+          v-if="!readerExport.headerScrolledOut.value"
           align="end"
-          :surface-style="{ right: '0', top: 'calc(100% + 6px)', minWidth: '248px' }"
-          @close="exportMenuOpen = false"
-        >
-          <template #anchor>
-            <UiButton
-              variant="ghost"
-              tone="primary"
-              :disabled="exportBusy || pdfExporting"
-              :aria-expanded="exportMenuOpen"
-              aria-haspopup="menu"
-              @click="toggleExportMenu"
-            >
-              <UiIcon name="download" :size="15" />
-              <span>{{ exportBusy || pdfExporting ? "导出中…" : "导出" }}</span>
-            </UiButton>
-          </template>
-          <UiMenuItem
-            v-for="exporter in sources.exporters.value"
-            :key="exporter.id"
-            :disabled="exportBusy || pdfExporting"
-            @click="executeExporter(exporter)"
-          >
-            <UiAvatar kind="plugin" :plugin-id="exporter.id" :size="16" />
-            <span>{{ exporter.exporterSpec.label }}</span>
-          </UiMenuItem>
-          <UiMenuItem :disabled="exportBusy || pdfExporting" @click="triggerPdfExport">
-            <UiIcon name="document" :size="15" />
-            <span>导出 PDF (.pdf)</span>
-          </UiMenuItem>
-
-          <div class="md3e-menu-divider" />
-          <div class="md3e-menu-group">导出选项</div>
-          <UiMenuItem
-            v-for="opt in SHARED_EXPORT_OPTION_SPECS"
-            :key="opt.key"
-            role="menuitemcheckbox"
-            :checked="sharedExportOptions[opt.key]"
-            :disabled="exportBusy || pdfExporting"
-            @click.stop="toggleSharedExportOption(opt.key)"
-          >
-            <span>{{ opt.label }}</span>
-          </UiMenuItem>
-
-          <template v-for="group in extraExporterOptionGroups" :key="`extra-${group.exporter.id}`">
-            <div class="md3e-menu-divider" />
-            <div class="md3e-menu-group">{{ group.exporter.name }} 选项</div>
-            <UiMenuItem
-              v-for="opt in group.options"
-              :key="`${group.exporter.id}:${opt.key}`"
-              role="menuitemcheckbox"
-              :checked="getExporterOption(group.exporter, opt)"
-              :disabled="exportBusy || pdfExporting"
-              @click.stop="toggleExporterOption(group.exporter, opt)"
-            >
-              <span>{{ opt.label }}</span>
-            </UiMenuItem>
-          </template>
-
-          <div class="md3e-menu-divider" />
-          <UiMenuItem @click="exportMenuOpen = false; openPluginsDialog()">
-            <UiIcon name="puzzle" :size="15" />
-            <span>管理导出格式插件…</span>
-          </UiMenuItem>
-        </UiFlyout>
+        />
 
         <UiFlyout
           :open="moreMenuOpen"
@@ -431,6 +277,10 @@ onBeforeUnmount(() => {
               <UiIcon name="chevron-down" :size="15" />
             </UiButton>
           </template>
+          <UiMenuItem class="reader-pin-split-item" @click="moreMenuOpen = false; togglePinSplit()">
+            <UiIcon name="swap" :size="15" />
+            <span>{{ isPinnedAsSplit ? "取消右侧对照分屏" : "固定到右侧对照副窗" }}</span>
+          </UiMenuItem>
           <UiMenuItem v-if="canRenameConversation" @click="moreMenuOpen = false; emit('openRename')">
             <UiIcon name="edit" :size="15" />
             <span>重命名对话</span>
@@ -448,6 +298,14 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="reader-meta-line">
+      <UiBadge
+        v-if="headerStyle === 'trajectory-strip'"
+        :tone="detail.clientChannel === 'cli' ? 'secondary' : 'primary'"
+        shape="soft"
+      >
+        <UiIcon :name="detail.clientChannel === 'cli' ? 'terminal' : 'sparkles'" :size="13" />
+        <span>{{ detail.clientChannel === "cli" ? (detail.clientChannelLabel || "CLI 终端轨迹") : "IDE 桌面轨迹" }}</span>
+      </UiBadge>
       <template v-if="isLocalAssistant">
         <span class="reader-status-inline" :class="{ 'is-running': isConversationRunning || isCurrentStandby }">
           <UiSpinner v-if="isConversationRunning" inline />
@@ -464,10 +322,33 @@ onBeforeUnmount(() => {
         <span v-if="lastUpdatedText" class="reader-meta-divider" />
       </template>
       <span v-if="lastUpdatedText" class="md3e-tabular">{{ lastUpdatedText }}</span>
+      <template v-if="headerStyle !== 'document-brief'">
+        <span class="reader-meta-divider" />
+        <span class="md3e-tabular">{{ detail.stats.turnCount }} 轮问答</span>
+        <template v-if="showToolStats && (detail.stats.toolCallCount ?? 0) > 0">
+          <span class="reader-meta-divider" />
+          <span class="md3e-tabular">{{ detail.stats.toolCallCount }} 步工具</span>
+        </template>
+        <template v-if="detail.stats.totalTokens > 0">
+          <span class="reader-meta-divider" />
+          <span class="md3e-tabular">{{ detail.stats.totalTokens.toLocaleString() }} Token</span>
+        </template>
+        <template v-if="detail.stats.thoughtCount > 0">
+          <span class="reader-meta-divider" />
+          <span class="md3e-tabular">思考 {{ detail.stats.thoughtCount }}/{{ detail.stats.modelMessageCount }}</span>
+        </template>
+      </template>
     </div>
 
-    <UiAlert v-if="exportError" tone="error" role="status" closable close-label="关闭导出错误提示" @close="exportError = ''">
-      {{ exportError }}
+    <UiAlert
+      v-if="readerExport.exportError.value"
+      tone="error"
+      role="status"
+      closable
+      close-label="关闭导出错误提示"
+      @close="readerExport.exportError.value = ''"
+    >
+      {{ readerExport.exportError.value }}
     </UiAlert>
 
     <div v-if="isScratchCwd" class="reader-folder-row">
@@ -531,7 +412,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || detail.clientChannel === 'cli'" class="reader-codex-meta-row">
+    <div v-if="detail.storageProfileLabel || detail.gitBranch || detail.archived || (detail.threadKind && detail.threadKind !== 'user') || (detail.clientChannel === 'cli' && headerStyle !== 'trajectory-strip')" class="reader-session-badges">
       <UiBadge v-if="detail.storageProfileLabel" tone="secondary" shape="soft">
         {{ detail.storageProfileLabel }}
       </UiBadge>
@@ -552,7 +433,7 @@ onBeforeUnmount(() => {
       </UiBadge>
     </div>
 
-    <div class="reader-stats-strip">
+    <div v-if="headerStyle === 'document-brief'" class="reader-stats-strip">
       <div class="reader-stat-cell">
         <span class="reader-stat-label">问答轮次</span>
         <span class="reader-stat-value md3e-tabular">{{ detail.stats.turnCount }}</span>

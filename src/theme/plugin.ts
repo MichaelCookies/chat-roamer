@@ -275,12 +275,25 @@ export function createMd3eTheme(): Md3eThemeRuntime {
 
   let lastCompiledKey = "";
   let lastValidTheme: Md3eThemePackage = defaultTheme;
+  let themeSwitchTimer: number | null = null;
 
   function applyDomSync() {
     if (typeof document === "undefined") return;
+    const root = document.documentElement;
     let theme = activeTheme.value;
     const variant = resolvedVariant.value;
     const compileKey = `${theme.id}@${theme.revision}`;
+    const isSwitchingSurface =
+      (lastCompiledKey !== "" && lastCompiledKey !== compileKey) ||
+      (Boolean(root.dataset.themeVariant) && root.dataset.themeVariant !== variant);
+    if (isSwitchingSurface && typeof window !== "undefined") {
+      root.dataset.themeSwitching = "1";
+      if (themeSwitchTimer !== null) window.clearTimeout(themeSwitchTimer);
+      themeSwitchTimer = window.setTimeout(() => {
+        delete root.dataset.themeSwitching;
+        themeSwitchTimer = null;
+      }, 48);
+    }
     const styleEl = ensureStyleElement();
     if (styleEl && lastCompiledKey !== compileKey) {
       try {
@@ -298,7 +311,6 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     } else {
       lastValidTheme = theme;
     }
-    const root = document.documentElement;
     let capAttrs: Record<string, string>;
     try {
       capAttrs = resolveThemeCapabilityAttrs(theme);

@@ -138,12 +138,14 @@ export function exportConversationToMarkdown(
     }
   }
 
+  let lastHeadingTurn = -1;
   for (const msg of detail.messages) {
     const timeSuffix = msg.createTime
       ? ` (${msg.createTime.slice(0, 16).replace("T", " ")} UTC)`
       : "";
 
     if (msg.role === "user") {
+      lastHeadingTurn = msg.turnNumber;
       lines.push("---", "", `## 第 ${msg.turnNumber} 轮${timeSuffix}`, "");
       if (msg.attachments && msg.attachments.length > 0) {
         for (let i = 0; i < msg.attachments.length; i += 1) {
@@ -186,6 +188,10 @@ export function exportConversationToMarkdown(
       continue;
     }
 
+    if (lastHeadingTurn !== msg.turnNumber) {
+      lastHeadingTurn = msg.turnNumber;
+      lines.push("---", "", `## 第 ${msg.turnNumber} 轮`, "");
+    }
     const modelSuffix = msg.model ? ` ${msg.model}` : "";
     lines.push(`### AI${modelSuffix}${timeSuffix}`, "");
 

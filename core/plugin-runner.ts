@@ -25,6 +25,7 @@ export class PluginRunner {
   private readonly ready: Promise<unknown>;
   private stopped?: Error;
   private readonly allowed: Set<PluginPermission>;
+  private lastActiveAt = Date.now();
 
   constructor(code: string, private options: ToolboxOptions, timeout = 2000) {
     const { cli, config, log, ...data } = options;
@@ -39,7 +40,7 @@ export class PluginRunner {
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
     this.ready = this.wait(0, timeout + 1500);
-    this.worker.on("message", ({ id, result, error, rpc, method, arg, level, message }) => {
+    this.worker.on("message", ({ id, result, json, error, rpc, method, arg, level, message }) => {
       if (this.stopped) return;
       if (rpc) { void this.privileged(rpc, method, arg); return; }
       if (level === "info" || level === "warn" || level === "error") {
@@ -50,10 +51,13 @@ export class PluginRunner {
       if (!call) return;
       this.pending.delete(id);
       clearTimeout(call.timer);
+      this.lastActiveAt = Date.now();
       if (error) {
         call.reject(new Error(error));
         if (!id) this.dispose(new Error(error));
-      } else call.resolve(result);
+      } else {
+        call.resolve(typeof json === "string" ? JSON.parse(json) : result);
+      }
       if (!this.pending.size) this.worker.unref();
     });
     this.worker.on("error", err => this.dispose(err));
@@ -88,11 +92,16 @@ export class PluginRunner {
     });
   }
 
+  isIdle(ttlMs: number, now = Date.now()): boolean {
+    return !this.stopped && this.pending.size === 0 && now - this.lastActiveAt >= ttlMs;
+  }
+
   async invoke<T>(hook: string, ...args: unknown[]): Promise<T> {
     await this.ready;
     if (this.stopped) throw this.stopped;
     const permission = hooks.get(hook);
     if (!hooks.has(hook) || (permission && !this.allowed.has(permission))) throw new Error(`插件钩子未授权：${hook}`);
+    this.lastActiveAt = Date.now();
     const id = ++this.sequence;
     this.worker.postMessage({ id, hook, args });
     return await this.wait(id, 120_000) as T;

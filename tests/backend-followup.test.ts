@@ -241,8 +241,13 @@ function useFakeClaude(t: TestContext, root: string, host: PluginHost) {
   const output = path.join(root, "observed.json");
   const win = process.platform === "win32";
   const stub = path.join(root, win ? "fake.cjs" : "claude");
-  fs.writeFileSync(stub, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(output)},
-    JSON.stringify([process.env.CLAUDE_CONFIG_DIR, process.cwd(), ...process.argv.slice(2)]));`, { mode: 0o700 });
+  fs.writeFileSync(stub, `#!${process.execPath}
+const chunks = [];
+process.stdin.on("data", (c) => chunks.push(c));
+process.stdin.on("end", () => {
+  require("node:fs").writeFileSync(${JSON.stringify(output)},
+    JSON.stringify([process.env.CLAUDE_CONFIG_DIR, process.cwd(), ...process.argv.slice(2), Buffer.concat(chunks).toString("utf8")]));
+});`, { mode: 0o700 });
   if (win) fs.writeFileSync(path.join(root, "claude.cmd"), '@node "%~dp0\\fake.cjs" %*\r\n');
   const oldPath = process.env.PATH;
   t.after(() => {
@@ -381,7 +386,9 @@ test("HTTP 与 MCP 通过真实插件新建，模拟 CLI 收到隔离档案、�
     const saved = (await mailbox.list()).find(entry => entry.id === item.id);
     assert.equal(saved?.status, "delivered", saved?.lastError);
     assert.equal(saved?.targetConversationId, conversationId);
-    const [env, cwd, flag, prompt, ...args] = observed();
+    const rawObserved = observed();
+    const prompt = rawObserved.at(-1)!;
+    const [env, cwd, flag, ...args] = rawObserved.slice(0, -1);
     assert.deepEqual([env, cwd, flag], [profile, root, "-p"]);
     assert.match(prompt, /独立新建正文/);
     assert.match(prompt, /参考任务/);

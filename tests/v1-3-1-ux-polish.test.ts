@@ -126,12 +126,17 @@ test("PDF 导出默认文件名清洗与桌面端原生直出/外部协议白名
     path.join(ROOT, "src/components/reader/ReaderHeaderCard.vue"),
     "utf-8",
   );
+  const exportMenuVue = fs.readFileSync(
+    path.join(ROOT, "src/components/reader/ReaderExportMenu.vue"),
+    "utf-8",
+  );
   assert.ok(
-    headerVue.includes("导出 PDF (.pdf)") &&
-      headerVue.includes('<div class="md3e-menu-group">导出选项</div>') &&
-      headerVue.includes(":checked=\"sharedExportOptions[opt.key]\"") &&
-      !headerVue.includes("打印 / 另存为 PDF"),
-    "ReaderHeaderCard.vue 导出菜单应将导出动作置顶（含导出 PDF (.pdf)）并用轻量复选框呈现共享「导出选项」",
+    headerVue.includes("<ReaderExportMenu") &&
+      exportMenuVue.includes("导出 PDF (.pdf)") &&
+      exportMenuVue.includes('<div class="md3e-menu-group">导出选项</div>') &&
+      exportMenuVue.includes(':checked="readerExport.sharedExportOptions[opt.key]"') &&
+      !exportMenuVue.includes("打印 / 另存为 PDF"),
+    "ReaderExportMenu.vue 导出菜单应将导出动作置顶（含导出 PDF (.pdf)）并用轻量菜单勾选项呈现共享「导出选项」",
   );
 
   const readerVue = fs.readFileSync(path.join(ROOT, "src/pages/ReaderPage.vue"), "utf-8");

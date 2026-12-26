@@ -3,6 +3,7 @@
   "craft": {
     "surfaceMaterial": "mica",
     "controlChrome": "fluent",
+    "navChrome": "rail-compact",
     "headerChrome": "seamless",
     "turnLayout": "bubble-stream",
     "settingsLayout": "grouped",
@@ -15,6 +16,8 @@
     "flyoutRadius": 8,
     "backdropBlur": 24,
     "cardOpacity": 74,
+    "specularRimStrength": 12,
+    "ambientGlowStrength": 6,
     "progressTrackHeight": 1
   }
 }

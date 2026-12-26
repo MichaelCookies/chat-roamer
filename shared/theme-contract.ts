@@ -1,6 +1,7 @@
 export const THEME_CAPABILITY_CONTRACT = {
-  surfaceMaterial: { attr: "data-surface-material", values: ["mica", "tonal", "flat"] },
+  surfaceMaterial: { attr: "data-surface-material", values: ["mica", "tonal", "flat", "immersive"] },
   controlChrome: { attr: "data-control-chrome", values: ["fluent", "md3"] },
+  navChrome: { attr: "data-nav-chrome", values: ["rail-compact", "rail-pill"] },
   headerChrome: { attr: "data-header-chrome", values: ["seamless", "elevated"] },
   turnLayout: { attr: "data-turn-layout", values: ["bubble-stream", "cards"] },
   settingsLayout: { attr: "data-settings-layout", values: ["grouped", "separated"] },
@@ -15,6 +16,7 @@ export type ThemeCapabilityAttrs = Record<ThemeCapabilityAttrName, string>;
 export const THEME_CAPABILITY_ATTR_MAP: Readonly<Record<ThemeCapabilityAttrName, readonly string[]>> = {
   "data-surface-material": THEME_CAPABILITY_CONTRACT.surfaceMaterial.values,
   "data-control-chrome": THEME_CAPABILITY_CONTRACT.controlChrome.values,
+  "data-nav-chrome": THEME_CAPABILITY_CONTRACT.navChrome.values,
   "data-header-chrome": THEME_CAPABILITY_CONTRACT.headerChrome.values,
   "data-turn-layout": THEME_CAPABILITY_CONTRACT.turnLayout.values,
   "data-settings-layout": THEME_CAPABILITY_CONTRACT.settingsLayout.values,
@@ -289,12 +291,24 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-alert-radius",
   "--ui-alert-border",
   "--ui-alert-close-radius",
+  "--ui-rail-width",
+  "--ui-rail-item-radius",
+  "--ui-rail-indicator-display",
+  "--ui-dock-bar-backdrop",
+  "--ui-specular-rim",
+  "--ui-ambient-glow",
 ] as const;
 
 export const UI_CONTRACT_MODE_VARS = [
   "--ui-flyout-bg",
   "--ui-flyout-border-color",
   "--ui-flyout-border-width",
+  "--ui-rail-bg",
+  "--ui-rail-border",
+  "--ui-rail-item-active-bg",
+  "--ui-rail-item-active-color",
+  "--ui-dock-bar-bg",
+  "--ui-dock-bar-border",
   "--ui-card-bg",
   "--ui-card-bg-lowest",
   "--ui-card-bg-low",

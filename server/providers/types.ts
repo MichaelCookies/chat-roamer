@@ -60,6 +60,7 @@ export interface ArchiveSourcePlugin {
   defaultEnabled: boolean;
   defaultDirHint: string;
   capabilities: SourceCapabilities;
+  workbench?: import("../../shared/types").ResolvedPluginWorkbench;
   resolveDefaultDir(env: NodeJS.ProcessEnv): string;
   sandboxed?: boolean;
   createInstance(ctx: {

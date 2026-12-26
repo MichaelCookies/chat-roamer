@@ -6,6 +6,14 @@
   "icon": "icon.svg",
   "defaultEnabled": true,
   "defaultDirHint": "~/.codex",
+  "workbench": {
+    "shellPreset": "split-tree",
+    "listItemStyle": "compact-code",
+    "readerHeaderStyle": "compact-inline",
+    "outlinePlacement": "right-rail",
+    "defaultGrouping": "workspace",
+    "defaultMasterPaneOpen": true
+  },
   "schemaVersion": 1,
   "version": "1.3.0",
   "kind": "source",

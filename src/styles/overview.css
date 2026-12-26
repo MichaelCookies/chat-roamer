@@ -214,14 +214,13 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .overview-rail-cli-check {
+  .overview-rail-cli-check,
+  .overview-rail-cli-chip {
     width: 100%;
-    height: 34px;
+    min-height: 32px;
     padding: 0 10px;
     margin-top: 2px;
-    border-radius: var(--m3-shape-md);
-    color: var(--m3-on-surface-variant);
-    font-weight: 500;
+    justify-content: flex-start;
   }
   .overview-main-column {
     min-width: 0;
@@ -609,7 +608,7 @@
     font-size: 12px;
     opacity: 0.78;
   }
-  .codex-cwd-line {
+  .card-workspace-line {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -621,7 +620,7 @@
     color: var(--m3-on-surface-variant);
     overflow: hidden;
   }
-  .codex-cwd-line span {
+  .card-workspace-line span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -669,21 +668,15 @@
     gap: 12px;
   }
   .conversation-card-actions {
-    position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 2px;
     margin: -6px -8px 0 0;
     flex-shrink: 0;
   }
   .conversation-card-edit {
-    position: absolute;
-    inset-inline-end: calc(100% + 2px);
-    inset-block: 0;
-    margin-block: auto;
-    background-color: var(--ui-card-hover-bg);
     opacity: 0;
     pointer-events: none;
-    z-index: 1;
     transition:
       opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
       background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);

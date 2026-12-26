@@ -196,9 +196,9 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
     targetEffort: "max",
   }, registry.pluginHost);
   assert.ok(claudeCreate.preallocatedConversationId);
+  assert.equal(claudeCreate.stdinText, "hello");
   assert.deepEqual(claudeCreate.args, [
     "-p",
-    "hello",
     "--session-id",
     claudeCreate.preallocatedConversationId,
     "--model",
@@ -218,9 +218,11 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
     [{ targetModel: "gemini-pro-orchestrator-neon", targetEffort: "high" }, ["--model", "gemini-pro-orchestrator-neon"]],
   ] as const) {
     const wake = await buildCliLaunchArgs("antigravity", "conv-1", "hi", registry.pluginHost, selection);
-    assert.deepEqual(wake.args, ["--conversation", "conv-1", ...args, "-p", "hi"]);
+    assert.deepEqual(wake.args, ["--conversation", "conv-1", ...args, "-p"]);
+    assert.equal(wake.stdinText, "hi");
     const create = await buildCliCreatePlan("antigravity", { ...selection, text: "hi" }, registry.pluginHost);
-    assert.deepEqual(create.args, [...args, "--output-format", "stream-json", "-p", "hi"]);
+    assert.deepEqual(create.args, [...args, "--output-format", "stream-json", "-p"]);
+    assert.equal(create.stdinText, "hi");
     assert.deepEqual(create.outputParse, AGY_CLI_OUTPUT_SPEC);
   }
 });

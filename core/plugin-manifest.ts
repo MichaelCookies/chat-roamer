@@ -1,5 +1,5 @@
-import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageManifest, ClientProcessSpec } from "../shared/types";
-export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule, ClientProcessSpec } from "../shared/types";
+import type { PluginPermission, PluginKind, ExporterSpecManifest, PluginStorageManifest, ClientProcessSpec, PluginWorkbenchManifest } from "../shared/types";
+export type { PluginPermission, PluginKind, ExporterSpecManifest, ExporterOptionSpec, PluginStorageManifest, PluginProfileDiscoveryRule, ClientProcessSpec, PluginWorkbenchManifest } from "../shared/types";
 
 export type SourceCapabilitiesManifest = import("../shared/types").SourceCapabilities;
 export type WindowsNativeArch = "x64" | "arm64";
@@ -40,6 +40,7 @@ export interface PluginManifest {
   cli?: CliSpec;
   configFiles?: ConfigFiles;
   clientProcess?: ClientProcessSpec;
+  workbench?: PluginWorkbenchManifest;
   sourceCapabilities?: SourceCapabilitiesManifest;
   exporterSpec?: ExporterSpecManifest;
 }
@@ -443,10 +444,49 @@ function validateStorage(value: unknown) {
   }
 }
 
+const WORKBENCH_SHELL_PRESETS = new Set(["split-timeline", "split-tree", "gallery-archive"]);
+const WORKBENCH_LIST_ITEM_STYLES = new Set(["compact-code", "editorial-card", "conversational", "agent-trajectory"]);
+const WORKBENCH_READER_HEADER_STYLES = new Set(["compact-inline", "document-brief", "trajectory-strip"]);
+const WORKBENCH_OUTLINE_PLACEMENTS = new Set(["right-rail", "dock-popover"]);
+const WORKBENCH_GROUPING_MODES = new Set(["time", "workspace", "flat"]);
+
+function validateWorkbench(value: unknown) {
+  const wb = record(
+    value,
+    [
+      "shellPreset",
+      "listItemStyle",
+      "readerHeaderStyle",
+      "outlinePlacement",
+      "defaultGrouping",
+      "defaultMasterPaneOpen",
+    ],
+    "workbench",
+  );
+  if ("shellPreset" in wb) {
+    check(typeof wb.shellPreset === "string" && WORKBENCH_SHELL_PRESETS.has(wb.shellPreset), "workbench.shellPreset");
+  }
+  if ("listItemStyle" in wb) {
+    check(typeof wb.listItemStyle === "string" && WORKBENCH_LIST_ITEM_STYLES.has(wb.listItemStyle), "workbench.listItemStyle");
+  }
+  if ("readerHeaderStyle" in wb) {
+    check(typeof wb.readerHeaderStyle === "string" && WORKBENCH_READER_HEADER_STYLES.has(wb.readerHeaderStyle), "workbench.readerHeaderStyle");
+  }
+  if ("outlinePlacement" in wb) {
+    check(typeof wb.outlinePlacement === "string" && WORKBENCH_OUTLINE_PLACEMENTS.has(wb.outlinePlacement), "workbench.outlinePlacement");
+  }
+  if ("defaultGrouping" in wb) {
+    check(typeof wb.defaultGrouping === "string" && WORKBENCH_GROUPING_MODES.has(wb.defaultGrouping), "workbench.defaultGrouping");
+  }
+  if ("defaultMasterPaneOpen" in wb) {
+    check(typeof wb.defaultMasterPaneOpen === "boolean", "workbench.defaultMasterPaneOpen");
+  }
+}
+
 /** 仅校验静态 JSON。所有路径、授权和启用状态仍由宿主决定。 */
 export function validatePluginManifest(value: unknown): PluginManifest {
   const m = record(value, ["schemaVersion", "id", "name", "title", "version", "description", "author", "homepage",
-    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "storage", "configFiles", "clientProcess", "cli", "sourceCapabilities", "exporterSpec"], "manifest");
+    "kind", "main", "icon", "permissions", "defaultEnabled", "defaultDirHint", "order", "metadataKey", "rootEnv", "storage", "configFiles", "clientProcess", "cli", "workbench", "sourceCapabilities", "exporterSpec"], "manifest");
   check(m.schemaVersion === 1, "schemaVersion");
   identifier(m.id, "id");
   for (const key of ["name", "title", "description"]) text(m[key], key);
@@ -498,9 +538,10 @@ export function validatePluginManifest(value: unknown): PluginManifest {
     }
     if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
     if ("storage" in m) validateStorage(m.storage);
+    if (m.workbench !== undefined) validateWorkbench(m.workbench);
     if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
   } else {
-    check(!("sourceCapabilities" in m) && !("defaultDirHint" in m), "sourceCapabilities");
+    check(!("sourceCapabilities" in m) && !("defaultDirHint" in m) && m.workbench === undefined, "sourceCapabilities");
     check(!("cli" in m || "configFiles" in m || "clientProcess" in m || "rootEnv" in m || "storage" in m), "exporter");
     validateExporter(m.exporterSpec);
   }

@@ -30,6 +30,7 @@ import {
   type ThemeCraftColorKey,
   type ThemeCraftModeColors,
   type ThemeDialogLayout,
+  type ThemeNavChrome,
   type ThemePackOrigin,
   type ThemeSurfaceMaterial,
 } from "./theme";
@@ -109,12 +110,15 @@ const CRAFT_KEYS = new Set([
   "surfaceStyle",
   "surfaceMaterial",
   "controlChrome",
+  "navChrome",
   "borderWidth",
   "controlRadius",
   "searchRadius",
   "flyoutRadius",
   "backdropBlur",
   "cardOpacity",
+  "specularRimStrength",
+  "ambientGlowStrength",
   "progressTrackHeight",
   "headerChrome",
   "turnLayout",
@@ -340,9 +344,10 @@ function validateCraft(
     if (
       obj.surfaceMaterial !== "mica" &&
       obj.surfaceMaterial !== "tonal" &&
-      obj.surfaceMaterial !== "flat"
+      obj.surfaceMaterial !== "flat" &&
+      obj.surfaceMaterial !== "immersive"
     ) {
-      throw new Error("craft.surfaceMaterial 仅允许 mica、tonal 或 flat");
+      throw new Error("craft.surfaceMaterial 仅允许 mica、tonal、flat 或 immersive");
     }
     out.surfaceMaterial = obj.surfaceMaterial as ThemeSurfaceMaterial;
   }
@@ -351,6 +356,12 @@ function validateCraft(
       throw new Error("craft.controlChrome 仅允许 fluent 或 md3");
     }
     out.controlChrome = obj.controlChrome as ThemeControlChrome;
+  }
+  if (obj.navChrome !== undefined) {
+    if (obj.navChrome !== "rail-compact" && obj.navChrome !== "rail-pill") {
+      throw new Error("craft.navChrome 仅允许 rail-compact 或 rail-pill");
+    }
+    out.navChrome = obj.navChrome as ThemeNavChrome;
   }
   if (obj.borderWidth !== undefined) {
     out.borderWidth = assertFiniteRange(obj.borderWidth, 0, 3, "craft.borderWidth");
@@ -393,6 +404,22 @@ function validateCraft(
       40,
       100,
       "craft.cardOpacity",
+    );
+  }
+  if (obj.specularRimStrength !== undefined) {
+    out.specularRimStrength = assertFiniteRange(
+      obj.specularRimStrength,
+      0,
+      100,
+      "craft.specularRimStrength",
+    );
+  }
+  if (obj.ambientGlowStrength !== undefined) {
+    out.ambientGlowStrength = assertFiniteRange(
+      obj.ambientGlowStrength,
+      0,
+      100,
+      "craft.ambientGlowStrength",
     );
   }
   if (obj.progressTrackHeight !== undefined) {
