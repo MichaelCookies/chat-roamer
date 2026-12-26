@@ -107,6 +107,8 @@ export interface ClientDiagnosticSnapshot {
   lastError?: string;
 }
 
+export type McpTransportKind = "streamable-http" | "sse" | "stdio-bridge";
+
 export interface ClientSessionEvidence {
   sessionId: string;
   serverInstanceId: string;
@@ -115,7 +117,7 @@ export interface ClientSessionEvidence {
   clientVersion?: string;
   bridgeInstanceId?: string;
   bridgeVersion?: string;
-  transport: "streamable-http" | "sse" | "stdio-bridge";
+  transport: McpTransportKind;
   initializedAt: number;
   baselineToolsetRevision?: string;
   lastSeenAt: number;

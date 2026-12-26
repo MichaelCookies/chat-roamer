@@ -12,7 +12,7 @@ import {
 import { ExecutionInterrupted } from "../core/mailbox-runs";
 import { PluginHost } from "../core/plugin-host";
 import { startArchiveServerAsync } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
+import { McpConfigStore } from "../server/services/mcp-config";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import {

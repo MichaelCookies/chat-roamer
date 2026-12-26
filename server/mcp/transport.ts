@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import type http from "node:http";
-import { getProductConfig } from "../shared/product";
-import type { McpClientSessionSummary } from "../shared/types";
-import { buildLoopbackCorsHeaders, validateBrowserOrigin } from "./security";
+import { getProductConfig } from "../../shared/product";
+import type { McpClientSessionSummary } from "../../shared/types";
+import { buildLoopbackCorsHeaders, validateBrowserOrigin } from "../security";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;

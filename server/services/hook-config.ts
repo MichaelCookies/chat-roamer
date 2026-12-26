@@ -12,10 +12,10 @@ import type {
   HookPreview,
   McpStdioLaunchSpec,
   ProcessProbeSnapshot,
-} from "../shared/types";
+} from "../../shared/types";
 import { resolveClientConnectionStatus } from "./client-connection-state";
 import type { EvaluatedClientSession } from "./mcp-session-tracker";
-import { builtinHost, type PluginHost } from "../core/plugin-host";
+import { builtinHost, type PluginHost } from "../../core/plugin-host";
 import {
   ConfigFileLockError,
   configRoot,
@@ -24,8 +24,8 @@ import {
   planConfig,
   commitPlans,
   type ConfigPlan,
-} from "../core/config-patcher";
-import type { ConfigPatchIntent } from "../core/plugin-toolbox";
+} from "../../core/config-patcher";
+import type { ConfigPatchIntent } from "../../core/plugin-toolbox";
 import {
   probeClientProcesses,
   resolvePluginProcessNames,

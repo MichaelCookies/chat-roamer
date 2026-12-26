@@ -11,12 +11,12 @@ import type { ReleaseNotesService } from "../../core/release-notes-service";
 import type { UserPreferencesStore } from "../../core/user-preferences";
 import type { UsageStatsStore } from "../../core/usage-stats";
 import { normalizeWorkspaceCwdKey } from "../meta-store";
-import { normalizeCwd } from "../mailbox";
+import { normalizeCwd } from "../services/context-mailbox";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
-import { syncConnectedMcpEndpoint } from "../hook-config";
+import type { McpSessionControlPort } from "../services/client-connection-service";
+import { syncConnectedMcpEndpoint } from "../services/hook-config";
 import { isSameHostOrigin, MIME_TYPES, readJsonBody, sendJson } from "../http-utils";
 import { messageCursor } from "../live";
-import type { McpGateway } from "../mcp-gateway";
 import type { SourcePluginRegistry } from "../providers/registry";
 import { buildLoopbackCorsHeaders, type LocalHttpGuardResult } from "../security";
 import { handleThemeRoutes } from "./theme-routes";
@@ -33,7 +33,7 @@ export interface PluginsSourcesRouteContext {
   guard: LocalHttpGuardResult;
   registry: SourcePluginRegistry;
   installer: PluginInstaller;
-  mcpGateway: McpGateway;
+  sessionControl: McpSessionControlPort;
   modelCatalog: ModelCatalogStore;
   usageStats?: UsageStatsStore;
   appLogger?: AppLogger;
@@ -46,18 +46,18 @@ export interface PluginsSourcesRouteContext {
 const recentModelsBySource = new Map<string, string[]>();
 
 async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, bindAddress, baseUrl, userHome, guard, registry, mcpGateway } = ctx;
+  const { req, res, method, pathname, bindAddress, baseUrl, userHome, guard, registry, sessionControl } = ctx;
   if (method === "GET" && pathname === "/api/mcp/capabilities") {
     res.writeHead(200, {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       ...buildLoopbackCorsHeaders(guard.allowedOrigin),
     });
-    res.end(JSON.stringify(mcpGateway.getCapabilities(baseUrl)));
+    res.end(JSON.stringify(sessionControl.getCapabilities(baseUrl)));
     return true;
   }
   if (method === "GET" && pathname === "/api/mcp/status") {
-    sendJson(res, 200, mcpGateway.getStatus(baseUrl));
+    sendJson(res, 200, sessionControl.getStatus(baseUrl));
     return true;
   }
   if (method === "PATCH" && pathname === "/api/mcp/config") {
@@ -67,7 +67,7 @@ async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean
     }
     const body = await readJsonBody(req);
     try {
-      const next = await mcpGateway.updateConfig(
+      const next = await sessionControl.updateConfig(
         {
           allowInjection: typeof body.allowInjection === "boolean" ? body.allowInjection : undefined,
           allowAutoWake: typeof body.allowAutoWake === "boolean" ? body.allowAutoWake : undefined,
@@ -296,7 +296,7 @@ async function handlePluginRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
 }
 
 async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, url, guard, registry, mcpGateway } = ctx;
+  const { req, res, method, pathname, url, guard, registry, sessionControl } = ctx;
 
   if (method === "GET" && pathname === "/api/sources") {
     sendJson(res, 200, registry.getStatusResponse());
@@ -362,7 +362,7 @@ async function handleSourceRoutes(ctx: PluginsSourcesRouteContext): Promise<bool
             ? (body.profileAliases as Record<string, string>)
             : undefined,
       });
-      if (!registry.getPluginMeta(sourceId)?.sandboxed) mcpGateway.notifyToolsChanged();
+      if (!registry.getPluginMeta(sourceId)?.sandboxed) sessionControl.notifyToolsChanged();
       sendJson(res, 200, { updated, status: registry.getStatusResponse() });
     } catch (err) {
       sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });

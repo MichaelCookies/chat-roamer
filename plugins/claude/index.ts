@@ -1,4 +1,4 @@
-import { formatClaudeModelName } from "./model-names";
+import { formatClaudeModelName } from "../lib/model-names";
 import { configHooks } from "../lib/config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";
 import type { ConversationSummary } from "../../shared/types";

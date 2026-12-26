@@ -12,11 +12,11 @@ import {
   inspectClientConnections,
   syncConnectedMcpEndpoint,
   windowsHookWrapperPath,
-} from "../server/hook-config";
-import { resolveCliCommand } from "../server/context-cli";
+} from "../server/services/hook-config";
+import { resolveCliCommand } from "../server/services/context-cli";
 import { createArchiveHttpServerWithContext } from "../server/index";
-import { ContextMailbox, mailText, normalizeCwd } from "../server/mailbox";
-import { McpConfigStore } from "../server/mcp-config";
+import { ContextMailbox, mailText, normalizeCwd } from "../server/services/context-mailbox";
+import { McpConfigStore } from "../server/services/mcp-config";
 import { LocalMetaStore } from "../server/meta-store";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";

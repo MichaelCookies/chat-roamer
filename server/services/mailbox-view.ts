@@ -1,14 +1,14 @@
 import path from "node:path";
-import { isMailNeedsReview, isPendingMail } from "../shared/mail-status";
+import { isMailNeedsReview, isPendingMail } from "../../shared/mail-status";
 import type {
   ContextMail,
   ConversationSummary,
   Harness,
   MailTargetProgress,
   MailWaitReasonCode,
-} from "../shared/types";
-import { summaryActivity } from "./providers/activity";
-import type { SourcePluginRegistry } from "./providers/registry";
+} from "../../shared/types";
+import { summaryActivity } from "../providers/activity";
+import type { SourcePluginRegistry } from "../providers/registry";
 
 function targetGroupKey(item: Pick<ContextMail, "targetSource" | "targetConversationId" | "targetCwd">): string {
   if (item.targetConversationId) {

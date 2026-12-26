@@ -1,5 +1,5 @@
 import type { PluginModelCatalog, PluginModelEffortOption, PluginModelOption } from "../../shared/types";
-import { CLAUDE_MODEL_ALIASES, shorthand } from "./model-names";
+import { CLAUDE_MODEL_ALIASES, CLAUDE_MODEL_SHORTHAND as shorthand } from "../lib/model-names";
 
 const CLAUDE_EFFORTS: PluginModelEffortOption[] = [
   { value: "low", label: "低" },

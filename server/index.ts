@@ -19,8 +19,8 @@ import {
   createNoopClientProcessDriver,
   createSystemClientProcessDriver,
   type ClientProcessDriver,
-} from "./client-process";
-import { CliSupervisor, type CliRunOptions } from "./context-cli";
+} from "./services/client-process";
+import { CliSupervisor, type CliRunOptions } from "./services/context-cli";
 import { loadLocalEnv, resolveAppDataDir, resolveClientDistDir, resolveDefaultStdioEntryPath } from "./env";
 import {
   autoSyncConnectedClientsOnStartup,
@@ -28,11 +28,11 @@ import {
   writeStagedMcpBridge,
   writeWindowsHookWrapper,
   type StartupAutoSyncResult,
-} from "./hook-config";
+} from "./services/hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
-import { ContextMailbox } from "./mailbox";
-import { readPreferredPort, type McpConfigStore } from "./mcp-config";
-import { McpGateway } from "./mcp-gateway";
+import { ContextMailbox } from "./services/context-mailbox";
+import { readPreferredPort, type McpConfigStore } from "./services/mcp-config";
+import { McpGateway } from "./mcp/gateway";
 import { BUILTIN_SOURCE_PLUGINS } from "./providers/builtin";
 import { SourcePluginRegistry } from "./providers/registry";
 import { handleCollabRoutes } from "./routes/collab-routes";
@@ -166,9 +166,9 @@ export function createArchiveHttpServerWithContext(
   if (options.cliCreateRunner) mcpGateway.cliCreateRunner = options.cliCreateRunner;
   const installer = new PluginInstaller(registry.pluginHost, options.githubOptions);
   const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
-  const mailbox = mcpGateway.mailbox;
-  const executeCli = mcpGateway.cli.run.bind(mcpGateway.cli);
-  const createSupervisor = mcpGateway.createCli;
+  const collabService = mcpGateway.collabService;
+  const mailbox = collabService.mailbox;
+  const executeCli = collabService.cli.run.bind(collabService.cli);
   const launch = resolveBridgeLaunch(options);
   const isIsolatedUserHome =
     path.resolve(userHome).toLowerCase() !== path.resolve(os.homedir()).toLowerCase();
@@ -210,7 +210,10 @@ export function createArchiveHttpServerWithContext(
       if (
         await handleCollabRoutes({
           req, res, server, method, pathname, url, port, baseUrl, userHome,
-          guard, registry, mcpGateway, mailbox, launch, executeCli,
+          guard, registry,
+          sessionControl: mcpGateway,
+          collabService,
+          mailbox, launch, executeCli,
           clientProcessDriver,
           startupSyncState,
           restartingUntilByClient,
@@ -239,7 +242,9 @@ export function createArchiveHttpServerWithContext(
       if (
         await handlePluginsAndSourcesRoutes({
           req, res, method, pathname, url, bindAddress, baseUrl, userHome,
-          guard, registry, installer, mcpGateway, modelCatalog, usageStats, appLogger, themeLoader, themeInstaller, userPreferences, releaseNotes,
+          guard, registry, installer,
+          sessionControl: mcpGateway,
+          modelCatalog, usageStats, appLogger, themeLoader, themeInstaller, userPreferences, releaseNotes,
         })
       ) {
         return;
@@ -312,7 +317,7 @@ export function createArchiveHttpServerWithContext(
       unsubscribe();
       if (ownsRegistry) registry.pluginHost.dispose();
       mcpGateway.closeAllStreams();
-      void Promise.all([mcpGateway.cli.shutdown(), createSupervisor.shutdown()]);
+      void collabService.shutdown();
     });
   });
 
@@ -320,9 +325,9 @@ export function createArchiveHttpServerWithContext(
     server,
     registry,
     mcpGateway,
-    getRunningTaskCount: () => mcpGateway.cli.activeCount + createSupervisor.activeCount,
+    getRunningTaskCount: () => collabService.getRunningTaskCount(),
     shutdownSupervisors: async () => {
-      await Promise.all([mcpGateway.cli.shutdown(), createSupervisor.shutdown()]);
+      await collabService.shutdown();
     },
     appLogger,
     usageStats,

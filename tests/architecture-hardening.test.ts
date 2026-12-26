@@ -10,7 +10,7 @@ import { parseCodexRolloutEvents } from "../plugins/codex/parser";
 import { detectPluginDeepLink } from "../shared/text-utils";
 import type { SourcePluginSummary } from "../shared/types";
 import { createArchiveHttpServer, startArchiveServerAsync } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
+import { McpConfigStore } from "../server/services/mcp-config";
 import { LocalMetaStore } from "../server/meta-store";
 import { CodexArchiveInstance } from "./reader-fixtures";
 import { SourcePluginRegistry } from "../server/providers/registry";

@@ -11,16 +11,16 @@ import {
   parseWindowsCimProcessJson,
   restartClientSafely,
   type ClientProcessDriver,
-} from "../server/client-process";
+} from "../server/services/client-process";
 import {
   buildWindowsHookWrapperContent,
   connectClientGlobal,
   inspectClientConnections,
   stagedMcpBridgePath,
   windowsHookWrapperPath,
-} from "../server/hook-config";
+} from "../server/services/hook-config";
 import { startArchiveServerAsync } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
+import { McpConfigStore } from "../server/services/mcp-config";
 import { builtinHost } from "../core/plugin-host";
 import type {
   ClientConnectionsResponse,

@@ -4,7 +4,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 import { loadLocalEnv, resolveAppDataDir } from "./env";
-import { readPreferredPort } from "./mcp-config";
+import { readPreferredPort } from "./services/mcp-config";
 import { discoverRunningMcpUrl } from "./runtime-discovery";
 
 interface JsonRpcRequest {

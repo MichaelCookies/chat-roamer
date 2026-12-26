@@ -1,14 +1,9 @@
 <script setup lang="ts">
 import type { SourcePluginSummary } from "../../../shared/types";
 import { UiButton, UiFileTrigger, UiIcon, UiIconButton, UiNavItem } from "../ui";
+import type { WorkspaceRailGroup } from "./types";
 
-export interface WorkspaceRailGroup {
-  id: string;
-  label: string;
-  fullPath: string;
-  count: number;
-  hasAlias?: boolean;
-}
+export type { WorkspaceRailGroup };
 
 defineProps<{
   plugin: SourcePluginSummary;

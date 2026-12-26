@@ -290,11 +290,27 @@ if (task === "build:plugins") {
   await buildPlugins("dist");
   await buildThemes("dist");
   await buildCli("dist");
-  const testDir = path.join(root, "tests");
-  const testFiles = fs
-    .readdirSync(testDir)
-    .filter((f) => f.endsWith(".test.ts"))
-    .map((f) => path.join("tests", f));
+  const collectTestsRecursive = (absDir, relPrefix) => {
+    const out = [];
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      const nextAbs = path.join(absDir, entry.name);
+      const nextRel = path.posix.join(relPrefix, entry.name);
+      if (entry.isDirectory()) {
+        out.push(...collectTestsRecursive(nextAbs, nextRel));
+      } else if (entry.isFile() && entry.name.endsWith(".test.ts")) {
+        out.push(nextRel);
+      }
+    }
+    return out;
+  };
+  const explicitTargets = process.argv
+    .slice(3)
+    .filter((arg) => !arg.startsWith("-") && arg.endsWith(".test.ts"))
+    .map((arg) => arg.replace(/\\/g, "/"));
+  const testFiles =
+    explicitTargets.length > 0
+      ? explicitTargets
+      : collectTestsRecursive(path.join(root, "tests"), "tests").sort((a, b) => a.localeCompare(b));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-tests-"));
   const appData = path.join(home, "AppData", "Roaming");
   const localAppData = path.join(home, "AppData", "Local");

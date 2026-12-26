@@ -2,12 +2,9 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useTheme } from "../../theme/plugin";
 import { UiButton, UiFlyout, UiIcon, UiMenuItem, UiNavItem, UiSearchInput } from "../ui";
+import type { TocTurnItem } from "./types";
 
-export interface TocTurnItem {
-  id: string;
-  turnNumber: number;
-  summary: string;
-}
+export type { TocTurnItem };
 
 const props = defineProps<{
   tocOpen: boolean;

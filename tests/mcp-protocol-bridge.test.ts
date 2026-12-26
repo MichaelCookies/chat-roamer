@@ -12,10 +12,10 @@ import {
   resolveMcpStdioLaunch,
   resolveStandaloneNodeExecutable,
   stagedMcpBridgePath,
-} from "../server/hook-config";
+} from "../server/services/hook-config";
 import { startArchiveServerAsync } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
-import { buildEffectiveMcpTools, UNIFIED_MCP_TOOLS } from "../server/mcp-queries";
+import { McpConfigStore } from "../server/services/mcp-config";
+import { buildEffectiveMcpTools, UNIFIED_MCP_TOOLS } from "../server/services/archive-query-service";
 import type { McpStatusResponse } from "../shared/types";
 
 const FORBIDDEN_SCHEMA_KEYS = new Set([

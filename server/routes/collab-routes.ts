@@ -15,8 +15,10 @@ import {
   probeClientProcesses,
   restartClientSafely,
   type ClientProcessDriver,
-} from "../client-process";
-import { availableCli, resolveMailWorkspaceCwd, type CliRunOptions } from "../context-cli";
+} from "../services/client-process";
+import type { McpSessionControlPort } from "../services/client-connection-service";
+import type { CollabTaskService } from "../services/collab-task-service";
+import { availableCli, resolveMailWorkspaceCwd, type CliRunOptions } from "../services/context-cli";
 import {
   clearClientFailure,
   configureHooks,
@@ -25,12 +27,11 @@ import {
   inspectClientConnections,
   type BridgeLaunch,
   type StartupAutoSyncResult,
-} from "../hook-config";
+} from "../services/hook-config";
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
-import { harness, mailTarget, mailText, type ContextMailbox } from "../mailbox";
-import { buildTargetActivityProbe, enrichMailboxItems } from "../mailbox-view";
-import type { McpGateway } from "../mcp-gateway";
+import { harness, mailTarget, mailText, type ContextMailbox } from "../services/context-mailbox";
+import { buildTargetActivityProbe, enrichMailboxItems } from "../services/mailbox-view";
 import { summaryActivity } from "../providers/activity";
 import type { SourcePluginRegistry } from "../providers/registry";
 import type { LocalHttpGuardResult } from "../security";
@@ -47,7 +48,8 @@ export interface CollabRouteContext {
   userHome: string;
   guard: LocalHttpGuardResult;
   registry: SourcePluginRegistry;
-  mcpGateway: McpGateway;
+  sessionControl: McpSessionControlPort;
+  collabService: CollabTaskService;
   mailbox: ContextMailbox;
   launch: BridgeLaunch;
   executeCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
@@ -71,13 +73,13 @@ async function inspectLiveClients(ctx: CollabRouteContext, options?: { bypassPro
     ctx.clientProcessDriver,
     { bypassCache: options?.bypassProbeCache },
   );
-  const mcpStatus = ctx.mcpGateway.getStatus(ctx.baseUrl);
+  const mcpStatus = ctx.sessionControl.getStatus(ctx.baseUrl);
   const clients = await inspectClientConnections(ctx.userHome, ctx.registry.pluginHost, {
     mcpEnabled: mcpStatus.config.enabled,
-    serverInstanceId: ctx.mcpGateway.sessionTracker.serverInstanceId,
+    serverInstanceId: ctx.sessionControl.serverInstanceId,
     expectedEndpoint: `${ctx.baseUrl}/mcp`,
     expectedLaunch: ctx.launch,
-    evaluateSession: (clientId, evalOpts) => ctx.mcpGateway.evaluateClientSession(clientId, evalOpts),
+    evaluateSession: (clientId, evalOpts) => ctx.sessionControl.evaluateClientSession(clientId, evalOpts),
     processSnapshotsByClient,
     autoSyncedClients: ctx.startupSyncState.syncedClients,
     startupLockErrors: ctx.startupSyncState.lockErrors,
@@ -115,10 +117,10 @@ async function buildLockErrorPayload(
 }
 
 async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
-  const { pathname, server, port, baseUrl, registry, mcpGateway, mailbox, url, res } = ctx;
+  const { pathname, server, port, baseUrl, registry, sessionControl, collabService, mailbox, url, res } = ctx;
   if (pathname === "/api/clients/status") {
     const address = server.address();
-    const mcpStatus = mcpGateway.getStatus(baseUrl);
+    const mcpStatus = sessionControl.getStatus(baseUrl);
     const cfg = mcpStatus.config;
     const bypassProbeCache = url.searchParams.get("recheck") === "1";
     const clients = await inspectLiveClients(ctx, { bypassProbeCache });
@@ -135,7 +137,7 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
       clients,
       activePort: address && typeof address === "object" ? address.port : port,
       preferredPort: cfg.preferredPort,
-      serverInstanceId: mcpGateway.sessionTracker.serverInstanceId,
+      serverInstanceId: sessionControl.serverInstanceId,
       topbar,
     });
     return true;
@@ -223,13 +225,12 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
   if (pathname === "/api/mailbox") {
     const rawItems = await mailbox.list();
     const cli = availableCli(registry.pluginHost);
-    const allowAutoWake = mcpGateway.getStatus(baseUrl).config.allowAutoWake;
+    const allowAutoWake = sessionControl.getStatus(baseUrl).config.allowAutoWake;
     const items = await enrichMailboxItems(rawItems, {
       registry,
       cli,
       allowAutoWake,
-      isTaskRunning: (mailId) =>
-        mcpGateway.cli.isRunning(mailId) || mcpGateway.createCli.isRunning(mailId),
+      isTaskRunning: (mailId) => collabService.isTaskRunning(mailId),
     });
     sendJson(res, 200, {
       items,
@@ -290,10 +291,10 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const endpoint = `${baseUrl}/mcp`;
       try {
         if (action === "uninstall") {
-          ctx.mcpGateway.revokeClient(client);
+          ctx.sessionControl.revokeClient(client);
           ctx.restartingUntilByClient?.delete(client);
         } else {
-          ctx.mcpGateway.unrevokeClient(client);
+          ctx.sessionControl.unrevokeClient(client);
         }
         const result = await connectClientGlobal(
           client,
@@ -302,7 +303,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           action,
           userHome,
           registry.pluginHost,
-          ctx.mcpGateway.getActiveClientHarnesses(),
+          ctx.sessionControl.getActiveClientHarnesses(),
           undefined,
           action === "install" ? { clearDisabled: true } : undefined,
         );
@@ -328,7 +329,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const manifest = registry.pluginHost.manifest(client);
       const label = manifest?.clientProcess?.displayName || manifest?.name || client;
       const endpoint = `${baseUrl}/mcp`;
-      ctx.mcpGateway.unrevokeClient(client);
+      ctx.sessionControl.unrevokeClient(client);
       try {
         const snapshot = await inspectLiveClients(ctx, { bypassProbeCache: true });
         const current = snapshot[client];
@@ -344,7 +345,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           return true;
         }
         if (current?.hasLiveSession) {
-          const notified = ctx.mcpGateway.notifyClientToolsChanged(client);
+          const notified = ctx.sessionControl.notifyClientToolsChanged(client);
           if (notified > 0) {
             const nextClients = await inspectLiveClients(ctx);
             const out: ClientReconnectResult = {
@@ -427,14 +428,14 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           relaunch,
           onTerminated: () => {
             if (resyncAction === "uninstall") {
-              ctx.mcpGateway.revokeClient(client);
+              ctx.sessionControl.revokeClient(client);
             } else {
-              ctx.mcpGateway.evictClientSessions(client);
+              ctx.sessionControl.evictClientSessions(client);
             }
           },
           resyncFn: async () => {
             if (resyncAction === "uninstall") {
-              ctx.mcpGateway.revokeClient(client);
+              ctx.sessionControl.revokeClient(client);
               const syncOut = await connectClientGlobal(
                 client,
                 launch,
@@ -442,13 +443,13 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
                 "uninstall",
                 userHome,
                 registry.pluginHost,
-                ctx.mcpGateway.getActiveClientHarnesses(),
+                ctx.sessionControl.getActiveClientHarnesses(),
               );
               ctx.startupSyncState.lockErrors.delete(client);
               clearClientFailure(launch.dataDir, client);
               return { backups: syncOut.backups };
             }
-            ctx.mcpGateway.unrevokeClient(client);
+            ctx.sessionControl.unrevokeClient(client);
             const syncOut = await connectClientGlobal(
               client,
               launch,
@@ -456,7 +457,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
               "install",
               userHome,
               registry.pluginHost,
-              ctx.mcpGateway.getActiveClientHarnesses(),
+              ctx.sessionControl.getActiveClientHarnesses(),
               undefined,
               { clearDisabled: true },
             );
@@ -500,14 +501,14 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const manifest = registry.pluginHost.manifest(client);
       const label = manifest?.clientProcess?.displayName || manifest?.name || client;
       try {
-        ctx.mcpGateway.revokeClient(client);
+        ctx.sessionControl.revokeClient(client);
         const result = await declineClientRestartAndCleanup(
           client,
           launch,
           endpoint,
           userHome,
           registry.pluginHost,
-          ctx.mcpGateway.getActiveClientHarnesses(),
+          ctx.sessionControl.getActiveClientHarnesses(),
         );
         ctx.startupSyncState.lockErrors.delete(client);
         ctx.startupSyncState.syncedClients.delete(client);
@@ -559,7 +560,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       sendJson(
         res,
         200,
-        await mailbox.cancel(String(body.id), (mailId) => ctx.mcpGateway.abortRunningTask(mailId)),
+        await mailbox.cancel(String(body.id), (mailId) => ctx.collabService.abortRunningTask(mailId)),
       );
     } else if (pathname === "/api/mailbox/resolve-review") {
       const action = body.action;
@@ -578,7 +579,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         standbySessions: mailbox.listStandbySessions(),
       });
     } else if (pathname === "/api/mailbox/create-conversation") {
-      sendJson(res, 201, await ctx.mcpGateway.createConversation(body, "web"));
+      sendJson(res, 201, await ctx.collabService.createConversation(body, "web"));
     } else if (pathname === "/api/mailbox/enqueue-and-run") {
       if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
       const parsedTarget = mailTarget(body, false, registry.pluginHost);

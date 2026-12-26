@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { liveUpdate, messageCursor } from "../server/live";
 import { LocalMetaStore } from "../server/meta-store";
-import { readConversationForMcp, listConversationsForMcp } from "../server/mcp-queries";
+import { readConversationForMcp, listConversationsForMcp } from "../server/services/archive-query-service";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { SourceConfigStore } from "../server/source-config";

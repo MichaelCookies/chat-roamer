@@ -3,9 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { MailReference } from "../../shared/types";
 import { messageBodyText } from "../../shared/text-utils";
 import { useSourcesStore } from "../stores/sources";
-import AppDialog from "./AppDialog.vue";
-import PluginIcon from "./PluginIcon.vue";
-import { UiCard, UiCodeBlock } from "./ui";
+import { UiAvatar, UiCard, UiCodeBlock, UiDialog } from "./ui";
 
 const props = defineProps<{
   open: boolean;
@@ -96,7 +94,7 @@ watch(
 </script>
 
 <template>
-  <AppDialog :open="open" :title="title" @close="emit('close')">
+  <UiDialog :open="open" :title="title" @close="emit('close')">
     <div style="display: grid; gap: 16px">
       <p v-if="subtitle" style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant)">
         {{ subtitle }}
@@ -138,7 +136,7 @@ watch(
             >
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
                 <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600">
-                  <PluginIcon :plugin-id="refItem.source" :size="15" />
+                  <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="15" />
                   <span>{{ refItem.title }}</span>
                 </div>
                 <span style="font-size: 12px; color: var(--m3-primary); font-weight: 600">第 {{ turnNum }} 轮</span>
@@ -149,5 +147,5 @@ watch(
         </template>
       </section>
     </div>
-  </AppDialog>
+  </UiDialog>
 </template>

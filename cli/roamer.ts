@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { ChatRoamerCore } from "../core/headless-app";
-import { listConversationsForMcp, searchConversationsForMcp } from "../server/mcp-queries";
+import { ChatRoamerCore } from "../server/services/headless-app";
+import { listConversationsForMcp, searchConversationsForMcp } from "../server/services/archive-query-service";
 import { formatProductDisplayVersion, getProductConfig } from "../shared/product";
 
 const help = `roamer [--data-dir <dir>] [--json] <command>

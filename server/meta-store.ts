@@ -1,7 +1,7 @@
 import path from "node:path";
 import { DEFAULT_META, normalizeMeta } from "../shared/markdown-export";
 import type { ConversationMeta } from "../shared/types";
-import { AtomicJsonStore } from "./atomic-json-store";
+import { AtomicJsonStore } from "../core/atomic-json-store";
 import { resolveAppDataDir } from "./env";
 
 interface MetaStoreFile {

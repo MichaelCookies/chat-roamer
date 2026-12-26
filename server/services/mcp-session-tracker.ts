@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import type { ClientSessionEvidence } from "../shared/client-connection";
-import type { McpTransportKind } from "./mcp-transport";
+import type { ClientSessionEvidence, McpTransportKind } from "../../shared/client-connection";
+
 
 export interface SessionEvalContext {
   currentServerInstanceId: string;

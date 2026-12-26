@@ -1,6 +1,5 @@
-import { dispatchTool } from "./mcp-dispatch";
-import { ContextMailbox } from "./mailbox";
-import { buildTargetActivityProbe } from "./mailbox-view";
+import { dispatchTool } from "./dispatch";
+import { ContextMailbox } from "../services/context-mailbox";
 import crypto from "node:crypto";
 import type http from "node:http";
 import path from "node:path";
@@ -16,36 +15,33 @@ import type {
   McpStatusResponse,
   McpToolName,
   McpToolSpec,
-} from "../shared/types";
+} from "../../shared/types";
 import {
-  createCliConversation,
-  emitAutoCallbackOnDelivered,
   supportsCliCreate,
-  runCliCreate,
   type CliRunOptions,
-  resolveCliCommand,
-  resolveMailWorkspaceCwd,
   CliSupervisor,
-} from "./context-cli";
-import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "./env";
-import { resolveStandaloneNodeExecutable, stagedMcpBridgePath } from "./hook-config";
-import type { ModelCatalogStore } from "../core/model-catalog";
-import { McpConfigStore } from "./mcp-config";
-import { formatProductDisplayVersion } from "../shared/product";
+} from "../services/context-cli";
+import { CollabTaskService } from "../services/collab-task-service";
+import type { McpSessionControlPort } from "../services/client-connection-service";
+import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "../env";
+import { resolveStandaloneNodeExecutable, stagedMcpBridgePath } from "../services/hook-config";
+import type { ModelCatalogStore } from "../../core/model-catalog";
+import { McpConfigStore } from "../services/mcp-config";
+import { formatProductDisplayVersion } from "../../shared/product";
 import {
   buildEffectiveMcpTools,
   needsInjection,
   UNIFIED_MCP_TOOLS,
   type McpExecutionScope,
-} from "./mcp-queries";
-import type { SourcePluginRegistry } from "./providers/registry";
+} from "../services/archive-query-service";
+import type { SourcePluginRegistry } from "../providers/registry";
 import {
   handleMcpHttpRequest,
   type JsonRpcRequest,
   type JsonRpcResponse,
   type McpRequestMeta,
-} from "./mcp-transport";
-import { McpSessionTracker, type EvaluatedClientSession } from "./mcp-session-tracker";
+} from "./transport";
+import { McpSessionTracker, type EvaluatedClientSession } from "../services/mcp-session-tracker";
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_SESSIONS = 50;
@@ -73,6 +69,7 @@ function summarizeArgs(args: Record<string, unknown>): string {
 }
 
 export interface McpGatewayOptions {
+  collabService?: CollabTaskService;
   mailbox?: ContextMailbox;
   registry: SourcePluginRegistry;
   modelCatalog?: ModelCatalogStore;
@@ -93,16 +90,8 @@ export interface McpGatewayOptions {
  * - 原生支持 Streamable HTTP (`POST/GET/DELETE /mcp`) 与兼容 SSE (`/mcp/sse` + `/mcp/messages`)
  * - 实时采集客户端会话与工具调用遥测供前端展示
  */
-export class McpGateway {
-  readonly mailbox: ContextMailbox;
-  readonly cli: CliSupervisor;
-  cliCreateRunner?: McpGatewayOptions["cliCreateRunner"];
-  readonly createCli = new CliSupervisor((mail, opts) =>
-    (this.cliCreateRunner ?? runCliCreate)(mail, {
-      host: this.registry.pluginHost,
-      ...(opts ?? {}),
-    }),
-  );
+export class McpGateway implements McpSessionControlPort {
+  readonly collabService: CollabTaskService;
   private readonly registry: SourcePluginRegistry;
   private readonly modelCatalog?: ModelCatalogStore;
   private readonly configStore: McpConfigStore;
@@ -123,54 +112,62 @@ export class McpGateway {
   private blockedCalls = 0;
 
   constructor(options: McpGatewayOptions) {
-    this.cli = options.cli ?? new CliSupervisor();
-    this.cliCreateRunner = options.cliCreateRunner;
-    this.mailbox = options.mailbox ?? new ContextMailbox(undefined, options.registry.pluginHost);
     this.registry = options.registry;
     this.modelCatalog = options.modelCatalog;
     this.configStore = options.configStore ?? new McpConfigStore();
+    this.collabService =
+      options.collabService ??
+      new CollabTaskService({
+        registry: this.registry,
+        mailbox: options.mailbox,
+        cli: options.cli,
+        cliCreateRunner: options.cliCreateRunner,
+        wakeRunner: options.wakeRunner,
+        canWakeSource: options.canWakeSource,
+        allowAutoCallback: () => {
+          const cfg = this.configStore.getConfig();
+          return cfg.enabled && cfg.allowInjection;
+        },
+      });
     this.stdioEntryPath =
       options.stdioEntryPath ?? resolveDefaultStdioEntryPath();
     this.stdioCommand = options.stdioCommand;
     this.stdioArgs = options.stdioArgs;
     this.stdioEnv = options.stdioEnv;
-    this.wakeRunner =
-      options.wakeRunner ??
-      (async (mail) => {
-        const [cwd, extraEnv] = await Promise.all([
-          resolveMailWorkspaceCwd(this.registry, mail),
-          this.registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
-        ]);
-        await this.cli.run(mail, {
-          cwd,
-          extraEnv,
-          host: this.registry.pluginHost,
-          probeActivityTimestamp: buildTargetActivityProbe(this.registry, mail),
-        });
-      });
-    this.canWakeSource =
-      options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
-    this.mailbox.onRunDelivered((settled) => {
-      void emitAutoCallbackOnDelivered({
-        settled,
-        mailbox: this.mailbox,
-        registry: this.registry,
-        allowCallback: () => {
-          const cfg = this.configStore.getConfig();
-          return cfg.enabled && cfg.allowInjection;
-        },
-      }).catch(() => undefined);
-    });
+    this.wakeRunner = this.collabService.wakeRunner;
+    this.canWakeSource = this.collabService.canWakeSource;
+  }
+
+  get serverInstanceId(): string {
+    return this.sessionTracker.serverInstanceId;
+  }
+
+  get mailbox(): ContextMailbox {
+    return this.collabService.mailbox;
+  }
+
+  get cli(): CliSupervisor {
+    return this.collabService.cli;
+  }
+
+  get createCli(): CliSupervisor {
+    return this.collabService.createCli;
+  }
+
+  get cliCreateRunner(): McpGatewayOptions["cliCreateRunner"] {
+    return this.collabService.cliCreateRunner;
+  }
+
+  set cliCreateRunner(fn: McpGatewayOptions["cliCreateRunner"]) {
+    this.collabService.cliCreateRunner = fn;
   }
 
   abortRunningTask(mailId: string): boolean {
-    const a = this.cli.abort(mailId);
-    const b = this.createCli.abort(mailId);
-    return a || b;
+    return this.collabService.abortRunningTask(mailId);
   }
 
   createConversation(input: Record<string, unknown>, origin: ContextMail["origin"]) {
-    return createCliConversation(this.registry, this.mailbox, this.createCli, input, origin, !!this.cliCreateRunner);
+    return this.collabService.createConversation(input, origin);
   }
 
   private resolveStdioLaunchSpec(_baseUrl: string): {

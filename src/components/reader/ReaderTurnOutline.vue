@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { UiButton, UiNavItem, UiSearchInput } from "../ui";
-import type { TocTurnItem } from "./ReaderFloatingDock.vue";
+import type { TocTurnItem } from "./types";
 
 const props = defineProps<{
   userTurns: TocTurnItem[];

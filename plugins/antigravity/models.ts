@@ -1,5 +1,4 @@
-import { CLAUDE_MODEL_ALIASES, formatClaudeModelName } from "../claude/model-names";
-import { formatGeminiModelName } from "../aistudio/model-names";
+import { CLAUDE_MODEL_ALIASES, formatClaudeModelName, formatGeminiModelName } from "../lib/model-names";
 import type {
   PluginModelCatalog,
   PluginModelEffortOption,

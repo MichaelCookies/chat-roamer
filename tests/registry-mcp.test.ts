@@ -11,12 +11,12 @@ import type {
   McpStatusResponse,
 } from "../shared/types";
 import { createArchiveHttpServer } from "../server/index";
-import { DEFAULT_PREFERRED_PORT, McpConfigStore, readPreferredPort } from "../server/mcp-config";
+import { DEFAULT_PREFERRED_PORT, McpConfigStore, readPreferredPort } from "../server/services/mcp-config";
 import {
   getProjectProgressForMcp,
   listConversationsForMcp,
   type McpExecutionScope,
-} from "../server/mcp-queries";
+} from "../server/services/archive-query-service";
 import { LocalMetaStore } from "../server/meta-store";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";

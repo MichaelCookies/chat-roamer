@@ -9,7 +9,7 @@ import type {
   MailTargetProgress,
   StandbySessionInfo,
 } from "../../shared/types";
-import type { CreateConversationDraft } from "../App.vue";
+import type { CreateConversationDraft } from "./collab/types";
 import { mergeAndRunMailbox, resolveMailboxReview, updateMailbox } from "../lib/api";
 import { buildPullPromptText } from "../lib/format";
 import {

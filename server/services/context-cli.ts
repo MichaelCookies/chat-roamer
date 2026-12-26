@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveCliCommand, type CliSupervisor } from "../core/cli-supervisor";
-import { SCRATCH_WORKSPACE_DIRNAME } from "../shared/scratch-workspace";
-import type { ContextMail, SourceCapabilities } from "../shared/types";
-import { harness, normalizeCwd, type ContextMailbox } from "./mailbox";
-import type { SourcePluginRegistry } from "./providers/registry";
-export * from "../core/cli-supervisor";
+import { resolveCliCommand, type CliSupervisor } from "../../core/cli-supervisor";
+import { SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
+import type { ContextMail, SourceCapabilities } from "../../shared/types";
+import { harness, normalizeCwd, type ContextMailbox } from "./context-mailbox";
+import type { SourcePluginRegistry } from "../providers/registry";
+export * from "../../core/cli-supervisor";
 
 export async function resolveMailWorkspaceCwd(
   registry: SourcePluginRegistry,

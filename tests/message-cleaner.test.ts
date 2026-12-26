@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { readConversationForMcp } from "../server/mcp-queries";
+import { readConversationForMcp } from "../server/services/archive-query-service";
 import { SourceConfigStore } from "../server/source-config";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { exportConversationToMarkdown } from "../shared/markdown-export";

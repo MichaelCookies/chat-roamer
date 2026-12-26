@@ -8,11 +8,11 @@ import test, { type TestContext } from "node:test";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { SourceConfigStore } from "../server/source-config";
-import { ChatRoamerCore } from "../core/headless-app";
+import { ChatRoamerCore } from "../server/services/headless-app";
 import { githubBase, PluginInstaller } from "../core/plugin-installer";
 import { DEFAULT_PLUGIN_ICON } from "../core/plugin-manifest";
 import { createArchiveHttpServerWithContext } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
+import { McpConfigStore } from "../server/services/mcp-config";
 import type { PluginPackageSummary, PluginUpdateResponse, SourcePluginSummary } from "../shared/types";
 
 const sourceId = "test-source";

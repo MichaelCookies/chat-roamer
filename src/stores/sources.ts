@@ -28,7 +28,7 @@ import type {
   StandbySessionInfo,
   UsageStatsSnapshot,
 } from "../../shared/types";
-import { clearPluginIcon, refreshPluginIcon } from "../components/PluginIcon.vue";
+import { clearPluginIcon, refreshPluginIcon } from "../lib/plugin-icons";
 import {
   declineClientRestartApp,
   fetchClientConnections,

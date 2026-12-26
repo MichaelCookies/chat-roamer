@@ -1,52 +1,10 @@
 <script lang="ts">
-import DOMPurify from "dompurify";
-import { reactive } from "vue";
-
-const svgCache = reactive<Record<string, string>>({});
-const inflight = new Map<string, Promise<void>>();
-
-export function ensurePluginSvg(pluginId: string, force = false): void {
-  const id = pluginId.trim();
-  if (!id || (!force && (svgCache[id] !== undefined || inflight.has(id)))) return;
-  const task = fetch(`/api/plugins/${encodeURIComponent(id)}/icon.svg`, {
-    headers: { Accept: "image/svg+xml" },
-    cache: "no-store",
-  })
-    .then(async (res) => {
-      if (!res.ok) return;
-      const raw = await res.text();
-      const sanitized = DOMPurify.sanitize(raw, {
-        USE_PROFILES: { svg: true, svgFilters: false },
-        ADD_TAGS: ["svg", "g", "path", "rect", "circle", "ellipse", "line", "polygon", "polyline"],
-        FORBID_TAGS: ["script", "foreignObject", "image", "style", "a"],
-      }).trim();
-      if (sanitized.startsWith("<svg")) {
-        svgCache[id] = sanitized;
-      }
-    })
-    .catch(() => undefined)
-    .finally(() => {
-      if (inflight.get(id) === task) {
-        inflight.delete(id);
-      }
-    });
-  inflight.set(id, task);
-}
-
-export function refreshPluginIcon(pluginId: string): void {
-  ensurePluginSvg(pluginId, true);
-}
-
-export function clearPluginIcon(pluginId: string): void {
-  const id = pluginId.trim();
-  if (!id) return;
-  delete svgCache[id];
-  inflight.delete(id);
-}
+export { clearPluginIcon, ensurePluginSvg, refreshPluginIcon } from "../../lib/plugin-icons";
 </script>
 
 <script setup lang="ts">
 import { computed, watch } from "vue";
+import { ensurePluginSvg, getCachedPluginSvg } from "../../lib/plugin-icons";
 import { useUiComponent } from "../../theme/useThemeComponent";
 import UiIcon from "./UiIcon.vue";
 
@@ -83,10 +41,9 @@ const sizePx = computed(() =>
     : String(props.size),
 );
 
-const svgHtml = computed(() => {
-  const id = props.pluginId.trim();
-  return props.kind === "plugin" && id ? svgCache[id] ?? "" : "";
-});
+const svgHtml = computed(() =>
+  props.kind === "plugin" ? getCachedPluginSvg(props.pluginId) : "",
+);
 </script>
 
 <template>

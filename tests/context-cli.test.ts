@@ -8,17 +8,17 @@ import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";
 import { SourceConfigStore } from "../server/source-config";
 import { LocalMetaStore } from "../server/meta-store";
-import { McpConfigStore } from "../server/mcp-config";
-import { McpGateway } from "../server/mcp-gateway";
+import { McpConfigStore } from "../server/services/mcp-config";
+import { McpGateway } from "../server/mcp/gateway";
 import { createArchiveHttpServerWithContext } from "../server/index";
-import { ContextMailbox, isPidAlive } from "../server/mailbox";
+import { ContextMailbox, isPidAlive } from "../server/services/context-mailbox";
 import {
   buildCliLaunchArgs,
   collectPathEnv,
   formatCliExitError,
   resolveCliCommand,
   resolveMailWorkspaceCwd,
-} from "../server/context-cli";
+} from "../server/services/context-cli";
 
 function createTempDir(t: TestContext, prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));

@@ -2,7 +2,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { PluginManifest, PluginPermission } from "./plugin-manifest";
-import { SearchIndex } from "./search-index";
+import { SearchIndex, type SandboxedSearchIndexApi } from "./search-index";
+
+export type { SandboxedSearchIndexApi };
 
 export interface SandboxedFileStat {
   isFile: boolean;
@@ -31,13 +33,6 @@ export interface SandboxedSqliteApi {
     sql: string,
     params?: Array<string | number | null>,
   ): Promise<T[]>;
-}
-
-export interface SandboxedSearchIndexApi {
-  /** 委托宿主管理该插件的 FTS5 增量索引与缓存（无需插件自建 SQLite 写入） */
-  upsertDocuments(docs: Array<{ id: string; stamp: string; title: string; body: string }>): Promise<void>;
-  removeMissingIds(validIds: string[]): Promise<void>;
-  search(query: string, limit?: number): Promise<Array<{ id: string; rank: number }>>;
 }
 
 export interface WakeCliPlan {

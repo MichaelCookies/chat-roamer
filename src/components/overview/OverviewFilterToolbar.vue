@@ -10,7 +10,7 @@ import {
   UiSelect,
   type SelectMenuOption,
 } from "../ui";
-import type { WorkspaceRailGroup } from "./OverviewFilterRail.vue";
+import type { WorkspaceRailGroup } from "./types";
 
 const props = defineProps<{
   plugin: SourcePluginSummary;

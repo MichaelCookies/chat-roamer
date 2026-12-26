@@ -3,13 +3,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { BANNED_CLIENT_PROCESS_NAMES } from "../core/plugin-manifest";
+import { BANNED_CLIENT_PROCESS_NAMES } from "../../core/plugin-manifest";
 import type {
   ClientProcessInfo,
   ProcessProbeErrorCode,
   ProcessProbeSnapshot,
-} from "../shared/types";
-import type { ClientProcessDriver } from "./client-process";
+} from "../../shared/types";
+export interface ClientProcessDriver {
+  listByNames(names: string[]): Promise<ClientProcessInfo[]>;
+  probeSnapshot?(names: string[]): Promise<ProcessProbeSnapshot>;
+  resolveExecutablePaths?(pids: number[]): Promise<Map<number, string>>;
+  requestGracefulClose(pids: number[]): Promise<void>;
+  forceKill(pids: number[]): Promise<void>;
+  forceKillAppDir?(appDir: string): Promise<void>;
+  launchExecutable(executablePath: string): Promise<boolean>;
+  launchProtocol(uri: string): Promise<boolean>;
+}
 
 const execFileAsync = promisify(execFile);
 

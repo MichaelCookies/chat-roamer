@@ -1,13 +1,13 @@
 import path from "node:path";
-import type { PluginManifest } from "../core/plugin-manifest";
-import type { PluginHost } from "../core/plugin-host";
+import type { PluginManifest } from "../../core/plugin-manifest";
+import type { PluginHost } from "../../core/plugin-host";
 import type {
   ClientConnectionStatus,
   ClientProcessInfo,
   ClientRestartResult,
   Harness,
   ProcessProbeSnapshot,
-} from "../shared/types";
+} from "../../shared/types";
 import {
   BANNED_LAUNCH_SCHEMES,
   classifyProbeError,
@@ -19,6 +19,7 @@ import {
   parseWindowsCimProcessJson,
   parseWindowsTasklistCsv,
   sanitizeWhitelistNames,
+  type ClientProcessDriver,
 } from "./client-process-driver";
 
 export {
@@ -29,18 +30,8 @@ export {
   isWindowsAppsPath,
   parseWindowsCimProcessJson,
   parseWindowsTasklistCsv,
+  type ClientProcessDriver,
 };
-
-export interface ClientProcessDriver {
-  listByNames(names: string[]): Promise<ClientProcessInfo[]>;
-  probeSnapshot?(names: string[]): Promise<ProcessProbeSnapshot>;
-  resolveExecutablePaths?(pids: number[]): Promise<Map<number, string>>;
-  requestGracefulClose(pids: number[]): Promise<void>;
-  forceKill(pids: number[]): Promise<void>;
-  forceKillAppDir?(appDir: string): Promise<void>;
-  launchExecutable(executablePath: string): Promise<boolean>;
-  launchProtocol(uri: string): Promise<boolean>;
-}
 
 export function resolvePluginProcessNames(
   manifest?: PluginManifest,

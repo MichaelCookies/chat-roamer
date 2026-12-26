@@ -7,9 +7,9 @@ import type {
   McpToolName,
   SendModePreference,
   SourceId,
-} from "../shared/types";
-import { AtomicJsonStore } from "./atomic-json-store";
-import { resolveAppDataDir } from "./env";
+} from "../../shared/types";
+import { AtomicJsonStore } from "../../core/atomic-json-store";
+import { resolveAppDataDir } from "../env";
 
 export const ALL_MCP_TOOL_NAMES: McpToolName[] = [
   "archive_list_sources",

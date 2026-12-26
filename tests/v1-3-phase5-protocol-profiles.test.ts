@@ -18,7 +18,7 @@ import {
   resolveRoamerStaticAsset,
   sanitizeMigratedLocalStorage,
 } from "../desktop/roamer-protocol.mjs";
-import type { CliRunOptions } from "../server/context-cli";
+import type { CliRunOptions } from "../server/services/context-cli";
 import { createArchiveHttpServerWithContext } from "../server/index";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";

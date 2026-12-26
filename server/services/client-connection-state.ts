@@ -13,7 +13,7 @@ import type {
   Harness,
   McpStdioLaunchSpec,
   ProcessProbeSnapshot,
-} from "../shared/types";
+} from "../../shared/types";
 import type { EvaluatedClientSession } from "./mcp-session-tracker";
 
 export interface ResolveClientStateInput {

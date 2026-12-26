@@ -16,7 +16,6 @@ import {
   type ReleaseNoteItem,
   type ResolvedReleaseNotesCard,
 } from "../shared/release-notes";
-import type { MailReference } from "../shared/types";
 import type { AppUpdateState } from "../shared/updater";
 import AboutDialog from "./components/AboutDialog.vue";
 import AppHeader from "./components/AppHeader.vue";
@@ -48,17 +47,10 @@ import {
 } from "../shared/desktop-close";
 import { launchExternalUri } from "./lib/external-open";
 import { useSourcesStore } from "./stores/sources";
+import type { CreateConversationDraft } from "./components/collab/types";
 import { UiBadge, UiCard } from "./components/ui";
 
-export interface CreateConversationDraft {
-  sourceId: string;
-  cwd?: string;
-  prompt?: string;
-  references?: MailReference[];
-  model?: string;
-  effort?: string;
-  serviceTier?: string;
-}
+export type { CreateConversationDraft };
 
 const UPDATER_BUILT = __ROAMER_HAS_UPDATER__;
 const UpdateDialog = __ROAMER_HAS_UPDATER__

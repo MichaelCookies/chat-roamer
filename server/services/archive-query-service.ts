@@ -1,12 +1,12 @@
-import { builtinHost } from "../core/plugin-host";
-import { normalizeWorkspaceCwdKey } from "./meta-store";
-import { summaryActivity } from "./providers/activity";
-import { afterCursor, messageCursor } from "./live";
+import { builtinHost } from "../../core/plugin-host";
+import { normalizeWorkspaceCwdKey } from "../meta-store";
+import { summaryActivity } from "../providers/activity";
+import { afterCursor, messageCursor } from "../live";
 import {
   messageBodyText,
   stripVerbatimPrefix,
   truncateText,
-} from "../shared/text-utils";
+} from "../../shared/text-utils";
 import type {
   ConversationDetail,
   ConversationSummary,
@@ -16,9 +16,9 @@ import type {
   McpToolSpec,
   SourceId,
   TargetActivityProbeResult,
-} from "../shared/types";
-import type { SourcePluginRegistry } from "./providers/registry";
-import type { ArchiveSourceInstance } from "./providers/types";
+} from "../../shared/types";
+import type { SourcePluginRegistry } from "../providers/registry";
+import type { ArchiveSourceInstance } from "../providers/types";
 
 export interface McpToolDefinition extends McpToolSpec {
   name: McpToolName;

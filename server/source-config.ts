@@ -1,7 +1,7 @@
 import path from "node:path";
 import { writeAtomicJson } from "../core/plugin-state";
 import type { SourceId } from "../shared/types";
-import { AtomicJsonStore } from "./atomic-json-store";
+import { AtomicJsonStore } from "../core/atomic-json-store";
 import { resolveAppDataDir } from "./env";
 
 export interface SourcePluginConfigEntry {

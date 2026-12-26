@@ -81,8 +81,8 @@ test("UI 模板文案不含中间点与淘汰后端术语", () => {
   }
   const formatSrc = fs.readFileSync(path.join(ROOT, "src/lib/format.ts"), "utf8");
   assert.ok(!formatSrc.includes("·"), "src/lib/format.ts 不得包含违禁中间点 ·");
-  const gatewaySrc = fs.readFileSync(path.join(ROOT, "server/mcp-gateway.ts"), "utf8");
-  assert.ok(!gatewaySrc.includes("信箱参数已隐藏"), "server/mcp-gateway.ts 不得包含后端黑话：信箱参数已隐藏");
+  const gatewaySrc = fs.readFileSync(path.join(ROOT, "server/mcp/gateway.ts"), "utf8");
+  assert.ok(!gatewaySrc.includes("信箱参数已隐藏"), "server/mcp/gateway.ts 不得包含后端黑话：信箱参数已隐藏");
 });
 
 test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
@@ -95,7 +95,7 @@ test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
     );
     assert.ok(
       !/<select\b/i.test(template),
-      `${path.relative(ROOT, file)} 禁止使用原生 <select> 下拉框（请使用 AppSelectMenu）`,
+      `${path.relative(ROOT, file)} 禁止使用原生 <select> 下拉框（请使用 UiSelect）`,
     );
     const inputs = template.match(/<input\b[^>]*>/gi) ?? [];
     for (const tag of inputs) {

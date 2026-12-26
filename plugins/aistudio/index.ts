@@ -1,4 +1,4 @@
-import { formatGeminiModelName } from "./model-names";
+import { formatGeminiModelName } from "../lib/model-names";
 import { toConversationSummary } from "../../shared/markdown-export";
 import { decodeConversationId, parseAiStudioJson } from "./parser";
 import type { ConversationDetail, ConversationSummary, SearchHit, SearchMatch } from "../../shared/types";

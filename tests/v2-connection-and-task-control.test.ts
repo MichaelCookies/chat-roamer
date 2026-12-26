@@ -20,11 +20,11 @@ import {
   clearProcessSnapshotCache,
   probeAllClientProcessSnapshots,
   type ClientProcessDriver,
-} from "../server/client-process";
-import { evaluateSingleSession } from "../server/mcp-session-tracker";
+} from "../server/services/client-process";
+import { evaluateSingleSession } from "../server/services/mcp-session-tracker";
 import { startArchiveServerAsync } from "../server/index";
-import { ContextMailbox } from "../server/mailbox";
-import { McpConfigStore } from "../server/mcp-config";
+import { ContextMailbox } from "../server/services/context-mailbox";
+import { McpConfigStore } from "../server/services/mcp-config";
 import { LocalMetaStore } from "../server/meta-store";
 import { BUILTIN_SOURCE_PLUGINS } from "../server/providers/builtin";
 import { SourcePluginRegistry } from "../server/providers/registry";

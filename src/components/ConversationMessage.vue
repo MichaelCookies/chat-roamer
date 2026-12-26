@@ -14,9 +14,7 @@ import {
 import { useSourcesStore } from "../stores/sources";
 import { resolveModelDisplayBadges, useModelCatalog } from "../composables/useModelCatalog";
 import { useTheme } from "../theme/plugin";
-import AppIcon from "./AppIcon.vue";
-import PluginIcon from "./PluginIcon.vue";
-import { UiAlert, UiBadge, UiButton, UiCard, UiDialog, UiDisclosure, UiIconButton } from "./ui";
+import { UiAlert, UiAvatar, UiBadge, UiButton, UiCard, UiDialog, UiDisclosure, UiIcon, UiIconButton } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -349,7 +347,7 @@ function toggleToolBlock(blockKey: string) {
           tone="secondary"
           shape="soft"
         >
-          <AppIcon name="web" :size="14" />
+          <UiIcon name="web" :size="14" />
           已联网
         </UiBadge>
         <UiIconButton
@@ -361,7 +359,7 @@ function toggleToolBlock(blockKey: string) {
           aria-label="复制消息原文"
           @click="copyMessageText"
         >
-          <AppIcon :name="copied ? 'check' : 'copy'" :size="16" />
+          <UiIcon :name="copied ? 'check' : 'copy'" :size="16" />
         </UiIconButton>
       </div>
     </header>
@@ -372,7 +370,7 @@ function toggleToolBlock(blockKey: string) {
           v-if="brokenImageKeys[entry.key]"
           class="inline-image-missing"
         >
-          <AppIcon name="image" :size="15" />
+          <UiIcon name="image" :size="15" />
           <span>本地临时图片已清理：{{ entry.att.label }}</span>
         </div>
         <UiButton
@@ -402,7 +400,7 @@ function toggleToolBlock(blockKey: string) {
           rel="noopener noreferrer"
           class="attachment-chip"
         >
-          <AppIcon
+          <UiIcon
             :name="att.mediaType === 'document' || att.kind === 'document' ? 'document' : 'image'"
             :size="16"
           />
@@ -414,21 +412,21 @@ function toggleToolBlock(blockKey: string) {
           >
             ({{ att.tokenCount.toLocaleString() }} tok)
           </span>
-          <AppIcon name="external-link" :size="13" />
+          <UiIcon name="external-link" :size="13" />
         </a>
         <span
           v-else-if="att.kind === 'document'"
           class="attachment-chip attachment-chip--meta"
           :title="att.id || att.label"
         >
-          <AppIcon name="document" :size="15" />
+          <UiIcon name="document" :size="15" />
           <span>{{ att.label }}</span>
         </span>
         <span
           v-else
           class="attachment-chip attachment-chip--unsupported"
         >
-          <AppIcon name="info" :size="15" />
+          <UiIcon name="info" :size="15" />
           <span>{{ att.label }}</span>
         </span>
       </template>
@@ -445,11 +443,11 @@ function toggleToolBlock(blockKey: string) {
           class="question-reply-item"
         >
           <div class="question-reply-q">
-            <AppIcon name="question" :size="15" class="question-widget-icon" />
+            <UiIcon name="question" :size="15" class="question-widget-icon" />
             <span>{{ item.question }}</span>
           </div>
           <div class="question-reply-a">
-            <AppIcon name="check-circle" :size="15" class="question-reply-check" />
+            <UiIcon name="check-circle" :size="15" class="question-reply-check" />
             <span>{{ item.answer }}</span>
           </div>
         </div>
@@ -464,13 +462,14 @@ function toggleToolBlock(blockKey: string) {
           class="annotation-group"
         >
           <div class="annotation-group-head">
-            <PluginIcon
+            <UiAvatar
               v-if="sources.matchPluginIdByUri(group.sourceUri)"
+              kind="plugin"
               :plugin-id="sources.matchPluginIdByUri(group.sourceUri)"
               :size="15"
               class="annotation-group-icon"
             />
-            <AppIcon
+            <UiIcon
               v-else
               :name="group.sourceUri?.startsWith('file://') ? 'document' : group.sourceUri ? 'link' : 'chat'"
               :size="15"
@@ -489,7 +488,7 @@ function toggleToolBlock(blockKey: string) {
               }"
             >
               <div v-if="item.kind === 'approval'" class="annotation-approval-row">
-                <AppIcon name="check-circle" :size="15" class="annotation-approval-icon" />
+                <UiIcon name="check-circle" :size="15" class="annotation-approval-icon" />
                 <span>{{ item.comment }}</span>
               </div>
               <template v-else>
@@ -533,7 +532,7 @@ function toggleToolBlock(blockKey: string) {
       >
         <template #summary>
           <div class="md3e-disclosure-summary-title">
-            <AppIcon name="brain" :size="16" />
+            <UiIcon name="brain" :size="16" />
             <span>思考过程</span>
             <UiBadge tone="tertiary" shape="soft" tabular>
               {{ message.thought.tokenCount.toLocaleString() }} tok
@@ -575,7 +574,7 @@ function toggleToolBlock(blockKey: string) {
       >
         <template #summary>
           <div class="md3e-disclosure-summary-title">
-            <AppIcon name="terminal" :size="16" />
+            <UiIcon name="terminal" :size="16" />
             <span>工具操作</span>
             <UiBadge tone="primary" shape="soft" tabular>
               {{ message.toolCalls.length }} 步
@@ -746,7 +745,7 @@ function toggleToolBlock(blockKey: string) {
         tone="error"
       >
         <span style="display: inline-flex; align-items: center; gap: 8px">
-          <AppIcon name="alert" :size="18" />
+          <UiIcon name="alert" :size="18" />
           <span>{{ message.errorMessage }}</span>
         </span>
       </UiAlert>
@@ -764,7 +763,7 @@ function toggleToolBlock(blockKey: string) {
           class="question-prompt-card"
         >
           <div class="question-prompt-head">
-            <AppIcon name="question" :size="16" class="question-widget-icon" />
+            <UiIcon name="question" :size="16" class="question-widget-icon" />
             <span>{{ prompt.header || prompt.question }}</span>
           </div>
           <div
@@ -781,7 +780,7 @@ function toggleToolBlock(blockKey: string) {
               :class="{ 'is-selected': isPromptOptionSelected(prompt.selectedAnswer, opt) }"
               role="listitem"
             >
-              <AppIcon
+              <UiIcon
                 :name="isPromptOptionSelected(prompt.selectedAnswer, opt) ? 'radio-checked' : 'radio-blank'"
                 :size="16"
                 class="question-prompt-radio"
@@ -798,7 +797,7 @@ function toggleToolBlock(blockKey: string) {
           class="grounding-queries"
         >
           <span style="font-size: 12.5px; color: var(--m3-on-surface-variant); display: inline-flex; align-items: center; gap: 4px">
-            <AppIcon name="search" :size="14" /> 检索词：
+            <UiIcon name="search" :size="14" /> 检索词：
           </span>
           <UiBadge
             v-for="q in message.grounding.webSearchQueries"
@@ -825,7 +824,7 @@ function toggleToolBlock(blockKey: string) {
           >
             <span class="grounding-ref-num md3e-tabular">{{ src.referenceNumber }}</span>
             <span>{{ src.title }}</span>
-            <AppIcon name="external-link" :size="13" />
+            <UiIcon name="external-link" :size="13" />
           </a>
         </div>
       </div>

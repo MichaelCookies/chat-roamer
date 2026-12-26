@@ -11,7 +11,7 @@ import type {
   UsageStatsSnapshot,
 } from "../shared/types";
 import { startArchiveServerAsync } from "../server/index";
-import { McpConfigStore } from "../server/mcp-config";
+import { McpConfigStore } from "../server/services/mcp-config";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { normalizeWorkspaceCwdKey } from "./meta-store";
-import { isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
-import { getProductConfig } from "../shared/product";
-import type { ContextMail, Harness, McpConfig, McpEffectiveSourceSummary } from "../shared/types";
-import { type ContextMailbox, harness, mailTarget, mailText, normalizeCwd } from "./mailbox";
-import type { McpConfigStore } from "./mcp-config";
-import { type McpExecutionScope, getProjectProgressForMcp, listConversationsForMcp, listSourcesForMcp, probeConversationActivityForMcp, readConversationForMcp, searchConversationsForMcp } from "./mcp-queries";
+import { normalizeWorkspaceCwdKey } from "../meta-store";
+import { isMailNeedsReview, matchesMailAddress } from "../../shared/mail-status";
+import { getProductConfig } from "../../shared/product";
+import type { ContextMail, Harness, McpConfig, McpEffectiveSourceSummary } from "../../shared/types";
+import { type ContextMailbox, harness, mailTarget, mailText, normalizeCwd } from "../services/context-mailbox";
+import type { McpConfigStore } from "../services/mcp-config";
+import { type McpExecutionScope, getProjectProgressForMcp, listConversationsForMcp, listSourcesForMcp, probeConversationActivityForMcp, readConversationForMcp, searchConversationsForMcp } from "../services/archive-query-service";
 
 interface ModelCatalogSummaryForMcp {
   defaultModel?: string;

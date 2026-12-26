@@ -1,5 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import type { SandboxedSearchIndexApi } from "./plugin-toolbox";
+
+export interface SandboxedSearchIndexApi {
+  /** 委托宿主管理该插件的 FTS5 增量索引与缓存（无需插件自建 SQLite 写入） */
+  upsertDocuments(docs: Array<{ id: string; stamp: string; title: string; body: string }>): Promise<void>;
+  removeMissingIds(validIds: string[]): Promise<void>;
+  search(query: string, limit?: number): Promise<Array<{ id: string; rank: number }>>;
+}
 
 /** 每个实例独占内存索引。切换目录、撤权或重载时，旧会话不会被下一个实例检索到。 */
 export class SearchIndex implements SandboxedSearchIndexApi {
