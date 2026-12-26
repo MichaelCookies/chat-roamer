@@ -205,7 +205,7 @@ test("Windows hook-bridge.cmd content drift is detected instead of path-only mat
       expectedEndpoint: endpoint,
       expectedLaunch: launch,
     });
-    assert.equal(healthy.codex.healthState, "waiting_handshake");
+    assert.equal(healthy.codex.viewStatus, "configured_idle");
 
     // 模拟 APP 更新后可执行文件路径变更：hook-bridge.cmd 路径未变但内容已过旧
     const wrapper = windowsHookWrapperPath(fx.dataDir);
@@ -219,8 +219,8 @@ test("Windows hook-bridge.cmd content drift is detected instead of path-only mat
       expectedEndpoint: endpoint,
       expectedLaunch: launch,
     });
-    assert.equal(drifted.codex.healthState, "drifted");
-    assert.match(drifted.codex.driftReason ?? "", /旧版本/);
+    assert.equal(drifted.codex.viewStatus, "drifted");
+    assert.match(drifted.codex.diagnostic.lastError ?? "", /旧版本/);
   } finally {
     fs.rmSync(fx.root, { recursive: true, force: true });
   }
@@ -324,10 +324,9 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
       "Codex 正在运行但尚未建立真实 MCP 会话（needs_reload）时严禁误报 connected=true",
     );
     assert.equal(statusBody.clients.codex.autoSyncedOnStartup, true);
-    assert.equal(statusBody.clients.codex.healthState, "needs_reload");
+    assert.equal(statusBody.clients.codex.viewStatus, "disconnected_running");
     assert.equal(statusBody.clients.codex.canRestartClient, true);
-    assert.equal(statusBody.clients.codex.runningProcessCount, 1);
-    assert.deepEqual(statusBody.clients.codex.runningProcessNames, ["Codex.exe"]);
+    assert.equal(statusBody.clients.codex.processProbeState, "running");
 
     const syncedToml = fs.readFileSync(path.join(fx.homeDir, ".codex", "config.toml"), "utf8");
     assert.ok(
@@ -406,10 +405,10 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     assert.ok(sid);
 
     const activeNow = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(activeNow.clients.codex.healthState, "active");
+    assert.equal(activeNow.clients.codex.viewStatus, "ready");
     assert.equal(activeNow.clients.codex.connected, true);
 
-    // 仅在 allowInjection=false 时勾选需注入权限的工具，实际生效工具表不变 -> 不误报 needs_reload
+    // 仅在 allowInjection=false 时勾选需注入权限的工具，实际生效工具表不变 -> 不误报 tools_stale
     const noopPatch = await fetch(`${srv.url}/api/mcp/config`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -430,9 +429,9 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     });
     assert.equal(noopPatch.status, 200);
     const unchangedStatus = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(unchangedStatus.clients.codex.healthState, "active");
+    assert.equal(unchangedStatus.clients.codex.viewStatus, "ready");
 
-    // 真正改变生效工具表（关闭只读工具 archive_search）-> 客户端未重拉 tools/list 时进入 needs_reload
+    // 真正改变生效工具表（关闭只读工具 archive_search）-> 客户端未重拉 tools/list 时进入 tools_stale
     const patchResp = await fetch(`${srv.url}/api/mcp/config`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -449,10 +448,10 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     assert.equal(patchResp.status, 200);
 
     const staleStatus = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(staleStatus.clients.codex.healthState, "needs_reload");
-    assert.match(staleStatus.clients.codex.reloadReason ?? "", /工具或权限已变更/);
+    assert.equal(staleStatus.clients.codex.viewStatus, "tools_stale");
+    assert.match(staleStatus.clients.codex.diagnostic.lastError ?? "", /工具或权限已变更/);
 
-    // 客户端响应重新拉取 tools/list 后恢复 active
+    // 客户端响应重新拉取 tools/list 后恢复 ready
     const listResp = await fetch(`${srv.url}/mcp`, {
       method: "POST",
       headers: {
@@ -463,7 +462,7 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     });
     assert.equal(listResp.status, 200);
     const refreshedStatus = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(refreshedStatus.clients.codex.healthState, "active");
+    assert.equal(refreshedStatus.clients.codex.viewStatus, "ready");
 
     // F. 负向占锁用例：将 .codex/config.toml 变为只读硬链接触发真实文件系统占锁，验证 POST /api/clients/connect 返回 HTTP 409 + CLIENT_FILE_LOCKED
     running = [{ pid: 55110, name: "Codex.exe", executablePath: "C:\\Apps\\Codex.exe" }];
@@ -661,22 +660,17 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.ok(calls.forceKillAppDir.length >= 1, "immediateForce 模式下必须清扫客户端专属安装目录残留子进程");
     assert.deepEqual(calls.launchedExe, [fakeAgyExe]);
     assert.equal(
-      restartBody.clients.antigravity.hasLiveSession,
-      false,
-      "强杀重启后必须立即驱逐旧进程残留会话，不得保留僵尸绿灯",
+      restartBody.clients.antigravity.transportState,
+      "connecting",
+      "强杀重启后必须立即驱逐旧进程残留会话并进入 connecting 启动宽限期",
     );
     assert.equal(
-      restartBody.clients.antigravity.healthState,
-      "waiting_handshake",
-      "刚重新拉起客户端进入启动宽限期，应处于 waiting_handshake 而非立刻回落 needs_reload 陷入死循环",
-    );
-    assert.equal(
-      restartBody.clients.antigravity.restarting,
-      true,
-      "冷启动等待期间必须标记 restarting=true 以保持顶栏警示态，直到新会话真正连通才翻绿",
+      restartBody.clients.antigravity.viewStatus,
+      "connecting",
+      "刚重新拉起客户端进入启动宽限期，应处于 connecting 而非立刻回落 disconnected_running 陷入死循环",
     );
 
-    // 2.5a 模拟新拉起进程仅完成 initialize、尚未完成 tools/list（对应 Antigravity readySignal="tools_list"）-> 必须继续保持 restarting=true，严禁提前翻绿
+    // 2.5a 模拟新拉起进程仅完成 initialize、尚未完成 tools/list（对应 Antigravity readySignal="tools_list"）-> 必须处于 syncing_tools，严禁提前翻绿
     const postInitRes = await fetch(`${srv.url}/mcp`, {
       method: "POST",
       headers: {
@@ -703,17 +697,16 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     const midBootStatus = (await (
       await fetch(`${srv.url}/api/clients/status`)
     ).json()) as ClientConnectionsResponse;
-    assert.equal(midBootStatus.clients.antigravity.hasLiveSession, true);
-    assert.equal(midBootStatus.clients.antigravity.toolsReady, false);
+    assert.equal(midBootStatus.clients.antigravity.transportState, "connected");
+    assert.equal(midBootStatus.clients.antigravity.toolSyncState, "pending");
     assert.equal(
-      midBootStatus.clients.antigravity.healthState,
-      "waiting_handshake",
+      midBootStatus.clients.antigravity.viewStatus,
+      "syncing_tools",
       "在 tools/list 完成前严禁提前翻绿",
     );
-    assert.equal(midBootStatus.clients.antigravity.restarting, true);
     assert.match(midBootStatus.clients.antigravity.activatingHint ?? "", /就绪后再发消息/);
 
-    // 2.5b 随后完成 tools/list 拉取 -> toolsReady=true、返回实际挂载工具数、restarting 清零并正式翻绿为 active
+    // 2.5b 随后完成 tools/list 拉取 -> toolSyncState=ready、返回实际挂载工具数并正式翻绿为 ready
     const toolsListRes = await fetch(`${srv.url}/mcp`, {
       method: "POST",
       headers: {
@@ -735,12 +728,11 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     const afterHandshakeStatus = (await (
       await fetch(`${srv.url}/api/clients/status`)
     ).json()) as ClientConnectionsResponse;
-    assert.equal(afterHandshakeStatus.clients.antigravity.hasLiveSession, true);
-    assert.equal(afterHandshakeStatus.clients.antigravity.toolsReady, true);
+    assert.equal(afterHandshakeStatus.clients.antigravity.transportState, "connected");
+    assert.equal(afterHandshakeStatus.clients.antigravity.toolSyncState, "ready");
     assert.equal(afterHandshakeStatus.clients.antigravity.connected, true);
     assert.ok((afterHandshakeStatus.clients.antigravity.loadedToolCount ?? 0) > 0);
-    assert.equal(afterHandshakeStatus.clients.antigravity.healthState, "active");
-    assert.equal(afterHandshakeStatus.clients.antigravity.restarting, undefined);
+    assert.equal(afterHandshakeStatus.clients.antigravity.viewStatus, "ready");
 
     // 3. 用户选择断开并清理配置 -> 清除全部 Antigravity MCP/Hook 配置 + 清理无主 mcp-bridge.mjs + 干净回到未连接（不留常驻失败警告）
     const declineRes = await fetch(`${srv.url}/api/clients/decline-restart`, {
@@ -753,10 +745,10 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(declineBody.ok, true);
     assert.equal(declineBody.cleaned, true);
     assert.equal(declineBody.clients.antigravity.connected, false);
-    assert.equal(declineBody.clients.antigravity.mcpConnected, false);
-    assert.equal(declineBody.clients.antigravity.hookConnected, false);
-    assert.equal(declineBody.clients.antigravity.healthState, "unconfigured");
-    assert.equal(declineBody.clients.antigravity.failureReason, undefined);
+    assert.equal(declineBody.clients.antigravity.configState, "unconfigured");
+    assert.equal(declineBody.clients.antigravity.hookState, "unconfigured");
+    assert.equal(declineBody.clients.antigravity.viewStatus, "unconfigured");
+    assert.equal(declineBody.clients.antigravity.diagnostic.lastError, undefined);
 
     const agyMcp = JSON.parse(
       fs.readFileSync(path.join(fx.homeDir, ".gemini", "config", "mcp_config.json"), "utf8"),
@@ -774,7 +766,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     const reconnected = (await reconnectRes.json()) as { clients: ClientConnectionsResponse["clients"] };
     assert.equal(reconnected.clients.antigravity.configured, true);
     assert.equal(reconnected.clients.antigravity.connected, false);
-    assert.notEqual(reconnected.clients.antigravity.healthState, "unconfigured");
+    assert.notEqual(reconnected.clients.antigravity.viewStatus, "unconfigured");
   } finally {
     await srv.shutdown();
     fs.rmSync(fx.root, { recursive: true, force: true });

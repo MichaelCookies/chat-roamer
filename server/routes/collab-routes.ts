@@ -344,7 +344,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           sendJson(res, 200, out);
           return true;
         }
-        if (current?.hasLiveSession) {
+        if (current?.transportState === "connected") {
           const notified = ctx.sessionControl.notifyClientToolsChanged(client);
           if (notified > 0) {
             const nextClients = await inspectLiveClients(ctx);

@@ -26,7 +26,6 @@ export function resolveExternalOpenAction(
 
   const label =
     spec?.actionLabel ||
-    plugin.capabilities.externalOpenLabel ||
     `打开 ${plugin.title} 窗口`;
 
   if (spec?.schemeTemplate) {

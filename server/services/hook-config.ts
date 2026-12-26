@@ -562,26 +562,35 @@ export async function inspectClientConnections(
   const clients: Record<string, ClientConnectionStatus> = {};
   const serverInstanceId = runtimeContext?.serverInstanceId ?? "static-inspect";
   await Promise.all(host.collaborators().map(async ({ id }) => {
-    clients[id] = {
+    clients[id] = resolveClientConnectionStatus({
       harness: id,
-      configured: false,
-      connected: false,
-      mcpConnected: false,
-      hookConnected: false,
-      viewStatus: "unconfigured",
-      primaryAction: "connect",
-      statusText: "未连接",
-      healthState: "unconfigured",
-      hasLiveSession: false,
-    };
+      displayName: id,
+      mcpEnabled: runtimeContext?.mcpEnabled ?? true,
+      serverInstanceId,
+      mcpConfigured: false,
+      hookConfigured: false,
+      bridgeRuntime: "none",
+      canRestartClient: false,
+      autoSyncedOnStartup: false,
+      inConnectingGrace: false,
+    });
     try {
       const { paths } = requireConfig(host, id);
       const files = Object.fromEntries([paths.global, paths.mcp].map(rel => {
         try { return [rel, planConfig(root, rel, "global").before]; } catch { return [rel, ""]; }
       }));
-      const status = await host.invoke<
-        ClientConnectionStatus & { hookParseError?: string; configParseError?: string }
-      >(id, "inspectClient", files);
+      const status = await host.invoke<{
+        harness: string;
+        hookConfigured?: boolean;
+        mcpConfigured?: boolean;
+        clientDisabled?: boolean;
+        hookParseError?: string;
+        configParseError?: string;
+        configuredEndpoint?: string;
+        configuredTransport?: "stdio" | "http";
+        configuredStdio?: McpStdioLaunchSpec;
+        configuredHookCommand?: string;
+      }>(id, "inspectClient", files);
       const manifest = host.manifest(id);
       const displayName = manifest?.clientProcess?.displayName || manifest?.name || id;
       const reloadPolicy = manifest?.clientProcess?.reloadPolicy;
@@ -606,8 +615,8 @@ export async function inspectClientConnections(
       const failureRecord =
         runtimeContext?.clientFailures?.[id] ??
         (runtimeContext?.expectedLaunch ? readClientFailures(runtimeContext.expectedLaunch.dataDir)[id] : undefined);
-      const mcpConfigured = status.mcpConnected === true;
-      const hookConfigured = status.hookConnected === true;
+      const mcpConfigured = status.mcpConfigured === true;
+      const hookConfigured = status.hookConfigured === true;
       const requiresToolsList = reloadPolicy?.readySignal === "tools_list";
       const toolsSyncTimeoutMs =
         typeof reloadPolicy?.startupGraceMs === "number" && reloadPolicy.startupGraceMs >= 1000
@@ -644,21 +653,21 @@ export async function inspectClientConnections(
         };
       }
 
-      let driftReason: string | undefined;
+      let driftMessage: string | undefined;
       if (mcpConfigured || hookConfigured) {
         if (mcpConfigured !== hookConfigured) {
-          driftReason = mcpConfigured ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
+          driftMessage = mcpConfigured ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
         } else if (!lockError && runtimeContext?.expectedLaunch) {
           const expectedStdio = resolveMcpStdioLaunch(runtimeContext.expectedLaunch, id);
           if (status.configuredTransport !== "stdio" || !status.configuredStdio) {
-            driftReason = "当前仍为旧版 HTTP 直连配置，需升级为可自动重连的本地桥接";
+            driftMessage = "当前仍为旧版 HTTP 直连配置，需升级为可自动重连的本地桥接";
           } else if (!stdioLaunchMatches(status.configuredStdio, expectedStdio)) {
-            driftReason = "MCP 桥接脚本路径或数据目录与当前运行实例不一致";
+            driftMessage = "MCP 桥接脚本路径或数据目录与当前运行实例不一致";
           } else if (
             status.configuredHookCommand &&
             !hookCommandMatches(status.configuredHookCommand, runtimeContext.expectedLaunch)
           ) {
-            driftReason = "Hook 桥接脚本路径失效或指向旧版本";
+            driftMessage = "Hook 桥接脚本路径失效或指向旧版本";
           }
         } else if (
           !lockError &&
@@ -666,7 +675,7 @@ export async function inspectClientConnections(
           status.configuredEndpoint &&
           !endpointsMatch(status.configuredEndpoint, runtimeContext.expectedEndpoint)
         ) {
-          driftReason = "MCP 配置端口或地址与当前运行实例不一致";
+          driftMessage = "MCP 配置端口或地址与当前运行实例不一致";
         }
       }
 
@@ -693,9 +702,9 @@ export async function inspectClientConnections(
         clientDisabled: Boolean(status.clientDisabled),
         configParseError: status.configParseError,
         hookParseError: status.hookParseError,
-        driftReason,
+        driftMessage,
         lockError,
-        failureReason: failureRecord?.reason,
+        lastFailureMessage: failureRecord?.reason,
         configuredEndpoint: status.configuredEndpoint,
         configuredTransport: status.configuredTransport,
         configuredStdio: status.configuredStdio,
@@ -786,7 +795,9 @@ export async function declineClientRestartAndCleanup(
     activeClientIds,
   });
 
-  const anyRemainingMcp = Object.values(afterClients).some((c) => c.mcpConnected);
+  const anyRemainingMcp = Object.values(afterClients).some(
+    (c) => Boolean(c.configuredEndpoint || c.configState !== "unconfigured"),
+  );
   if (!anyRemainingMcp) {
     try {
       fs.rmSync(stagedMcpBridgePath(launch.dataDir), { force: true });
@@ -825,9 +836,9 @@ export async function autoSyncConnectedClientsOnStartup(
     expectedLaunch: launch,
   });
   for (const [id, info] of Object.entries(initial)) {
-    if (!info.mcpConnected && !info.hookConnected) continue;
+    if (info.configState === "unconfigured" && info.hookState === "unconfigured") continue;
     if (info.clientDisabled) continue;
-    if (info.healthState !== "drifted") continue;
+    if (info.viewStatus !== "drifted") continue;
     try {
       await connectClientGlobal(id, launch, endpoint, "install", root, host);
       syncedClients.add(id);
@@ -848,21 +859,6 @@ export async function autoSyncConnectedClientsOnStartup(
     }
   }
   return { syncedClients, lockErrors };
-}
-
-export async function syncConnectedMcpEndpoint(endpoint: string, home = os.homedir(), host = builtinHost) {
-  if (!fs.existsSync(home)) return [];
-  const root = configRoot("global", undefined, home);
-  const status = await inspectClientConnections(root, host);
-  // 仅同步仍使用 HTTP 直连 URL 的客户端；已升级为 stdio-bridge 的客户端自动通过 runtime.json 发现端口，避免降级回写 URL。
-  const updated = Object.keys(status).filter(
-    (id) => status[id].mcpConnected && status[id].configuredTransport === "http",
-  );
-  if (updated.length === 0) return [];
-  const plans = await Promise.all(updated.map(id => planEdits(host, id, root, "global", "install", undefined, endpoint)));
-  for (const id of updated) requireConfig(host, id);
-  commitPlans(plans.flat());
-  return updated;
 }
 
 export async function configureHooks(input: Record<string, unknown>, launch: BridgeLaunch,

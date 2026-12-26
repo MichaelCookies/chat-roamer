@@ -14,7 +14,6 @@ import { normalizeWorkspaceCwdKey } from "../meta-store";
 import { normalizeCwd } from "../services/context-mailbox";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
 import type { McpSessionControlPort } from "../services/client-connection-service";
-import { syncConnectedMcpEndpoint } from "../services/hook-config";
 import { isSameHostOrigin, MIME_TYPES, readJsonBody, sendJson } from "../http-utils";
 import { messageCursor } from "../live";
 import type { SourcePluginRegistry } from "../providers/registry";
@@ -46,7 +45,7 @@ export interface PluginsSourcesRouteContext {
 const recentModelsBySource = new Map<string, string[]>();
 
 async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, bindAddress, baseUrl, userHome, guard, registry, sessionControl } = ctx;
+  const { req, res, method, pathname, baseUrl, guard, sessionControl } = ctx;
   if (method === "GET" && pathname === "/api/mcp/capabilities") {
     res.writeHead(200, {
       "Content-Type": "application/json; charset=utf-8",
@@ -95,13 +94,6 @@ async function handleMcpRoutes(ctx: PluginsSourcesRouteContext): Promise<boolean
         },
         baseUrl,
       );
-      if (typeof body.preferredPort === "number") {
-        await syncConnectedMcpEndpoint(
-          `http://${bindAddress}:${next.config.preferredPort}/mcp`,
-          userHome,
-          registry.pluginHost,
-        );
-      }
       sendJson(res, 200, next);
     } catch (err) {
       sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });

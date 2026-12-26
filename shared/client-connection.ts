@@ -141,7 +141,6 @@ export interface MinimalClientViewEntry {
   configured?: boolean;
   connected?: boolean;
   viewStatus?: ClientViewStatus;
-  restarting?: boolean;
 }
 
 const ATTENTION_VIEW_STATUSES = new Set<ClientViewStatus>([
@@ -221,7 +220,7 @@ export function deriveTopbarConnectionSummary(input: {
     }
     if (vs === "ready" || (!vs && item.connected)) {
       readyCount += 1;
-    } else if (isPreparingViewStatus(vs) || (!vs && item.restarting)) {
+    } else if (isPreparingViewStatus(vs)) {
       preparingItems.push(item);
     } else if (isAttentionViewStatus(vs)) {
       attentionItems.push(item);

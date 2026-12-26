@@ -28,7 +28,6 @@ export interface SourceStorageProfileSummary {
   enabled?: boolean;
   defaultChannel?: "cli" | "desktop";
   conversationCount?: number;
-  envKey?: string;
   envKeys?: string[];
 }
 
@@ -110,7 +109,6 @@ export interface SourceCapabilities {
   deepLinkPlaceholder?: string;
   deepLinkPrefixes?: string[];
   acceptsUuidDeepLink?: boolean;
-  externalOpenLabel?: string;
   externalOpen?: ExternalOpenSpec;
   supportsArchivedScope?: boolean;
   supportsInternalScope?: boolean;
@@ -260,7 +258,6 @@ export interface PluginPackageSummary {
   storage?: PluginStorageManifest;
   workbench?: PluginWorkbenchManifest;
   sourceCapabilities?: SourceCapabilities;
-  capabilities?: SourceCapabilities | ExporterSpecManifest;
   exporterSpec?: ExporterSpecManifest;
   iconUrl: string;
 }

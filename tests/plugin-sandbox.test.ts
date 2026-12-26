@@ -537,7 +537,7 @@ test("HTTP 公布清单能力，附件拒绝链接重定向，撤权立即更新
     async function caps() {
       const { sources } = await (await get("sources")).json() as ReturnType<SourcePluginRegistry["getStatusResponse"]>;
       const { plugins } = await (await get("plugins")).json() as ReturnType<SourcePluginRegistry["listPackages"]>;
-      for (const source of sources) assert.deepEqual(source.capabilities, plugins.find(p => p.id === source.id)?.capabilities);
+      for (const source of sources) assert.deepEqual(source.capabilities, plugins.find(p => p.id === source.id)?.sourceCapabilities);
       return Object.fromEntries(sources.map(s => [s.id, s.capabilities]));
     }
     const before = await caps();

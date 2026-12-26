@@ -388,7 +388,7 @@ test("Codex TOML 迁移兼容手写 [mcp_servers.chat-roamer.env] 子表并保�
       root,
       builtinHost,
     );
-    assert.equal(installed.clients.codex.healthState, "waiting_handshake");
+    assert.equal(installed.clients.codex.viewStatus, "configured_idle");
     assert.equal(installed.clients.codex.configuredTransport, "stdio");
 
     const afterInstall = parseToml(fs.readFileSync(tomlPath, "utf8")) as {
@@ -406,8 +406,8 @@ test("Codex TOML 迁移兼容手写 [mcp_servers.chat-roamer.env] 子表并保�
     const drifted = await inspectClientConnections(root, builtinHost, {
       expectedLaunch: { ...launch, dataDir: path.join(root, "other-data") },
     });
-    assert.equal(drifted.codex.healthState, "drifted");
-    assert.match(drifted.codex.driftReason ?? "", /数据目录/);
+    assert.equal(drifted.codex.viewStatus, "drifted");
+    assert.match(drifted.codex.diagnostic.lastError ?? "", /数据目录/);
 
     await connectClientGlobal("codex", launch, "http://127.0.0.1:18180/mcp", "uninstall", root, builtinHost);
     const afterUninstall = parseToml(fs.readFileSync(tomlPath, "utf8")) as {
@@ -506,7 +506,7 @@ test("MCP stdio-bridge 运行时与安装目录($INSTDIR)彻底解耦：优先�
     const drifted = await inspectClientConnections(homeDir, builtinHost, {
       expectedLaunch: launchV1,
     });
-    assert.equal(drifted.antigravity.healthState, "drifted");
+    assert.equal(drifted.antigravity.viewStatus, "drifted");
 
     // 5. Windows UAC 提权安装后拉起主程序时 PATH 可能丢失用户级目录：验证通过 LOCALAPPDATA 仍能命中 Author Software NVM Desktop 的独立 node.exe
     if (process.platform === "win32") {

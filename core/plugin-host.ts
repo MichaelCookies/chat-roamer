@@ -263,7 +263,6 @@ export class PluginHost {
         ...structuredClone(manifest), origin, enabled, installMode,
         installedAt: state?.installedAt, sourceSpec: state?.sourceSpec, localDir: state?.localDir,
         grantedPermissions: [...grants], sourceCapabilities,
-        capabilities: sourceCapabilities ?? structuredClone(manifest.exporterSpec!),
         iconUrl: `/api/plugins/${manifest.id}/icon.svg`,
       };
     });

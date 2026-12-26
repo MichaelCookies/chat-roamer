@@ -1,38 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { isAutoClaimableMail, isMailNeedsReview, matchesMailAddress } from "../shared/mail-status";
-import type { ContextMail, Harness, HookEvent, MailTarget, StandbySessionInfo } from "../shared/types";
+import type { ContextMail, HookEvent, MailTarget, StandbySessionInfo } from "../shared/types";
 import { transientIO } from "./atomic-json-store";
 import type { MutableMailboxState } from "./mailbox-storage";
 import { DAY, MailboxRuns } from "./mailbox-runs";
 export { ExecutionInterrupted, isPidAlive } from "./mailbox-runs";
 import { builtinHost, type PluginHost } from "./plugin-host";
+import { StandbyRegistry } from "./standby-registry";
 
 import { identifier, mailTarget, normalizeCwd, normalizeMailLaunchFields, normalizeReferences, shortTextField } from "./mail-address";
 export * from "./mail-address";
-
-const STANDBY_GRACE_MS = 20_000;
-const STANDBY_STOP_HOLD_MS = 30_000;
-
-function standbyTargetKey(addr: MailTarget): string {
-  return addr.targetConversationId
-    ? `${addr.targetSource}:id:${addr.targetConversationId}`
-    : `${addr.targetSource}:cwd:${addr.targetCwd ?? ""}`;
-}
-
-function matchesStandbyTarget(
-  entry: { source: Harness; conversationId?: string; cwd?: string },
-  addr: MailTarget,
-): boolean {
-  if (entry.source !== addr.targetSource) return false;
-  if (entry.conversationId && addr.targetConversationId) {
-    return entry.conversationId === addr.targetConversationId;
-  }
-  if (entry.conversationId && !addr.targetConversationId) {
-    return Boolean(entry.cwd && addr.targetCwd && entry.cwd === addr.targetCwd);
-  }
-  return Boolean(entry.cwd && addr.targetCwd && entry.cwd === addr.targetCwd);
-}
+export { StandbyRegistry } from "./standby-registry";
 
 type Recipient = HookEvent | "mcp";
 const CONTROL_MAIL_TTL_MS = 30 * 60_000;
@@ -49,60 +28,7 @@ async function retryWaitIO<T>(operation: () => Promise<T>): Promise<T> {
 
 export class MailboxEngine extends MailboxRuns {
   private readonly changeListeners = new Set<() => void>();
-  private readonly activeWaiters = new Map<
-    string,
-    {
-      id: string;
-      source: Harness;
-      conversationId?: string;
-      cwd?: string;
-      startedAt: string;
-      updatedAt: string;
-      expiresAtMs: number;
-      stop: () => void;
-    }
-  >();
-  private readonly recentWaitGrace = new Map<
-    string,
-    {
-      source: Harness;
-      conversationId?: string;
-      cwd?: string;
-      startedAt: string;
-      updatedAt: string;
-      graceUntilMs: number;
-    }
-  >();
-  private readonly stoppedTargets = new Map<
-    string,
-    {
-      source: Harness;
-      conversationId?: string;
-      cwd?: string;
-      untilMs: number;
-    }
-  >();
-
-  private pruneStandbyMaps(now = Date.now()) {
-    for (const [k, v] of this.recentWaitGrace) {
-      if (v.graceUntilMs <= now) this.recentWaitGrace.delete(k);
-    }
-    for (const [k, v] of this.stoppedTargets) {
-      if (v.untilMs <= now) this.stoppedTargets.delete(k);
-    }
-  }
-
-  private consumeStoppedTarget(addr: MailTarget): boolean {
-    this.pruneStandbyMaps();
-    let hit = false;
-    for (const [k, stopMark] of this.stoppedTargets) {
-      if (matchesStandbyTarget(stopMark, addr)) {
-        this.stoppedTargets.delete(k);
-        hit = true;
-      }
-    }
-    return hit;
-  }
+  readonly standby = new StandbyRegistry();
 
   notifyPolicyChanged() {
     this.notifyChanged();
@@ -192,7 +118,7 @@ export class MailboxEngine extends MailboxRuns {
 
     const items = state.items;
     if (collabKind === "standby") {
-      this.consumeStoppedTarget(address);
+      this.standby.consumeStopped(address);
     }
     if (collabKind) {
       // 新开启待命或结对时，自动作废同一目标未领取的同类型旧握手控制消息，防止残留污染后续普通对话。
@@ -318,7 +244,7 @@ export class MailboxEngine extends MailboxRuns {
       const items = state.items;
       if (!stillConnected()) return null;
       if (authorize && !authorize()) return null;
-      if (by === "mcp" && this.isStoppedNow(addr)) {
+      if (by === "mcp" && this.standby.isStoppedNow(addr)) {
         return null;
       }
       const matches = (m: ContextMail) => matchesMailAddress(m, addr, dirs);
@@ -448,88 +374,12 @@ export class MailboxEngine extends MailboxRuns {
     });
   }
 
-  private isStoppedNow(addr: MailTarget, now = Date.now()): boolean {
-    this.pruneStandbyMaps(now);
-    for (const stopMark of this.stoppedTargets.values()) {
-      if (stopMark.untilMs > now && matchesStandbyTarget(stopMark, addr)) return true;
-    }
-    return false;
-  }
-
   listStandbySessions(): StandbySessionInfo[] {
-    const now = Date.now();
-    this.pruneStandbyMaps(now);
-    const byKey = new Map<string, StandbySessionInfo>();
-
-    const put = (key: string, info: StandbySessionInfo, addr: MailTarget) => {
-      if (this.isStoppedNow(addr, now)) return;
-      const prev = byKey.get(key);
-      if (!prev || (prev.state === "grace" && info.state === "waiting")) {
-        byKey.set(key, info);
-      }
-    };
-
-    for (const w of this.activeWaiters.values()) {
-      if (w.expiresAtMs <= now) continue;
-      const addr: MailTarget = {
-        targetSource: w.source,
-        targetConversationId: w.conversationId,
-        targetCwd: w.cwd,
-      };
-      put(
-        standbyTargetKey(addr),
-        {
-          source: w.source,
-          ...(w.conversationId ? { conversationId: w.conversationId } : {}),
-          ...(w.cwd ? { cwd: w.cwd } : {}),
-          state: "waiting",
-          startedAt: w.startedAt,
-          updatedAt: w.updatedAt,
-          expiresAt: new Date(w.expiresAtMs).toISOString(),
-        },
-        addr,
-      );
-    }
-
-    for (const [key, g] of this.recentWaitGrace) {
-      if (g.graceUntilMs <= now) continue;
-      const addr: MailTarget = {
-        targetSource: g.source,
-        targetConversationId: g.conversationId,
-        targetCwd: g.cwd,
-      };
-      put(
-        key,
-        {
-          source: g.source,
-          ...(g.conversationId ? { conversationId: g.conversationId } : {}),
-          ...(g.cwd ? { cwd: g.cwd } : {}),
-          state: "grace",
-          startedAt: g.startedAt,
-          updatedAt: g.updatedAt,
-          expiresAt: new Date(g.graceUntilMs).toISOString(),
-        },
-        addr,
-      );
-    }
-
-    return Array.from(byKey.values());
+    return this.standby.listSessions();
   }
 
   getTargetStandbyState(input: MailTarget): "waiting" | "grace" | null {
-    const normalized: MailTarget = {
-      targetSource: input.targetSource,
-      targetConversationId: input.targetConversationId?.trim().toLowerCase() || undefined,
-      targetCwd: input.targetCwd ? normalizeCwd(input.targetCwd) : undefined,
-    };
-    let foundGrace = false;
-    for (const s of this.listStandbySessions()) {
-      if (matchesStandbyTarget(s, normalized)) {
-        if (s.state === "waiting") return "waiting";
-        foundGrace = true;
-      }
-    }
-    return foundGrace ? "grace" : null;
+    return this.standby.getTargetState(input);
   }
 
   isTargetStandby(input: MailTarget): boolean {
@@ -541,27 +391,7 @@ export class MailboxEngine extends MailboxRuns {
     chainId?: string,
   ): Promise<{ stoppedWaiters: number; cancelledQueued: number }> {
     const addr = mailTarget(input, true, this.host);
-    const now = Date.now();
-    this.pruneStandbyMaps(now);
-    const targetKey = standbyTargetKey(addr);
-    this.stoppedTargets.set(targetKey, {
-      source: addr.targetSource,
-      conversationId: addr.targetConversationId,
-      cwd: addr.targetCwd,
-      untilMs: now + STANDBY_STOP_HOLD_MS,
-    });
-    for (const [k, g] of this.recentWaitGrace) {
-      if (matchesStandbyTarget(g, addr)) {
-        this.recentWaitGrace.delete(k);
-      }
-    }
-    let stoppedWaiters = 0;
-    for (const w of Array.from(this.activeWaiters.values())) {
-      if (matchesStandbyTarget(w, addr)) {
-        w.stop();
-        stoppedWaiters += 1;
-      }
-    }
+    const stoppedWaiters = this.standby.markStopped(addr);
     const normalizedChain =
       typeof chainId === "string" && chainId.trim() ? chainId.trim() : undefined;
     const cancelledQueued = await this.transaction((state) => {
@@ -609,21 +439,13 @@ export class MailboxEngine extends MailboxRuns {
     }
     const startNow = Date.now();
     const deadlineMs = startNow + Math.max(0, options.timeoutMs);
-    this.pruneStandbyMaps(startNow);
-    const graceKey = standbyTargetKey(addr);
     const waiterId = randomUUID();
 
-    if (this.consumeStoppedTarget(addr)) {
+    if (this.standby.consumeStopped(addr, startNow)) {
       return { item: null, timedOut: false, stopped: true };
     }
 
-    let existingStartedAt: string | undefined;
-    for (const [gk, g] of this.recentWaitGrace) {
-      if (matchesStandbyTarget(g, addr)) {
-        existingStartedAt = existingStartedAt ?? g.startedAt;
-        this.recentWaitGrace.delete(gk);
-      }
-    }
+    const existingStartedAt = this.standby.consumeExistingGraceStartedAt(addr, startNow);
 
     const isConnAlive = () =>
       !options.signal?.aborted &&
@@ -675,7 +497,7 @@ export class MailboxEngine extends MailboxRuns {
       let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
 
       const cleanupTimers = () => {
-        this.activeWaiters.delete(waiterId);
+        this.standby.deleteWaiter(waiterId);
         this.changeListeners.delete(triggerCheck);
         if (pollTimer) clearInterval(pollTimer);
         if (deadlineTimer) clearTimeout(deadlineTimer);
@@ -701,23 +523,7 @@ export class MailboxEngine extends MailboxRuns {
           try { keepGrace = options.authorize(); }
           catch { keepGrace = false; }
         }
-        const finishNow = Date.now();
-        const finishIso = new Date(finishNow).toISOString();
-
-        if (keepGrace) {
-          this.recentWaitGrace.set(graceKey, {
-            source: addr.targetSource,
-            conversationId: addr.targetConversationId,
-            cwd: addr.targetCwd,
-            startedAt,
-            updatedAt: finishIso,
-            graceUntilMs: finishNow + STANDBY_GRACE_MS,
-          });
-        } else {
-          for (const [gk, g] of this.recentWaitGrace) {
-            if (matchesStandbyTarget(g, addr)) this.recentWaitGrace.delete(gk);
-          }
-        }
+        this.standby.finishWaiterGrace(addr, startedAt, keepGrace);
 
         if (authError) reject(authError);
         else if (item) void deliver(item).then(resolve, reject);
@@ -726,7 +532,7 @@ export class MailboxEngine extends MailboxRuns {
 
       const onAbort = () => finish(null, false);
 
-      this.activeWaiters.set(waiterId, {
+      this.standby.registerWaiter({
         id: waiterId,
         source: addr.targetSource,
         conversationId: addr.targetConversationId,
@@ -751,7 +557,7 @@ export class MailboxEngine extends MailboxRuns {
           }
           if (!isConnAlive()) return finish(null, false);
           if (Date.now() >= deadlineMs) return finish(null, true);
-          if (this.consumeStoppedTarget(addr)) return finish(null, false, true);
+          if (this.standby.consumeStopped(addr)) return finish(null, false, true);
           const snapshot = this.store.readSync().data;
           const hasCandidate = snapshot.items.some((m) =>
             isAutoClaimableMail(m) && matchesMailAddress(m, addr),
@@ -764,7 +570,7 @@ export class MailboxEngine extends MailboxRuns {
           if (options.authorize && !options.authorize()) {
             return finish(null, false, false, new Error("等待期间 MCP 权限已变更或撤销"));
           }
-          if (this.consumeStoppedTarget(addr)) finish(null, false, true);
+          if (this.standby.consumeStopped(addr)) finish(null, false, true);
         })()
           .catch((error) => {
             if (!transientIO(error)) finish(null, false, false, error instanceof Error ? error : new Error(String(error)));

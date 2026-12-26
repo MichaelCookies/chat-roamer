@@ -81,8 +81,12 @@ function showReadyFeedback(label: string, info: ClientConnectionStatus) {
   }
 }
 
+function isClientPreparing(info: ClientConnectionStatus): boolean {
+  return info.viewStatus === "connecting" || info.viewStatus === "syncing_tools";
+}
+
 function issueEventKey(info: ClientConnectionStatus): string {
-  return `${info.harness}:${info.viewStatus ?? info.healthState ?? "none"}`;
+  return `${info.harness}:${info.viewStatus}`;
 }
 
 watch(
@@ -90,7 +94,7 @@ watch(
   (map) => {
     if (!map) return;
     for (const info of Object.values(map)) {
-      if (info.restarting) {
+      if (isClientPreparing(info)) {
         watchedActivating.add(info.harness);
         if (readyBannerText.value) {
           dismissReadyBanner();
@@ -100,7 +104,7 @@ watch(
       if (!watchedActivating.has(info.harness)) continue;
       watchedActivating.delete(info.harness);
       dismissedKeys.value = dismissedKeys.value.filter((k) => !k.startsWith(`${info.harness}:`));
-      if (info.viewStatus === "ready" || info.healthState === "active") {
+      if (info.viewStatus === "ready") {
         const label = sources.getPlugin(info.harness)?.name || info.harness;
         showReadyFeedback(label, info);
       }
@@ -132,14 +136,13 @@ const reloadBarClients = computed(() => {
   const dismissed = new Set(dismissedKeys.value);
   return Object.values(map)
     .filter((c) => {
-      if (c.restarting) return false;
+      if (isClientPreparing(c)) return false;
       const vs = c.viewStatus;
       const needsAction =
         vs === "config_locked" ||
         vs === "disconnected_running" ||
         vs === "tools_timeout" ||
-        vs === "tools_stale" ||
-        (!vs && (c.healthState === "needs_reload" || Boolean(c.lockError)));
+        vs === "tools_stale";
       return needsAction && !dismissed.has(issueEventKey(c));
     })
     .map((c) => {
@@ -162,7 +165,7 @@ const activatingClients = computed(() => {
   const map = sources.state.clientConnections?.clients;
   if (!map) return [];
   return Object.values(map)
-    .filter((c) => c.restarting === true)
+    .filter((c) => isClientPreparing(c))
     .map((c) => {
       const plugin = sources.getPlugin(c.harness);
       return {

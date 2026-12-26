@@ -276,7 +276,7 @@ for (const scenario of ["nonzero", "result-error", "missing-id", "preallocated",
     try {
       process.env.PATH = root;
       const creating = box.enqueueAndStartCreate({ ...input, targetSource: source }, "web", (item, onConversationId) =>
-        runCliCreate(item, { host, cwd: root, timeoutMs: 5000, onConversationId }));
+        runCliCreate(item, { host, cwd: root, idleTimeoutMs: 5000, onConversationId }));
       if (scenario === "missing-id") await assert.rejects(creating, /未收到会话 ID/);
       else {
         const response = await creating;

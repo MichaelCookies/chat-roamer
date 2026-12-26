@@ -354,7 +354,6 @@ export class SourcePluginRegistry {
           enabled: profEnabled,
           defaultChannel,
           conversationCount,
-          envKey,
           envKeys,
         }) => ({
           id,
@@ -368,7 +367,6 @@ export class SourcePluginRegistry {
           enabled: profEnabled !== false,
           ...(defaultChannel ? { defaultChannel } : {}),
           ...(typeof conversationCount === "number" ? { conversationCount } : {}),
-          ...(envKey ? { envKey } : {}),
           ...(envKeys && envKeys.length > 0 ? { envKeys } : {}),
         }),
       );

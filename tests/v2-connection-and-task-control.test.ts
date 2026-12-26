@@ -265,7 +265,6 @@ test("v2.0 顶栏五态推导与单会话证据隔离：禁止跨会话拼接假
     const syntheticTimeoutItem: ClientConnectionStatus = {
       ...afterB.clients.antigravity,
       viewStatus: "tools_timeout",
-      healthState: "needs_reload",
     };
     const warnSummary = deriveTopbarConnectionSummary({
       mcpEnabled: true,

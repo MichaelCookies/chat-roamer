@@ -412,12 +412,14 @@ export function useSourcesStore() {
       attempts += 1;
       void loadClientConnections().finally(() => {
         const cur = state.clientConnections?.clients?.[harness];
+        const isPreparing =
+          cur?.viewStatus === "connecting" || cur?.viewStatus === "syncing_tools";
         if (
           !cur ||
           cur.viewStatus === "ready" ||
           cur.viewStatus === "recovery_failed" ||
           cur.viewStatus === "tools_timeout" ||
-          (!cur.restarting && attempts >= 2) ||
+          (!isPreparing && attempts >= 2) ||
           attempts >= 18
         ) {
           clearInterval(poll);

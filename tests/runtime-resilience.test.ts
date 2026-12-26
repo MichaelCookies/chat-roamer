@@ -345,7 +345,7 @@ test("仅终止本服务启动的模拟 CLI，超时与关停都转待核对并�
   try {
     const box = options.mailbox;
     const first = await box.enqueue(mail, "web");
-    await assert.rejects(box.resume(first.id, (m) => runCli(m, { cwd: root, timeoutMs: 600 })), ExecutionInterrupted);
+    await assert.rejects(box.resume(first.id, (m) => runCli(m, { cwd: root, idleTimeoutMs: 600 })), ExecutionInterrupted);
     assert.equal((await box.list())[0].status, "needs_review");
     const pid = Number(fs.readFileSync(pidFile, "utf8"));
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });

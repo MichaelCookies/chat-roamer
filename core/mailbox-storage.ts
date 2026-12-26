@@ -1,32 +1,108 @@
 import path from "node:path";
 import { isMailNeedsReview } from "../shared/mail-status";
-import type { ContextMail } from "../shared/types";
+import type { StoredCollabTask } from "../shared/types";
 import { AtomicJsonStore } from "./atomic-json-store";
 
 type FileData = {
   version: 1;
-  items: ContextMail[];
+  items: StoredCollabTask[];
 };
 
 export interface MutableMailboxState {
-  items: ContextMail[];
+  items: StoredCollabTask[];
 }
 
-/** 进程内串行事务、过期清理与原子持久化存储。 */
+const STORED_TASK_ALLOWED_KEYS = new Set<string>([
+  "id",
+  "origin",
+  "originLabel",
+  "targetSource",
+  "targetConversationId",
+  "targetCwd",
+  "targetTitle",
+  "targetClientChannel",
+  "collabKind",
+  "content",
+  "references",
+  "deliveryMode",
+  "chainId",
+  "hopCount",
+  "maxHops",
+  "createdAt",
+  "expiresAt",
+  "status",
+  "executionPhase",
+  "replyToSource",
+  "replyToConversationId",
+  "ownerId",
+  "ownerPid",
+  "attemptId",
+  "leaseExpiresAt",
+  "interruptedAt",
+  "interruptedReason",
+  "timeoutKind",
+  "mergedCount",
+  "lastError",
+  "completedAt",
+  "deliveredAt",
+  "deliveredBy",
+  "recipientId",
+  "targetModel",
+  "targetEffort",
+  "targetServiceTier",
+  "isNewConversation",
+]);
+
+export function sanitizeStoredCollabTask(raw: StoredCollabTask): StoredCollabTask {
+  const src = raw as unknown as Record<string, unknown>;
+  let hasExtra = false;
+  for (const key of Object.keys(src)) {
+    if (!STORED_TASK_ALLOWED_KEYS.has(key) || src[key] === undefined) {
+      hasExtra = true;
+      break;
+    }
+  }
+  if (!hasExtra) return raw;
+  const clean: Record<string, unknown> = {};
+  for (const key of Object.keys(src)) {
+    if (STORED_TASK_ALLOWED_KEYS.has(key) && src[key] !== undefined) {
+      clean[key] = src[key];
+    }
+  }
+  return clean as unknown as StoredCollabTask;
+}
+
+/** 进程内串行事务、过期清理、旧盘单向脏字段净化与原子持久化存储。 */
 export class MailboxStorage {
   protected readonly store: AtomicJsonStore<FileData>;
   protected queue = Promise.resolve();
 
   constructor(dir: string) {
     this.store = new AtomicJsonStore<FileData>({
-      filePath: path.join(dir, "mailbox.json"), strict: true,
+      filePath: path.join(dir, "mailbox.json"),
+      strict: true,
       createDefault: () => ({ version: 1, items: [] }),
       parse(raw) {
-        const data = raw as FileData;
-        if (data?.version !== 1 || !Array.isArray(data.items) || data.items.some(
-          (m) => !m?.id || typeof m.content !== "string" || !Number.isFinite(Date.parse(m.expiresAt)),
-        )) throw new Error("信箱格式无效，已停止写入");
-        return data;
+        const data = raw as { version?: unknown; items?: unknown[] };
+        if (
+          data?.version !== 1 ||
+          !Array.isArray(data.items) ||
+          data.items.some((entry) => {
+            const m = entry as Partial<StoredCollabTask> | null;
+            return (
+              !m?.id ||
+              typeof m.content !== "string" ||
+              typeof m.expiresAt !== "string" ||
+              !Number.isFinite(Date.parse(m.expiresAt))
+            );
+          })
+        ) {
+          throw new Error("信箱格式无效，已停止写入");
+        }
+        return {
+          version: 1,
+          items: data.items.map((item) => sanitizeStoredCollabTask(item as StoredCollabTask)),
+        };
       },
     });
   }
@@ -45,11 +121,12 @@ export class MailboxStorage {
         );
         const state: MutableMailboxState = { items };
         result = change(state);
+        const sanitizedNext = state.items.map(sanitizeStoredCollabTask);
         const itemsSame =
-          state.items.length === current.items.length &&
-          state.items.every((m, i) => current.items[i] === m);
+          sanitizedNext.length === current.items.length &&
+          sanitizedNext.every((m, i) => current.items[i] === m);
         if (itemsSame) return current;
-        return { version: 1, items: state.items };
+        return { version: 1, items: sanitizedNext };
       });
       return result;
     });

@@ -217,7 +217,7 @@ function validateCapabilities(value: unknown) {
   const booleans = ["supportsCollaboration", "supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
     "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd", "supportsScratchWorkspace",
     "supportsToolCalls", "supportsGrounding", "supportsCreateConversation", "supportsModelSelection", "supportsConversationRename", "supportsProjectRename"];
-  const labels = ["deepLinkPlaceholder", "externalOpenLabel", "cliScopeLabel", "cannotWakeHint", "hookSetupHint", "clipboardPrefix"];
+  const labels = ["deepLinkPlaceholder", "cliScopeLabel", "cannotWakeHint", "hookSetupHint", "clipboardPrefix"];
   const lists = ["deepLinkPrefixes", "wakeableChannels", "siblingDirs", "attachmentDirs"];
   const caps = record(
     value,

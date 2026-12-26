@@ -204,9 +204,9 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
   try {
     // 1. Initial unconfigured state
     const initial = (await (await fetch(`${server.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(initial.clients.codex.healthState, "unconfigured");
+    assert.equal(initial.clients.codex.viewStatus, "unconfigured");
 
-    // 2. Connect Codex -> waiting_handshake
+    // 2. Connect Codex -> configured_idle (not connected yet)
     const connectResp = await fetch(`${server.url}/api/clients/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: server.url },
@@ -220,9 +220,9 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
       false,
       "仅写入配置尚未建立真实 MCP 会话时严禁误报 connected=true",
     );
-    assert.equal(connected.clients.codex.healthState, "waiting_handshake");
+    assert.equal(connected.clients.codex.viewStatus, "configured_idle");
 
-    // 3. Simulate MCP initialize session from Codex client -> active & genuinely connected
+    // 3. Simulate MCP initialize session from Codex client -> ready & genuinely connected
     const initRes = await fetch(`${server.url}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -239,8 +239,8 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     assert.equal(initRes.status, 200);
 
     const activeStatus = (await (await fetch(`${server.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(activeStatus.clients.codex.healthState, "active");
-    assert.equal(activeStatus.clients.codex.hasLiveSession, true);
+    assert.equal(activeStatus.clients.codex.viewStatus, "ready");
+    assert.equal(activeStatus.clients.codex.transportState, "connected");
     assert.equal(activeStatus.clients.codex.connected, true);
 
     // 4. Tamper .codex/config.toml back to legacy HTTP URL -> drifted
@@ -256,10 +256,10 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     );
 
     const driftedStatus = (await (await fetch(`${server.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
-    assert.equal(driftedStatus.clients.codex.healthState, "drifted");
-    assert.ok(driftedStatus.clients.codex.driftReason);
+    assert.equal(driftedStatus.clients.codex.viewStatus, "drifted");
+    assert.ok(driftedStatus.clients.codex.diagnostic.lastError);
 
-    // 5. Re-sync restores active state
+    // 5. Re-sync restores ready state
     const resyncResp = await fetch(`${server.url}/api/clients/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: server.url },
@@ -267,7 +267,7 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     });
     assert.equal(resyncResp.status, 200);
     const resynced = (await resyncResp.json()) as { clients: ClientConnectionsResponse["clients"] };
-    assert.equal(resynced.clients.codex.healthState, "active");
+    assert.equal(resynced.clients.codex.viewStatus, "ready");
   } finally {
     await server.shutdown();
     fs.rmSync(fx.root, { recursive: true, force: true });

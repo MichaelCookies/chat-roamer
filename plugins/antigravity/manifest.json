@@ -33,7 +33,6 @@
       "antigravity://conversation/"
     ],
     "acceptsUuidDeepLink": true,
-    "externalOpenLabel": "切到 Antigravity 窗口",
     "externalOpen": {
       "actionLabel": "切到 Antigravity 窗口",
       "schemeTemplate": "antigravity://",

@@ -226,7 +226,7 @@ function formatDiscoveredDisplayAccount(acctName: string, namesById: Map<string,
 }
 
 export function buildProfileEnvRecord(
-  profile: Pick<SourceStorageProfileSummary, "rootDir" | "origin" | "envKey" | "envKeys"> & {
+  profile: Pick<SourceStorageProfileSummary, "rootDir" | "origin" | "envKeys"> & {
     isCustomPrimaryRoot?: boolean;
   },
   forceIncludePrimary = false,
@@ -235,12 +235,7 @@ export function buildProfileEnvRecord(
   if (!forceIncludePrimary && profile.origin === "primary" && !profile.isCustomPrimaryRoot) {
     return undefined;
   }
-  const keys =
-    profile.envKeys && profile.envKeys.length > 0
-      ? profile.envKeys
-      : profile.envKey
-        ? [profile.envKey]
-        : [];
+  const keys = profile.envKeys && profile.envKeys.length > 0 ? profile.envKeys : [];
   if (keys.length === 0) return undefined;
   const out: Record<string, string> = {};
   for (const k of keys) {
@@ -337,7 +332,6 @@ export function resolveSourceStorageProfiles(params: {
       ...(typeof conversationCounts?.primary === "number"
         ? { conversationCount: conversationCounts.primary }
         : {}),
-      ...(storage?.resumeRootEnvKey ? { envKey: storage.resumeRootEnvKey } : {}),
       ...(primaryEnvKeys ? { envKeys: primaryEnvKeys } : {}),
       ...(isCustomPrimaryRoot ? { isCustomPrimaryRoot: true } : {}),
     },
@@ -369,7 +363,6 @@ export function resolveSourceStorageProfiles(params: {
         ...(typeof conversationCounts?.[id] === "number"
           ? { conversationCount: conversationCounts[id] }
           : {}),
-        ...(storage.resumeRootEnvKey ? { envKey: storage.resumeRootEnvKey } : {}),
         ...(primaryEnvKeys ? { envKeys: primaryEnvKeys } : {}),
       });
     }
@@ -492,7 +485,6 @@ export function resolveSourceStorageProfiles(params: {
           ? { conversationCount: conversationCounts[item.id] }
           : {}),
         ...(item.defaultChannel ? { defaultChannel: item.defaultChannel } : {}),
-        ...(item.envKey ? { envKey: item.envKey } : {}),
         ...(item.envKeys ? { envKeys: item.envKeys } : {}),
       });
     }

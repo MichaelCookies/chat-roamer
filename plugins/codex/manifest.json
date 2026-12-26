@@ -32,7 +32,6 @@
       "codex://thread/"
     ],
     "acceptsUuidDeepLink": true,
-    "externalOpenLabel": "在 Codex 中打开",
     "externalOpen": {
       "actionLabel": "在 Codex 中打开",
       "schemeTemplate": "codex://threads/{id}",

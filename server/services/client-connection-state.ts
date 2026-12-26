@@ -3,7 +3,6 @@ import type {
   ClientConnectionStatus,
   ClientDiagnosticSnapshot,
   ClientFileLockDetails,
-  ClientHealthState,
   ClientHookState,
   ClientPrimaryAction,
   ClientReloadPolicy,
@@ -26,9 +25,9 @@ export interface ResolveClientStateInput {
   clientDisabled?: boolean;
   configParseError?: string;
   hookParseError?: string;
-  driftReason?: string;
+  driftMessage?: string;
   lockError?: ClientFileLockDetails;
-  failureReason?: string;
+  lastFailureMessage?: string;
   configuredEndpoint?: string;
   configuredTransport?: "stdio" | "http";
   configuredStdio?: McpStdioLaunchSpec;
@@ -40,34 +39,6 @@ export interface ResolveClientStateInput {
   reloadPolicy?: ClientReloadPolicy;
   autoSyncedOnStartup: boolean;
   inConnectingGrace: boolean;
-}
-
-function mapLegacyHealthState(viewStatus: ClientViewStatus): ClientHealthState {
-  switch (viewStatus) {
-    case "unconfigured":
-      return "unconfigured";
-    case "ready":
-      return "active";
-    case "drifted":
-    case "config_locked":
-    case "config_invalid":
-    case "client_disabled":
-      return "drifted";
-    case "recovery_failed":
-      return "failed";
-    case "disconnected_running":
-    case "tools_stale":
-    case "tools_timeout":
-    case "no_tools":
-      return "needs_reload";
-    case "connecting":
-    case "syncing_tools":
-    case "probe_unknown":
-    case "configured_idle":
-    case "service_disabled":
-    default:
-      return "waiting_handshake";
-  }
 }
 
 export function resolveClientConnectionStatus(
@@ -83,9 +54,9 @@ export function resolveClientConnectionStatus(
     clientDisabled = false,
     configParseError,
     hookParseError,
-    driftReason,
+    driftMessage,
     lockError,
-    failureReason,
+    lastFailureMessage,
     configuredEndpoint,
     configuredTransport,
     configuredStdio,
@@ -100,8 +71,6 @@ export function resolveClientConnectionStatus(
   } = input;
 
   const processState = processProbe?.state ?? "stopped";
-  const runningProcesses = processProbe?.processes ?? [];
-  const runningProcessNames = Array.from(new Set(runningProcesses.map((p) => p.name)));
 
   let configState: ClientConfigState = "unconfigured";
   if (lockError) {
@@ -112,7 +81,7 @@ export function resolveClientConnectionStatus(
     configState = "client_disabled";
   } else if (!mcpConfigured && !hookConfigured) {
     configState = "unconfigured";
-  } else if (!mcpConfigured || !hookConfigured || driftReason) {
+  } else if (!mcpConfigured || !hookConfigured || driftMessage) {
     configState = "drifted";
   } else {
     configState = "valid";
@@ -123,7 +92,7 @@ export function resolveClientConnectionStatus(
     hookState = "invalid";
   } else if (!hookConfigured) {
     hookState = mcpConfigured ? "drifted" : "unconfigured";
-  } else if (driftReason && driftReason.includes("Hook")) {
+  } else if (driftMessage && driftMessage.includes("Hook")) {
     hookState = "drifted";
   } else {
     hookState = "valid";
@@ -132,9 +101,8 @@ export function resolveClientConnectionStatus(
   const configured = configState === "valid" && hookState === "valid";
   const ev = evaluatedSession?.evidence;
   const sessionVerdict = evaluatedSession?.verdict;
-  const hasLiveSession = Boolean(ev);
 
-  const transportState: ClientTransportState = hasLiveSession
+  const transportState: ClientTransportState = ev
     ? "connected"
     : inConnectingGrace
       ? "connecting"
@@ -150,11 +118,10 @@ export function resolveClientConnectionStatus(
   let viewStatus: ClientViewStatus;
   let primaryAction: ClientPrimaryAction = "none";
   let statusText: string;
-  let reloadReason: string | undefined;
-  let effectiveDriftReason = driftReason;
+  let diagnosticError: string | undefined = driftMessage || lastFailureMessage;
 
   if (!mcpConfigured && !hookConfigured) {
-    if (failureReason) {
+    if (lastFailureMessage) {
       viewStatus = "recovery_failed";
       primaryAction = "connect";
       statusText = "连接失败，配置已清理";
@@ -166,23 +133,23 @@ export function resolveClientConnectionStatus(
   } else if (configState === "locked") {
     viewStatus = "config_locked";
     primaryAction = canRestartClient ? "resolve_lock" : "repair_config";
-    effectiveDriftReason = lockError?.message || effectiveDriftReason;
+    diagnosticError = lockError?.message || diagnosticError;
     statusText = "配置文件被占用，无法完成更新";
   } else if (configState === "invalid" || hookState === "invalid") {
     viewStatus = "config_invalid";
     primaryAction = "repair_config";
-    effectiveDriftReason = configParseError || hookParseError || "配置文件格式损坏";
+    diagnosticError = configParseError || hookParseError || "配置文件格式损坏";
     statusText = "连接配置无法解析，请检查或修复";
   } else if (configState === "client_disabled") {
     viewStatus = "client_disabled";
     primaryAction = "repair_config";
-    effectiveDriftReason = `已在 ${displayName} 内将该 MCP 服务设为停用`;
+    diagnosticError = `已在 ${displayName} 内将该 MCP 服务设为停用`;
     statusText = `已在 ${displayName} 内停用该服务`;
   } else if (configState === "drifted" || hookState === "drifted") {
     viewStatus = "drifted";
     primaryAction = "repair_config";
-    if (!effectiveDriftReason) {
-      effectiveDriftReason = mcpConfigured ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
+    if (!diagnosticError) {
+      diagnosticError = mcpConfigured ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
     }
     statusText = "连接配置需要更新";
   } else if (!mcpEnabled) {
@@ -204,7 +171,7 @@ export function resolveClientConnectionStatus(
   } else if (sessionVerdict === "tools_stale") {
     viewStatus = "tools_stale";
     primaryAction = "refresh_tools";
-    reloadReason = "工具或权限已变更，刷新工具列表后生效";
+    diagnosticError = diagnosticError || "工具或权限已变更，刷新工具列表后生效";
     statusText = "已连接，工具列表待刷新";
   } else if (sessionVerdict === "syncing_tools") {
     viewStatus = "syncing_tools";
@@ -213,7 +180,7 @@ export function resolveClientConnectionStatus(
   } else if (sessionVerdict === "tools_timeout") {
     viewStatus = "tools_timeout";
     primaryAction = "refresh_tools";
-    reloadReason = `${displayName} 已建立会话，但超时未完成工具列表同步`;
+    diagnosticError = diagnosticError || `${displayName} 已建立会话，但超时未完成工具列表同步`;
     statusText = "已建立连接，但工具列表同步超时";
   } else if (inConnectingGrace) {
     viewStatus = "connecting";
@@ -222,9 +189,11 @@ export function resolveClientConnectionStatus(
   } else if (processState === "running") {
     viewStatus = "disconnected_running";
     primaryAction = "reconnect";
-    reloadReason = autoSyncedOnStartup
-      ? `已自动对齐 ${displayName} 桥接配置，重新连接即可生效`
-      : `检测到 ${displayName} 正在运行，但尚未建立 MCP 连接`;
+    diagnosticError =
+      diagnosticError ||
+      (autoSyncedOnStartup
+        ? `已自动对齐 ${displayName} 桥接配置，重新连接即可生效`
+        : `检测到 ${displayName} 正在运行，但尚未建立 MCP 连接`);
     statusText = `尚未建立连接（${displayName} 正在运行）`;
   } else if (processState === "unknown") {
     viewStatus = "probe_unknown";
@@ -236,9 +205,7 @@ export function resolveClientConnectionStatus(
     statusText = `尚未连接（未检测到 ${displayName} 运行）`;
   }
 
-  const toolsReady = viewStatus === "ready";
   const connected = viewStatus === "ready";
-  const restarting = viewStatus === "connecting" || viewStatus === "syncing_tools";
   const loadedToolCount =
     ev?.listedToolCount !== undefined && ev.listedToolCount > 0
       ? ev.listedToolCount
@@ -249,27 +216,25 @@ export function resolveClientConnectionStatus(
     configState,
     hookState,
     processState,
-    processProbeMs: processProbe?.durationMs,
-    processProbeStale: processProbe?.stale,
-    processProbeError: processProbe?.errorCode,
+    ...(processProbe?.durationMs !== undefined ? { processProbeMs: processProbe.durationMs } : {}),
+    ...(processProbe?.stale !== undefined ? { processProbeStale: processProbe.stale } : {}),
+    ...(processProbe?.errorCode !== undefined ? { processProbeError: processProbe.errorCode } : {}),
     bridgeRuntime,
-    bridgeInstanceId: ev?.bridgeInstanceId,
-    bridgeVersion: ev?.bridgeVersion,
-    sessionId: ev?.sessionId,
+    ...(ev?.bridgeInstanceId !== undefined ? { bridgeInstanceId: ev.bridgeInstanceId } : {}),
+    ...(ev?.bridgeVersion !== undefined ? { bridgeVersion: ev.bridgeVersion } : {}),
+    ...(ev?.sessionId !== undefined ? { sessionId: ev.sessionId } : {}),
     streamConnected: Boolean(ev?.streamConnected),
     toolSyncState,
-    syncedToolCount: ev?.listedToolCount,
-    lastHandshakeAt: ev ? new Date(ev.initializedAt).toISOString() : undefined,
-    lastToolsSyncAt: ev?.toolsListedAt ? new Date(ev.toolsListedAt).toISOString() : undefined,
-    lastError: lockError?.message || effectiveDriftReason || failureReason || reloadReason,
+    ...(ev?.listedToolCount !== undefined ? { syncedToolCount: ev.listedToolCount } : {}),
+    ...(ev ? { lastHandshakeAt: new Date(ev.initializedAt).toISOString() } : {}),
+    ...(ev?.toolsListedAt ? { lastToolsSyncAt: new Date(ev.toolsListedAt).toISOString() } : {}),
+    ...(lockError?.message || diagnosticError ? { lastError: lockError?.message || diagnosticError } : {}),
   };
 
   return {
     harness,
-    mcpConnected: mcpConfigured,
-    hookConnected: hookConfigured,
     configured,
-    clientDisabled: clientDisabled || undefined,
+    ...(clientDisabled ? { clientDisabled: true } : {}),
     connected,
     viewStatus,
     primaryAction,
@@ -279,28 +244,19 @@ export function resolveClientConnectionStatus(
     transportState,
     toolSyncState,
     processProbeState: processState,
-    processProbeError: processProbe?.errorCode,
+    ...(processProbe?.errorCode !== undefined ? { processProbeError: processProbe.errorCode } : {}),
     diagnostic,
-    healthState: mapLegacyHealthState(viewStatus),
-    driftReason: effectiveDriftReason,
-    reloadReason,
-    failureReason,
-    configuredEndpoint,
-    configuredTransport,
-    configuredStdio,
-    configuredHookCommand,
-    hasLiveSession,
-    toolsReady,
-    loadedToolCount,
-    restarting: restarting || undefined,
-    activatingHint: reloadPolicy?.activatingHint,
-    readyHint: reloadPolicy?.readyHint,
-    preferredTerminateMode: reloadPolicy?.terminateMode,
-    serverReloadMode: reloadPolicy?.serverReloadMode,
-    autoSyncedOnStartup: autoSyncedOnStartup || undefined,
-    runningProcessCount: runningProcesses.length,
-    runningProcessNames: runningProcessNames.length > 0 ? runningProcessNames : undefined,
+    ...(configuredEndpoint !== undefined ? { configuredEndpoint } : {}),
+    ...(configuredTransport !== undefined ? { configuredTransport } : {}),
+    ...(configuredStdio !== undefined ? { configuredStdio } : {}),
+    ...(configuredHookCommand !== undefined ? { configuredHookCommand } : {}),
+    ...(loadedToolCount !== undefined ? { loadedToolCount } : {}),
+    ...(reloadPolicy?.activatingHint !== undefined ? { activatingHint: reloadPolicy.activatingHint } : {}),
+    ...(reloadPolicy?.readyHint !== undefined ? { readyHint: reloadPolicy.readyHint } : {}),
+    ...(reloadPolicy?.terminateMode !== undefined ? { preferredTerminateMode: reloadPolicy.terminateMode } : {}),
+    ...(reloadPolicy?.serverReloadMode !== undefined ? { serverReloadMode: reloadPolicy.serverReloadMode } : {}),
+    ...(autoSyncedOnStartup ? { autoSyncedOnStartup: true } : {}),
     canRestartClient,
-    lockError,
+    ...(lockError !== undefined ? { lockError } : {}),
   };
 }

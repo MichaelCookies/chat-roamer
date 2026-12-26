@@ -272,7 +272,7 @@ export function configHooks(format: Format) {
     const configuredHookCommand = enabled
       ? findBridgeCommand(hooks[format.flat ? marker : "hooks"] ?? {})
       : undefined;
-    const hookConnected = enabled && Boolean(configuredHookCommand);
+    const hookConfigured = enabled && Boolean(configuredHookCommand);
     const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as
       | Record<string, { url?: unknown; serverUrl?: unknown; command?: unknown; args?: unknown; env?: unknown; disabled?: unknown; enabled?: unknown }>
       | undefined;
@@ -301,12 +301,11 @@ export function configHooks(format: Format) {
       : undefined;
     const configuredTransport: "stdio" | "http" | undefined = configuredStdio ? "stdio" : url ? "http" : undefined;
     const configuredEndpoint = configuredStdio ? "stdio" : url;
-    const mcpConnected = Boolean(configuredEndpoint);
+    const mcpConfigured = Boolean(configuredEndpoint);
     return {
       harness: ctx.pluginId,
-      hookConnected,
-      mcpConnected,
-      connected: hookConnected && mcpConnected && !clientDisabled,
+      hookConfigured,
+      mcpConfigured,
       clientDisabled: clientDisabled || undefined,
       hookParseError: hooksParsed.error,
       configParseError: configParsed.error,

@@ -599,8 +599,6 @@ export interface CliRunOptions {
   extraEnv?: Record<string, string>;
   signal?: AbortSignal;
   userAbortSignal?: AbortSignal;
-  /** 兼容旧调用：指定单一超时时间时作为空闲超时 */
-  timeoutMs?: number;
   /** 无新输出且目标会话无新进展时的空闲超时（默认 15 分钟） */
   idleTimeoutMs?: number;
   /** 单次后台运行的绝对总时长上限（默认 90 分钟） */
@@ -771,14 +769,11 @@ async function executeCliProcess(params: {
     });
     const idleTimeoutMs = Math.max(
       100,
-      options.idleTimeoutMs ?? options.timeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS,
+      options.idleTimeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS,
     );
     const hardTimeoutMs = Math.max(
       idleTimeoutMs,
-      options.hardTimeoutMs ??
-        (options.timeoutMs !== undefined && options.idleTimeoutMs === undefined
-          ? Math.max(options.timeoutMs * 4, options.timeoutMs)
-          : DEFAULT_CLI_HARD_TIMEOUT_MS),
+      options.hardTimeoutMs ?? DEFAULT_CLI_HARD_TIMEOUT_MS,
     );
     const activityPollMs = Math.max(
       50,

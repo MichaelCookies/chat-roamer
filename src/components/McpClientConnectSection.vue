@@ -194,7 +194,12 @@ async function handleDeclineClientRestart() {
 }
 
 function hasInstalledConfig(info?: ClientConnectionStatus): boolean {
-  return Boolean(info && (info.configured || info.mcpConnected || info.hookConnected));
+  return Boolean(
+    info &&
+      (info.configured ||
+        info.configState !== "unconfigured" ||
+        info.hookState !== "unconfigured"),
+  );
 }
 
 async function handleClientToggle(harness: Harness, label: string, action: "install" | "uninstall") {
@@ -312,12 +317,11 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
     vs === "config_locked" ||
     vs === "config_invalid" ||
     vs === "client_disabled" ||
-    vs === "recovery_failed" ||
-    (!vs && (info?.healthState === "drifted" || info?.healthState === "failed"))
+    vs === "recovery_failed"
   ) {
     return "var(--m3-error)";
   }
-  if (vs === "connecting" || vs === "syncing_tools" || (!vs && info?.restarting)) {
+  if (vs === "connecting" || vs === "syncing_tools") {
     return "var(--m3-primary)";
   }
   if (
@@ -325,12 +329,11 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
     vs === "tools_stale" ||
     vs === "tools_timeout" ||
     vs === "no_tools" ||
-    vs === "probe_unknown" ||
-    (!vs && info?.healthState === "needs_reload")
+    vs === "probe_unknown"
   ) {
     return "var(--m3-warning)";
   }
-  if (vs === "ready" || (!vs && info?.healthState === "active")) {
+  if (vs === "ready") {
     return "var(--m3-success)";
   }
   return "var(--m3-on-surface-variant)";
@@ -338,7 +341,7 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
 
 function clientStatusSummary(info: ClientConnectionStatus | undefined, label: string): string {
   if (info?.statusText) return info.statusText;
-  if (!info || (!hasInstalledConfig(info) && info.healthState !== "drifted")) {
+  if (!info || !hasInstalledConfig(info)) {
     return "未连接";
   }
   if (info.connected) {
@@ -394,8 +397,7 @@ function processStateLabel(info?: ClientConnectionStatus): string {
               <UiSpinner
                 v-if="
                   clients?.[item.id]?.viewStatus === 'connecting' ||
-                  clients?.[item.id]?.viewStatus === 'syncing_tools' ||
-                  clients?.[item.id]?.restarting
+                  clients?.[item.id]?.viewStatus === 'syncing_tools'
                 "
                 inline
               />

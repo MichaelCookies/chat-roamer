@@ -31,14 +31,6 @@ export interface MailReference {
   summary?: string;
 }
 
-export type ClientHealthState =
-  | "unconfigured"
-  | "active"
-  | "waiting_handshake"
-  | "needs_reload"
-  | "drifted"
-  | "failed";
-
 export interface ClientFileLockDetails {
   code: "CLIENT_FILE_LOCKED";
   harness: Harness;
@@ -64,39 +56,28 @@ export interface ClientRestartResult {
 
 export interface ClientConnectionStatus {
   harness: Harness;
-  hookConnected: boolean;
-  mcpConnected: boolean;
   /** 静态配置文件（Hook + MCP）是否均已有效写入且未被停用 */
   configured: boolean;
   /** 客户端内是否显式将该 MCP 服务标记为 disabled */
   clientDisabled?: boolean;
   /** 仅当存在属于当前服务实例的实时活跃会话且完成目标工具同步（工具数 > 0）时为 true */
   connected: boolean;
-  viewStatus?: ClientViewStatus;
-  primaryAction?: ClientPrimaryAction;
-  statusText?: string;
-  configState?: ClientConfigState;
-  hookState?: ClientHookState;
-  transportState?: ClientTransportState;
-  toolSyncState?: ClientToolSyncState;
-  processProbeState?: ProcessProbeState;
+  viewStatus: ClientViewStatus;
+  primaryAction: ClientPrimaryAction;
+  statusText: string;
+  configState: ClientConfigState;
+  hookState: ClientHookState;
+  transportState: ClientTransportState;
+  toolSyncState: ClientToolSyncState;
+  processProbeState: ProcessProbeState;
   processProbeError?: ProcessProbeErrorCode;
-  diagnostic?: ClientDiagnosticSnapshot;
-  healthState?: ClientHealthState;
-  driftReason?: string;
-  reloadReason?: string;
-  failureReason?: string;
+  diagnostic: ClientDiagnosticSnapshot;
   configuredEndpoint?: string;
   configuredTransport?: "stdio" | "http";
   configuredStdio?: McpStdioLaunchSpec;
   configuredHookCommand?: string;
-  hasLiveSession?: boolean;
-  /** 客户端是否已完成插件声明的目标就绪信号（如 tools/list 工具挂载完成） */
-  toolsReady?: boolean;
   /** 最近一次向该客户端成功下发的 MCP 工具数量 */
   loadedToolCount?: number;
-  /** 客户端刚触发重连或重启、正处于有界启动/同步等待期内 */
-  restarting?: boolean;
   /** 插件声明的冷启动加载期显性提示文案 */
   activatingHint?: string;
   /** 插件声明的工具挂载完成显性提示文案 */
@@ -105,8 +86,6 @@ export interface ClientConnectionStatus {
   preferredTerminateMode?: "graceful_then_force" | "immediate_force";
   serverReloadMode?: "config_change" | "manual" | "restart_only";
   autoSyncedOnStartup?: boolean;
-  runningProcessCount?: number;
-  runningProcessNames?: string[];
   canRestartClient?: boolean;
   lockError?: ClientFileLockDetails;
 }
@@ -184,7 +163,11 @@ export interface MailTargetProgress {
   conversationTitle?: string;
 }
 
-export interface ContextMail extends MailTarget {
+/**
+ * 持久化到 `<dataDir>/mailbox.json` 的纯协作任务存储记录：
+ * 严禁混入 `canAbort`、`waitReasonCode`、`waitReasonText`、`targetProgress` 等瞬时 UI 派生字段。
+ */
+export interface StoredCollabTask extends MailTarget {
   id: string;
   origin: "web" | "mcp";
   originLabel?: string;
@@ -201,7 +184,6 @@ export interface ContextMail extends MailTarget {
   expiresAt: string;
   status: "queued" | "delivered" | "cancelled" | "running" | "needs_review";
   executionPhase?: MailExecutionPhase;
-  canAbort?: boolean;
   replyToSource?: Harness;
   replyToConversationId?: string;
   ownerId?: string;
@@ -212,9 +194,6 @@ export interface ContextMail extends MailTarget {
   interruptedReason?: string;
   timeoutKind?: MailTimeoutKind;
   mergedCount?: number;
-  waitReasonCode?: MailWaitReasonCode;
-  waitReasonText?: string;
-  targetProgress?: MailTargetProgress;
   lastError?: string;
   completedAt?: string;
   deliveredAt?: string;
@@ -225,6 +204,18 @@ export interface ContextMail extends MailTarget {
   targetServiceTier?: string;
   isNewConversation?: boolean;
 }
+
+/**
+ * 面向 HTTP / MCP / 前端的实时丰富化任务视图模型。
+ */
+export interface CollabTaskView extends StoredCollabTask {
+  canAbort?: boolean;
+  waitReasonCode?: MailWaitReasonCode;
+  waitReasonText?: string;
+  targetProgress?: MailTargetProgress;
+}
+
+export type ContextMail = CollabTaskView;
 
 export interface StandbySessionInfo {
   source: Harness;

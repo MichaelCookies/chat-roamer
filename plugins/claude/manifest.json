@@ -32,7 +32,6 @@
       "claude://session/"
     ],
     "acceptsUuidDeepLink": true,
-    "externalOpenLabel": "打开 Claude 窗口",
     "externalOpen": {
       "actionLabel": "打开 Claude 窗口",
       "schemeTemplate": "claude://",

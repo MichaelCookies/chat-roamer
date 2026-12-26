@@ -91,7 +91,6 @@ export class PackageSource implements ArchiveSourceInstance {
               enabled: true,
               ...(manifest.storage?.resumeRootEnvKey
                 ? {
-                    envKey: manifest.storage.resumeRootEnvKey,
                     envKeys: [manifest.storage.resumeRootEnvKey],
                   }
                 : {}),

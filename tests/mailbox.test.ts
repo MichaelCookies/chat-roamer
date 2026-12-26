@@ -10,7 +10,6 @@ import {
   configureHooks,
   connectClientGlobal,
   inspectClientConnections,
-  syncConnectedMcpEndpoint,
   windowsHookWrapperPath,
 } from "../server/services/hook-config";
 import { resolveCliCommand } from "../server/services/context-cli";
@@ -502,8 +501,8 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
   const endpoint1 = "http://127.0.0.1:18180/mcp";
   for (const client of ["codex", "claude", "antigravity"] as const) {
     const res = await connectClientGlobal(client, launch, endpoint1, "install", home);
-    assert.equal(res.clients[client].hookConnected, true);
-    assert.equal(res.clients[client].mcpConnected, true);
+    assert.equal(res.clients[client].configState, "valid");
+    assert.equal(res.clients[client].hookState, "valid");
     assert.equal(res.clients[client].configured, true);
     assert.equal(res.clients[client].connected, false, "仅写入配置无活跃会话时 connected 必须为 false");
   }
@@ -528,27 +527,15 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
     env: { ARCHIVE_DATA_DIR: path.resolve(home) },
   });
 
-  // 端口变更后：已走 stdio-bridge 的客户端自动发现端口，syncConnectedMcpEndpoint 不得降级回写 URL
   const endpoint2 = "http://127.0.0.1:19191/mcp";
-  const syncedStdio = await syncConnectedMcpEndpoint(endpoint2, home);
-  assert.deepEqual(syncedStdio, []);
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8")).mcpServers["chat-roamer"].command,
-    process.execPath,
-  );
-
-  // 兼容验证：仍手工配置为 HTTP 直连的客户端依然支持 syncConnectedMcpEndpoint 更新 URL
+  // 反回归验证：若手工被改回旧版 HTTP 直连 URL，巡检必须识别为 drifted（不再保留 syncConnectedMcpEndpoint 兼容回写）
   fs.writeFileSync(
     path.join(home, ".gemini", "config", "mcp_config.json"),
     JSON.stringify({ mcpServers: { custom: { url: "http://127.0.0.1:9999/mcp" }, "chat-roamer": { url: endpoint1 } } }, null, 2),
     "utf8",
   );
-  const syncedHttp = await syncConnectedMcpEndpoint(endpoint2, home);
-  assert.deepEqual(syncedHttp, ["antigravity"]);
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(home, ".gemini", "config", "mcp_config.json"), "utf8")).mcpServers["chat-roamer"].url,
-    endpoint2,
-  );
+  const driftedHttp = await inspectClientConnections(home, undefined, { expectedLaunch: launch, expectedEndpoint: endpoint2 });
+  assert.equal(driftedHttp.antigravity.viewStatus, "drifted");
 
   // 卸载全部客户端后配置与连接状态均回落为 false，且保留无关键值
   for (const client of ["codex", "claude", "antigravity"] as const) {
