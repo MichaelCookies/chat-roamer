@@ -154,6 +154,7 @@
       "terminateMode": "graceful_then_force",
       "sweepInstallDir": false,
       "readySignal": "initialize",
+      "serverReloadMode": "manual",
       "startupGraceMs": 12000,
       "activatingHint": "正在重新启动 Codex 并建立连接，请稍候…",
       "readyHint": "Codex 已完成连接，现在可以直接开始对话"

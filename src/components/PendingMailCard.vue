@@ -46,6 +46,7 @@ const emit = defineEmits<{
   "resolve-review": [action: "done" | "cancel"];
   "refill-create": [];
   cancel: [];
+  "abort-running": [];
   copy: [];
   "copy-pull": [];
   jump: [];
@@ -88,8 +89,16 @@ const statusBadge = computed<{
   tone: "neutral" | "primary" | "error";
 }>(() => {
   if (props.running) {
+    const creating =
+      props.item.executionPhase === "creating_session" ||
+      (props.item.isNewConversation && !props.item.targetConversationId);
+    if (creating) {
+      return { label: "正在创建会话", tone: "primary" };
+    }
+    const steps = props.item.targetProgress?.toolCallCount ?? 0;
+    const prefix = props.item.isNewConversation ? "首轮执行中" : "后台执行中";
     return {
-      label: props.item.isNewConversation ? "新建中" : "运行中",
+      label: steps > 0 ? `${prefix}（${steps} 步）` : prefix,
       tone: "primary",
     };
   }
@@ -117,7 +126,10 @@ const statusBadge = computed<{
       tone: "neutral",
     };
   }
-  return { label: "已撤销", tone: "neutral" };
+  return {
+    label: props.item.lastError?.includes("手动停止") ? "已停止" : "已撤销",
+    tone: "neutral",
+  };
 });
 
 const statusTextColor = computed(() => {
@@ -137,6 +149,9 @@ const metaLine = computed(() => {
   }
   parts.push(originLabel.value);
   if (createdClock.value) parts.push(createdClock.value);
+  if (props.running && props.item.targetClientChannel === "cli") {
+    parts.push("漫游机后台进程执行中（原生客户端暂不可接管）");
+  }
   if (
     isQueued.value &&
     props.item.waitReasonText &&
@@ -374,7 +389,18 @@ function handleRetryClick() {
 
       <!-- 右侧安全主动作 -->
       <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">
-        <template v-if="needsReview">
+        <template v-if="running && item.canAbort !== false">
+          <UiButton
+            variant="ghost"
+            tone="danger"
+            :disabled="busy"
+            @click.stop="emit('abort-running')"
+          >
+            停止运行
+          </UiButton>
+        </template>
+
+        <template v-else-if="needsReview">
           <UiButton
             v-if="item.isNewConversation && !item.targetConversationId"
             variant="filled"
@@ -406,7 +432,7 @@ function handleRetryClick() {
             立即发送
           </UiButton>
           <UiButton
-            v-else-if="!canRunNow && !isBlockedByReview"
+            v-else-if="!canRunNow && !isBlockedByReview && item.waitReasonCode !== 'target_running' && item.waitReasonCode !== 'target_busy'"
             variant="ghost"
             tone="primary"
             @click.stop="emit('copy-pull')"

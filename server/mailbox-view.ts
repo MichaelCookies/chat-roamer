@@ -68,20 +68,28 @@ export async function enrichMailboxItems(
     registry: SourcePluginRegistry;
     cli: Record<Harness, boolean>;
     allowAutoWake: boolean;
+    isTaskRunning?: (mailId: string) => boolean;
   },
 ): Promise<ContextMail[]> {
-  const { registry, cli, allowAutoWake } = options;
+  const { registry, cli, allowAutoWake, isTaskRunning } = options;
   const pending = items.filter((m) => isPendingMail(m));
   if (pending.length === 0) return items;
 
   const reviewTargets = new Set<string>();
   const runningTargets = new Set<string>();
+  const runningConvKeys = new Set<string>();
   const sourceTargets = new Map<Harness, Set<string>>();
 
   for (const item of pending) {
     const key = targetGroupKey(item);
+    const liveSupRunning = Boolean(isTaskRunning?.(item.id));
     if (isMailNeedsReview(item)) reviewTargets.add(key);
-    if (item.status === "running") runningTargets.add(key);
+    if (item.status === "running" || liveSupRunning) {
+      runningTargets.add(key);
+      if (item.targetConversationId) {
+        runningConvKeys.add(`${item.targetSource}:${item.targetConversationId.toLowerCase()}`);
+      }
+    }
     if (item.targetConversationId) {
       let set = sourceTargets.get(item.targetSource);
       if (!set) {
@@ -122,7 +130,11 @@ export async function enrichMailboxItems(
           const workspaceName =
             (cwd && aliases[cwd]) ||
             workspaceBasename(cwd);
-          summaryByKey.set(`${sourceId}:${lowerId}`, {
+          const convKey = `${sourceId}:${lowerId}`;
+          if (runningConvKeys.has(convKey) && (!activityState || activityState === "idle")) {
+            activityState = "writing";
+          }
+          summaryByKey.set(convKey, {
             summary,
             progress: {
               activityState,
@@ -133,6 +145,35 @@ export async function enrichMailboxItems(
               conversationTitle: summary.title,
             },
           });
+        }
+        // 针对刚新建尚未进入索引快照、或正在后台实时执行的会话，直接按 ID 点读最新详情以刷新真实步数与时间戳
+        for (const lowerId of idSet) {
+          const convKey = `${sourceId}:${lowerId}`;
+          if (summaryByKey.has(convKey) && !runningConvKeys.has(convKey)) continue;
+          try {
+            const detail = await inst.getConversation(lowerId, { live: true });
+            if (!detail) continue;
+            const cwd = detail.cwd;
+            const workspaceName = (cwd && aliases[cwd]) || workspaceBasename(cwd);
+            let activityState = detail.activityState;
+            if (runningConvKeys.has(convKey) && (!activityState || activityState === "idle")) {
+              activityState = "writing";
+            }
+            const updatedAt = detail.lastActivityAt || detail.endedAt || detail.updatedAt;
+            summaryByKey.set(convKey, {
+              summary: detail,
+              progress: {
+                activityState,
+                updatedAt,
+                turnCount: detail.stats?.turnCount,
+                toolCallCount: detail.stats?.toolCallCount,
+                workspaceName,
+                conversationTitle: detail.title,
+              },
+            });
+          } catch {
+            // 刚分配 ID 尚未落盘首行时允许忽略
+          }
         }
       } catch {
         // 单个源不可用时不影响其他队列展示
@@ -155,8 +196,24 @@ export async function enrichMailboxItems(
           }
         : undefined);
 
+    const liveSupRunning = Boolean(isTaskRunning?.(item.id));
+    const derivedPhase =
+      item.executionPhase ??
+      (item.status === "running"
+        ? item.isNewConversation && !item.targetConversationId
+          ? "creating_session"
+          : "running_turn"
+        : item.status);
+    const canAbort =
+      item.status === "queued" || (item.status === "running" && liveSupRunning);
+
     if (item.status !== "queued") {
-      return progress ? { ...item, targetProgress: progress } : item;
+      return {
+        ...item,
+        executionPhase: derivedPhase,
+        canAbort,
+        ...(progress ? { targetProgress: progress } : {}),
+      };
     }
 
     const plugin = registry.pluginHost.manifest(item.targetSource);
@@ -197,6 +254,8 @@ export async function enrichMailboxItems(
 
     return {
       ...item,
+      executionPhase: derivedPhase,
+      canAbort,
       waitReasonCode,
       waitReasonText,
       ...(progress ? { targetProgress: progress } : {}),

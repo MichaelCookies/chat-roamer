@@ -55,7 +55,7 @@ const referencesSchema = {
 };
 
 export function needsInjection(name: string) {
-  return ["archive_enqueue_context", "archive_create_conversation", "archive_rename_conversation", "archive_rename_project"].includes(name);
+  return ["archive_enqueue_context", "archive_create_conversation", "archive_rename_conversation", "archive_rename_project", "archive_cancel_task"].includes(name);
 }
 
 export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
@@ -184,6 +184,8 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         references: referencesSchema,
         chainId: { type: "string", description: "Optional collaboration chain ID to share with paired sessions." },
         maxHops: { type: "integer", minimum: 1, maximum: 10 },
+        replyToSource: { type: "string", description: "Optional caller source ID to receive automatic completion callback when headless CLI finishes." },
+        replyToConversationId: { type: "string", description: "Optional caller conversation ID to receive automatic completion callback." },
       },
     },
   },
@@ -222,6 +224,8 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         hopCount: { type: "integer", minimum: 0 },
         maxHops: { type: "integer", minimum: 1, maximum: 10, default: 3 },
         expiresAt: { type: "string", description: "Optional ISO-8601 expiration timestamp." },
+        replyToSource: { type: "string", description: "Optional caller source ID to receive automatic completion callback." },
+        replyToConversationId: { type: "string", description: "Optional caller conversation ID to receive automatic completion callback." },
       },
     },
   },
@@ -267,6 +271,21 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         chainId: { type: "string", description: "Optional collaboration chain ID filter." },
         includeCompleted: { type: "boolean", default: false, description: "Include delivered/failed/canceled/expired tasks (always true when taskId is set)." },
         limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+      },
+    },
+  },
+  {
+    name: "archive_cancel_task",
+    description:
+      "Cancel a queued mailbox item or abort a running background CLI task spawned by the host.",
+    inputSchema: {
+      type: "object",
+      required: ["taskId"],
+      properties: {
+        taskId: {
+          type: "string",
+          description: "Exact task/mail ID returned by archive_create_conversation or archive_enqueue_context.",
+        },
       },
     },
   },
@@ -353,7 +372,8 @@ export function buildEffectiveMcpTools(
       name === "archive_enqueue_context" ||
       name === "archive_pull_context" ||
       name === "archive_wait_for_context" ||
-      name === "archive_task_status"
+      name === "archive_task_status" ||
+      name === "archive_cancel_task"
     ) {
       return targets.length > 0;
     }

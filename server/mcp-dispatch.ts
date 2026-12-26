@@ -25,6 +25,7 @@ interface DispatchServices {
   canCreateSource(id: Harness): boolean;
   canRenameSource(id: Harness): boolean;
   isTaskRunning(mailId: string): boolean;
+  cancelTask(mailId: string): Promise<ContextMail>;
   getModelCatalogSummary?(id: Harness): Promise<ModelCatalogSummaryForMcp | undefined>;
 }
 
@@ -63,6 +64,25 @@ function resolveClientDisplayName(
 export async function dispatchTool(deps: DispatchServices, scope: McpExecutionScope, config: McpConfig,
   toolName: string, args: Record<string, unknown>, clientName: string, isMail: boolean, signal?: AbortSignal) {
   let data: unknown;
+  if (toolName === "archive_cancel_task") {
+    const taskId = typeof args.taskId === "string" ? args.taskId.trim() : "";
+    if (!taskId) throw new Error("请提供要取消的任务 ID (taskId)");
+    const all = await deps.mailbox.list();
+    const targetItem = all.find((m) => m.id === taskId);
+    if (!targetItem) throw new Error("该任务不存在或已过期");
+    if (!scope.allowedSourceIds.includes(targetItem.targetSource)) {
+      throw new Error("目标数据源未在主程序 MCP 配置中授权");
+    }
+    const cancelled = await deps.cancelTask(taskId);
+    return {
+      ok: true,
+      id: cancelled.id,
+      status: cancelled.status,
+      executionPhase: cancelled.executionPhase ?? "cancelled",
+      targetSource: cancelled.targetSource,
+      ...(cancelled.targetConversationId ? { targetConversationId: cancelled.targetConversationId } : {}),
+    };
+  }
   if (isMail) {
     const rawSource = toolName === "archive_rename_conversation" || toolName === "archive_rename_project"
       ? args.source
@@ -93,6 +113,7 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
         targetCwd, workspaceMode, targetStorageProfileId, content,
         targetModel, targetEffort, targetServiceTier, references,
         title: rawTitle, chainId: rawChainId, maxHops: rawMaxHops,
+        replyToSource, replyToConversationId,
       } = args;
       const requestedTitle = typeof rawTitle === "string" ? rawTitle.trim() : "";
       if (requestedTitle.length > 120) {
@@ -107,6 +128,7 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
       const created = await deps.createConversation({
         targetSource: target, targetCwd, workspaceMode, targetStorageProfileId, content,
         targetModel, targetEffort, targetServiceTier, references,
+        replyToSource, replyToConversationId,
         originLabel: `来自 ${displayClient || clientName}`,
         chainId: effectiveChainId,
         maxHops: effectiveMaxHops,
@@ -456,7 +478,15 @@ export async function dispatchTool(deps: DispatchServices, scope: McpExecutionSc
       .map((item) => ({
         id: item.id,
         status: item.status,
+        executionPhase:
+          item.executionPhase ??
+          (item.status === "running"
+            ? item.isNewConversation && !item.targetConversationId
+              ? "creating_session"
+              : "running_turn"
+            : item.status),
         running: deps.isTaskRunning(item.id),
+        canAbort: item.status === "queued" || (item.status === "running" && deps.isTaskRunning(item.id)),
         targetSource: item.targetSource,
         ...(item.targetConversationId ? { targetConversationId: item.targetConversationId } : {}),
         ...(item.targetTitle ? { targetTitle: item.targetTitle } : {}),

@@ -440,15 +440,19 @@ export async function startArchiveServerAsync(
   if (fs.existsSync(resolveMcpStdioEntry(launch))) {
     try {
       writeStagedMcpBridge(launch);
-    } catch {
-      // 仅 best-effort 同步数据目录独立 mcp-bridge.mjs，不阻塞主服务启动
+    } catch (err) {
+      sharedAppLogger.warn("mcp-bridge", "同步数据目录独立 mcp-bridge.mjs 失败", {
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
   if (process.platform === "win32" && fs.existsSync(launch.entry)) {
     try {
       writeWindowsHookWrapper(launch);
-    } catch {
-      // 仅 best-effort 同步桥接包装脚本，不阻塞主服务启动
+    } catch (err) {
+      sharedAppLogger.warn("hook-bridge", "同步 Windows hook-bridge.cmd 失败", {
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

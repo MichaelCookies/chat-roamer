@@ -127,17 +127,37 @@ export function safeModelId(raw: unknown): string | undefined {
   return id;
 }
 
-export function normalizeMailLaunchFields(input: Record<string, unknown>): {
+export function normalizeMailLaunchFields(
+  input: Record<string, unknown>,
+  host = builtinHost,
+): {
   targetModel?: string;
   targetEffort?: string;
   targetServiceTier?: string;
+  replyToSource?: Harness;
+  replyToConversationId?: string;
 } {
   const targetModel = safeModelId(input.targetModel);
   const targetEffort = safeCliToken(input.targetEffort, "推理强度");
   const targetServiceTier = safeCliToken(input.targetServiceTier, "服务速度挡位");
+  let replyToSource: Harness | undefined;
+  let replyToConversationId: string | undefined;
+  if (input.replyToSource !== undefined && input.replyToConversationId !== undefined) {
+    const parsedReply = mailTarget(
+      {
+        targetSource: input.replyToSource,
+        targetConversationId: input.replyToConversationId,
+      },
+      true,
+      host,
+    );
+    replyToSource = parsedReply.targetSource;
+    replyToConversationId = parsedReply.targetConversationId;
+  }
   return {
     ...(targetModel ? { targetModel } : {}),
     ...(targetEffort ? { targetEffort } : {}),
     ...(targetServiceTier ? { targetServiceTier } : {}),
+    ...(replyToSource && replyToConversationId ? { replyToSource, replyToConversationId } : {}),
   };
 }

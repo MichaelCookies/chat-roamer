@@ -71,11 +71,21 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     const items = sources.state.mailboxView?.items ?? [];
     const targetId = detail.value.id.toLowerCase();
     const detailCwd = normalizeLocalPath(detail.value.cwd);
-    return items.filter((item) => {
+    const matched = items.filter((item) => {
       if (!isPendingMail(item) || item.targetSource !== sourceId.value) return false;
       if (item.targetConversationId) return item.targetConversationId.toLowerCase() === targetId;
       if (item.isNewConversation) return false;
       return Boolean(detailCwd && item.targetCwd && normalizeLocalPath(item.targetCwd) === detailCwd);
+    });
+    const phaseOrder = (m: ContextMail): number => {
+      if (m.status === "running" || runningTailIds.value.has(m.id)) return 0;
+      if (isMailNeedsReview(m)) return 1;
+      return 2;
+    };
+    return [...matched].sort((a, b) => {
+      const diff = phaseOrder(a) - phaseOrder(b);
+      if (diff !== 0) return diff;
+      return a.createdAt.localeCompare(b.createdAt);
     });
   });
 
@@ -123,7 +133,8 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
 
   const clientConnected = computed(() => {
     if (!isLocalAssistant.value) return true;
-    return Boolean(sources.state.clientConnections?.clients?.[sourceId.value as Harness]?.connected);
+    const entry = sources.state.clientConnections?.clients?.[sourceId.value as Harness];
+    return Boolean(entry?.configured ?? entry?.connected);
   });
 
   const supportsDirectWake = computed(() => {
@@ -320,9 +331,10 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
 
   function tailHintFor(item: ContextMail): string {
     if (isTailItemRunning(item)) {
-      return item.isNewConversation
-        ? "正在初始化新对话并等待返回会话 ID"
-        : "已唤醒本地助手在后台续跑，正文将自动同步";
+      if (item.isNewConversation && item.executionPhase !== "running_turn" && !item.targetConversationId) {
+        return "正在初始化新对话并等待返回会话 ID";
+      }
+      return "已唤醒本地助手在后台执行，正文将自动同步";
     }
     if (isMailNeedsReview(item)) {
       if (item.isNewConversation) {
@@ -395,16 +407,19 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     }
   }
 
-  async function cancelTailItem(item: ContextMail) {
+  async function cancelTailItem(item: ContextMail): Promise<boolean> {
     openTailMenuId.value = null;
     composerBusy.value = true;
     composerError.value = "";
     composerNotice.value = "";
+    const wasRunning = isTailItemRunning(item);
     try {
       await updateMailbox("cancel", { id: item.id });
-      composerNotice.value = "已取消该待发送任务。";
+      composerNotice.value = wasRunning ? "已停止该后台运行任务。" : "已取消该待发送任务。";
+      return true;
     } catch (err) {
       composerError.value = err instanceof Error ? err.message : String(err);
+      return false;
     } finally {
       composerBusy.value = false;
       await sources.loadMailbox();

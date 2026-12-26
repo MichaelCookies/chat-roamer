@@ -12,6 +12,7 @@ const props = defineProps<{
   totalTurns: number;
   latestUserText?: string;
   canCliRunNow: boolean;
+  conversationBusy?: boolean;
   busy: boolean;
   externalOpenAction: ResolvedExternalOpenAction | null;
   isTailItemRunning: (item: ContextMail) => boolean;
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   run: [item: ContextMail, retryReview: boolean];
   resolveReview: [item: ContextMail, action: "done" | "cancel"];
   cancel: [item: ContextMail];
+  requestStop: [item: ContextMail];
   copy: [item: ContextMail];
   copyPull: [item: ContextMail];
   preview: [item: ContextMail];
@@ -44,6 +46,9 @@ function tailBadgesFor(item: ContextMail) {
 
 const streamItems = computed(() =>
   props.items.filter((item) => item.collabKind !== "standby"),
+);
+const hasActiveSiblingRun = computed(
+  () => Boolean(props.conversationBusy) || streamItems.value.some((item) => props.isTailItemRunning(item)),
 );
 
 function isRunningPromptAlreadyInStream(item: ContextMail): boolean {
@@ -143,9 +148,11 @@ function handleDanger(item: ContextMail) {
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--model">AI</span>
-            <span class="reader-inline-thinking-title">
+            <span class="reader-inline-thinking-title md3e-tabular">
               <UiSpinner inline />
-              <span>正在思考并生成回复…</span>
+              <span>
+                后台正在执行<template v-if="(item.targetProgress?.toolCallCount ?? 0) > 0">（已运行 {{ item.targetProgress!.toolCallCount }} 步）</template>…
+              </span>
             </span>
           </div>
           <div class="chat-turn-meta">
@@ -157,6 +164,15 @@ function handleDanger(item: ContextMail) {
             </UiBadge>
             <UiButton variant="ghost" @click="emit('preview', item)">
               查看指令
+            </UiButton>
+            <UiButton
+              v-if="item.canAbort !== false"
+              variant="ghost"
+              tone="danger"
+              :disabled="busy"
+              @click="emit('requestStop', item)"
+            >
+              停止运行
             </UiButton>
           </div>
         </header>
@@ -271,6 +287,7 @@ function handleDanger(item: ContextMail) {
 
           <template v-else>
             <UiButton
+              v-if="!hasActiveSiblingRun && item.waitReasonCode !== 'target_running' && item.waitReasonCode !== 'target_busy'"
               variant="tonal"
               size="sm"
               :disabled="busy"

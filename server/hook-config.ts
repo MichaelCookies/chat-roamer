@@ -5,12 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import type {
   ClientConnectionStatus,
+  ClientDiagnosticSnapshot,
   ClientFileLockDetails,
   ClientProcessInfo,
   Harness,
   HookPreview,
   McpStdioLaunchSpec,
+  ProcessProbeSnapshot,
 } from "../shared/types";
+import { resolveClientConnectionStatus } from "./client-connection-state";
+import type { EvaluatedClientSession } from "./mcp-session-tracker";
 import { builtinHost, type PluginHost } from "../core/plugin-host";
 import {
   ConfigFileLockError,
@@ -353,6 +357,7 @@ async function planEdits(
   launch?: BridgeLaunch,
   endpoint?: string,
   stdio?: McpStdioLaunchSpec,
+  connectOptions?: { reloadNonce?: string; clearDisabled?: boolean },
 ): Promise<Plan[]> {
   const { paths, hookBridge } = requireConfig(host, client);
   const allowed = new Set<string>();
@@ -368,7 +373,14 @@ async function planEdits(
   if (hasMcp) allowed.add(paths.mcp);
   const plans = [...allowed].map(rel => planConfig(root, rel, scope));
   const patches = await host.invoke<ConfigPatchIntent[]>(client, hasMcp ? "planClientConnect" : "planHooks", {
-    action, scope, commands, endpoint, stdio, files: plans.map(p => ({ relPath: p.relative, before: p.before })),
+    action,
+    scope,
+    commands,
+    endpoint,
+    stdio,
+    reloadNonce: connectOptions?.reloadNonce,
+    clearDisabled: connectOptions?.clearDisabled,
+    files: plans.map(p => ({ relPath: p.relative, before: p.before })),
   });
   requireConfig(host, client);
   if (!Array.isArray(patches) || patches.length !== plans.length) throw new Error("配置计划不完整");
@@ -444,16 +456,22 @@ export function clearClientFailure(dataDir: string, client: Harness): void {
 }
 
 export interface InspectClientRuntimeContext {
+  mcpEnabled?: boolean;
+  serverInstanceId?: string;
   expectedEndpoint?: string;
   expectedLaunch?: BridgeLaunch;
   activeClientIds?: ReadonlySet<string>;
   loadedToolsByClient?: ReadonlyMap<string, number>;
   staleSessionClientIds?: ReadonlySet<string>;
+  evaluateSession?: (
+    clientId: string,
+    options: { requiresToolsList: boolean; toolsSyncTimeoutMs: number },
+  ) => EvaluatedClientSession | undefined;
+  processSnapshotsByClient?: ReadonlyMap<string, ProcessProbeSnapshot>;
   runningProcessesByClient?: ReadonlyMap<string, ClientProcessInfo[]>;
   autoSyncedClients?: ReadonlySet<string>;
   startupLockErrors?: ReadonlyMap<string, ClientFileLockDetails>;
   clientFailures?: Readonly<Record<string, ClientFailureRecord>>;
-  /** 刚刚执行过一键重启的客户端启动宽限截止时间（epoch ms），宽限期内不误报 needs_reload 陷入重启死循环 */
   restartingUntilByClient?: ReadonlyMap<string, number>;
 }
 
@@ -542,12 +560,17 @@ export async function inspectClientConnections(
 ): Promise<Record<Harness, ClientConnectionStatus>> {
   const root = fs.existsSync(home) ? fs.realpathSync.native(home) : home;
   const clients: Record<string, ClientConnectionStatus> = {};
+  const serverInstanceId = runtimeContext?.serverInstanceId ?? "static-inspect";
   await Promise.all(host.collaborators().map(async ({ id }) => {
     clients[id] = {
       harness: id,
+      configured: false,
       connected: false,
       mcpConnected: false,
       hookConnected: false,
+      viewStatus: "unconfigured",
+      primaryAction: "connect",
+      statusText: "未连接",
       healthState: "unconfigured",
       hasLiveSession: false,
     };
@@ -556,48 +579,76 @@ export async function inspectClientConnections(
       const files = Object.fromEntries([paths.global, paths.mcp].map(rel => {
         try { return [rel, planConfig(root, rel, "global").before]; } catch { return [rel, ""]; }
       }));
-      const status = await host.invoke<ClientConnectionStatus>(id, "inspectClient", files);
+      const status = await host.invoke<
+        ClientConnectionStatus & { hookParseError?: string; configParseError?: string }
+      >(id, "inspectClient", files);
       const manifest = host.manifest(id);
+      const displayName = manifest?.clientProcess?.displayName || manifest?.name || id;
       const reloadPolicy = manifest?.clientProcess?.reloadPolicy;
       const canRestartClient =
         Boolean(manifest) &&
         host.hasPermission(id, "edit_client_config") &&
         resolvePluginProcessNames(manifest).length > 0;
-      const runningProcesses = runtimeContext?.runningProcessesByClient?.get(id) ?? [];
-      const runningProcessNames = Array.from(new Set(runningProcesses.map((p) => p.name)));
+
+      let processProbe = runtimeContext?.processSnapshotsByClient?.get(id);
+      if (!processProbe && runtimeContext?.runningProcessesByClient?.has(id)) {
+        const list = runtimeContext.runningProcessesByClient.get(id) ?? [];
+        processProbe = {
+          state: list.length > 0 ? "running" : "stopped",
+          processes: list,
+          observedAt: Date.now(),
+          durationMs: 0,
+        };
+      }
+
       const autoSyncedOnStartup = Boolean(runtimeContext?.autoSyncedClients?.has(id));
       const lockError = runtimeContext?.startupLockErrors?.get(id);
       const failureRecord =
         runtimeContext?.clientFailures?.[id] ??
         (runtimeContext?.expectedLaunch ? readClientFailures(runtimeContext.expectedLaunch.dataDir)[id] : undefined);
-      const mcpConnected = status.mcpConnected === true, hookConnected = status.hookConnected === true;
-      const connected = mcpConnected && hookConnected;
-      const hasLiveSession = Boolean(runtimeContext?.activeClientIds?.has(id));
-      const loadedToolCount = runtimeContext?.loadedToolsByClient?.get(id);
+      const mcpConfigured = status.mcpConnected === true;
+      const hookConfigured = status.hookConnected === true;
       const requiresToolsList = reloadPolicy?.readySignal === "tools_list";
-      const toolsReady = requiresToolsList ? loadedToolCount !== undefined : hasLiveSession;
-      const sessionReady = requiresToolsList ? hasLiveSession && toolsReady : hasLiveSession;
-      const sessionStale = Boolean(runtimeContext?.staleSessionClientIds?.has(id));
-      let driftReason: string | undefined;
-      let reloadReason: string | undefined;
-      let failureReason: string | undefined;
-      let healthState: ClientConnectionStatus["healthState"];
-      let restarting = false;
+      const toolsSyncTimeoutMs =
+        typeof reloadPolicy?.startupGraceMs === "number" && reloadPolicy.startupGraceMs >= 1000
+          ? reloadPolicy.startupGraceMs
+          : 20_000;
 
-      if (!mcpConnected && !hookConnected) {
-        if (failureRecord) {
-          healthState = "failed";
-          failureReason = failureRecord.reason;
-        } else {
-          healthState = "unconfigured";
-        }
-      } else if (mcpConnected !== hookConnected) {
-        healthState = "drifted";
-        driftReason = mcpConnected ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
-      } else {
-        if (lockError) {
-          driftReason = lockError.message;
-        } else if (runtimeContext?.expectedLaunch) {
+      let evaluatedSession = runtimeContext?.evaluateSession?.(id, {
+        requiresToolsList,
+        toolsSyncTimeoutMs,
+      });
+      if (!evaluatedSession && runtimeContext?.activeClientIds?.has(id)) {
+        const count = runtimeContext?.loadedToolsByClient?.get(id);
+        const stale = Boolean(runtimeContext?.staleSessionClientIds?.has(id));
+        const verdict = stale
+          ? "tools_stale"
+          : requiresToolsList && count === undefined
+            ? "syncing_tools"
+            : count === 0
+              ? "no_tools"
+              : "ready";
+        evaluatedSession = {
+          evidence: {
+            sessionId: `legacy-${id}`,
+            serverInstanceId,
+            clientId: id,
+            clientName: id,
+            transport: status.configuredTransport === "stdio" ? "stdio-bridge" : "streamable-http",
+            initializedAt: Date.now(),
+            lastSeenAt: Date.now(),
+            streamConnected: true,
+            ...(count !== undefined ? { toolsListedAt: Date.now(), listedToolCount: count } : {}),
+          },
+          verdict,
+        };
+      }
+
+      let driftReason: string | undefined;
+      if (mcpConfigured || hookConfigured) {
+        if (mcpConfigured !== hookConfigured) {
+          driftReason = mcpConfigured ? "Hook 监听未写入配置" : "MCP 端点未写入配置";
+        } else if (!lockError && runtimeContext?.expectedLaunch) {
           const expectedStdio = resolveMcpStdioLaunch(runtimeContext.expectedLaunch, id);
           if (status.configuredTransport !== "stdio" || !status.configuredStdio) {
             driftReason = "当前仍为旧版 HTTP 直连配置，需升级为可自动重连的本地桥接";
@@ -610,61 +661,54 @@ export async function inspectClientConnections(
             driftReason = "Hook 桥接脚本路径失效或指向旧版本";
           }
         } else if (
+          !lockError &&
           runtimeContext?.expectedEndpoint &&
           status.configuredEndpoint &&
           !endpointsMatch(status.configuredEndpoint, runtimeContext.expectedEndpoint)
         ) {
           driftReason = "MCP 配置端口或地址与当前运行实例不一致";
         }
-        const restartingUntil = runtimeContext?.restartingUntilByClient?.get(id) ?? 0;
-        const inRestartGrace = restartingUntil > Date.now();
-        if (driftReason) {
-          healthState = "drifted";
-        } else if (sessionReady && sessionStale) {
-          healthState = "needs_reload";
-          reloadReason = "MCP 工具或权限已变更，对应软件尚未刷新工具列表，重启客户端即可生效";
-        } else if (sessionReady) {
-          healthState = "active";
-        } else if (inRestartGrace || (hasLiveSession && !toolsReady)) {
-          healthState = "waiting_handshake";
-          restarting = true;
-        } else if (runningProcesses.length > 0) {
-          healthState = "needs_reload";
-          reloadReason = autoSyncedOnStartup
-            ? "配置与桥接脚本已随新版自动对齐，重启对应软件即可建立新版 MCP 会话"
-            : "检测到对应软件正在运行但未连接当前 MCP 会话，重启客户端即可生效";
-        } else {
-          healthState = "waiting_handshake";
-        }
       }
 
-      clients[id] = {
+      let bridgeRuntime: ClientDiagnosticSnapshot["bridgeRuntime"] = "none";
+      if (status.configuredTransport === "http") {
+        bridgeRuntime = "http";
+      } else if (status.configuredTransport === "stdio") {
+        bridgeRuntime =
+          status.configuredStdio?.env?.ELECTRON_RUN_AS_NODE === "1"
+            ? "electron_node"
+            : "standalone_node";
+      }
+
+      const restartingUntil = runtimeContext?.restartingUntilByClient?.get(id) ?? 0;
+      const inConnectingGrace = restartingUntil > Date.now();
+
+      clients[id] = resolveClientConnectionStatus({
         harness: id,
-        connected,
-        mcpConnected,
-        hookConnected,
-        healthState,
+        displayName,
+        mcpEnabled: runtimeContext?.mcpEnabled ?? true,
+        serverInstanceId,
+        mcpConfigured,
+        hookConfigured,
+        clientDisabled: Boolean(status.clientDisabled),
+        configParseError: status.configParseError,
+        hookParseError: status.hookParseError,
         driftReason,
-        reloadReason,
-        failureReason,
+        lockError,
+        failureReason: failureRecord?.reason,
         configuredEndpoint: status.configuredEndpoint,
         configuredTransport: status.configuredTransport,
         configuredStdio: status.configuredStdio,
         configuredHookCommand: status.configuredHookCommand,
-        hasLiveSession,
-        toolsReady,
-        loadedToolCount,
-        restarting: restarting || undefined,
-        activatingHint: reloadPolicy?.activatingHint,
-        readyHint: reloadPolicy?.readyHint,
-        preferredTerminateMode: reloadPolicy?.terminateMode,
-        autoSyncedOnStartup: autoSyncedOnStartup || undefined,
-        runningProcessCount: runningProcesses.length,
-        runningProcessNames: runningProcessNames.length > 0 ? runningProcessNames : undefined,
+        bridgeRuntime,
+        evaluatedSession,
+        processProbe,
         canRestartClient,
-        lockError,
-      };
-    } catch { /* 单个客户端未授权或配置损坏时保留未连接状态 */ }
+        reloadPolicy,
+        autoSyncedOnStartup,
+        inConnectingGrace,
+      });
+    } catch { /* 单个客户端未授权或读取异常时保留未连接初始态 */ }
   }));
   return clients;
 }
@@ -678,10 +722,21 @@ export async function connectClientGlobal(
   host = builtinHost,
   activeClientIds?: ReadonlySet<string>,
   runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
+  connectOptions?: { reloadNonce?: string; clearDisabled?: boolean },
 ) {
   const root = configRoot("global", undefined, home);
   const stdio = resolveMcpStdioLaunch(launch, client);
-  const plans = await planEdits(host, client, root, "global", action, launch, endpoint, stdio);
+  const plans = await planEdits(
+    host,
+    client,
+    root,
+    "global",
+    action,
+    launch,
+    endpoint,
+    stdio,
+    connectOptions,
+  );
   checkBridge(launch, action, true);
   if (action === "install") {
     writeStagedMcpBridge(launch);
@@ -771,6 +826,7 @@ export async function autoSyncConnectedClientsOnStartup(
   });
   for (const [id, info] of Object.entries(initial)) {
     if (!info.mcpConnected && !info.hookConnected) continue;
+    if (info.clientDisabled) continue;
     if (info.healthState !== "drifted") continue;
     try {
       await connectClientGlobal(id, launch, endpoint, "install", root, host);

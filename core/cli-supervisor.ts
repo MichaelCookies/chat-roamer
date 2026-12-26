@@ -586,10 +586,19 @@ export const DEFAULT_CLI_IDLE_TIMEOUT_MS = 15 * 60_000;
 export const DEFAULT_CLI_HARD_TIMEOUT_MS = 90 * 60_000;
 export const DEFAULT_CLI_ACTIVITY_POLL_MS = 15_000;
 
+export class TaskCancelledByUserError extends Error {
+  readonly isUserCancelled = true as const;
+  constructor(message = "已由用户手动停止运行") {
+    super(message);
+    this.name = "TaskCancelledByUserError";
+  }
+}
+
 export interface CliRunOptions {
   cwd?: string;
   extraEnv?: Record<string, string>;
   signal?: AbortSignal;
+  userAbortSignal?: AbortSignal;
   /** 兼容旧调用：指定单一超时时间时作为空闲超时 */
   timeoutMs?: number;
   /** 无新输出且目标会话无新进展时的空闲超时（默认 15 分钟） */
@@ -609,6 +618,7 @@ export class CliSupervisor {
   private readonly controller = new AbortController();
   private readonly active = new Set<Promise<void>>();
   private readonly activeIds = new Set<string>();
+  private readonly taskControllers = new Map<string, AbortController>();
 
   constructor(private readonly runner: typeof runCli = runCli) {}
 
@@ -620,15 +630,29 @@ export class CliSupervisor {
     return this.activeIds.has(mailId);
   }
 
+  abort(mailId: string): boolean {
+    const ctrl = this.taskControllers.get(mailId);
+    if (!ctrl) return false;
+    ctrl.abort();
+    return true;
+  }
+
   async run(item: ContextMail, options: CliRunOptions = {}) {
     if (this.controller.signal.aborted) throw new Error("服务正在退出，任务已保留");
-    const task = this.runner(item, { ...options, signal: this.controller.signal });
+    const taskCtrl = new AbortController();
+    this.taskControllers.set(item.id, taskCtrl);
+    const task = this.runner(item, {
+      ...options,
+      signal: this.controller.signal,
+      userAbortSignal: taskCtrl.signal,
+    });
     this.active.add(task);
     this.activeIds.add(item.id);
     try { await task; }
     finally {
       this.active.delete(task);
       this.activeIds.delete(item.id);
+      this.taskControllers.delete(item.id);
     }
   }
 
@@ -769,6 +793,7 @@ async function executeCliProcess(params: {
     const preallocated = params.preallocatedConversationId;
     if (preallocated) child.once("spawn", () => options.onConversationId?.(preallocated));
     const output = outputParse && new CliOutputReader(outputParse, options.onConversationId);
+    let userCancelled: TaskCancelledByUserError | undefined;
     let interrupted: ExecutionInterrupted | undefined;
     let forceTimer: ReturnType<typeof setTimeout> | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -786,22 +811,16 @@ async function executeCliProcess(params: {
       clearInterval(activityTimer);
       clearTimeout(forceTimer);
       options.signal?.removeEventListener("abort", onAbort);
-      if (interrupted || error) reject(interrupted ?? error);
+      options.userAbortSignal?.removeEventListener("abort", onUserAbort);
+      if (userCancelled || interrupted || error) reject(userCancelled ?? interrupted ?? error);
       else resolve();
     };
-    const interrupt = (reason: string, timeoutKind?: "idle" | "hard_cap") => {
-      if (finished || interrupted) return;
-      const target = params.mode === "create" ? "工作区中的新对话" : "原对话";
-      interrupted = new ExecutionInterrupted(
-        `${reason}，请先打开${target}确认结果再决定是否重新发送`,
-        timeoutKind,
-      );
+    const terminateTree = () => {
       if (!child.pid || child.exitCode !== null || child.signalCode !== null) return finish();
       const killChild = () => {
         if (finished) return;
         try { child.kill("SIGKILL"); } catch { /* 可能已退出 */ }
       };
-      // 只终止本次 spawn 所属的进程树。即使平台拒绝终止也要停止续租并交给用户核对。
       forceTimer = setTimeout(() => {
         killChild();
         child.stdin?.destroy();
@@ -809,8 +828,22 @@ async function executeCliProcess(params: {
         child.stdout?.destroy();
         child.unref();
         finish();
-      }, 1000);
+      }, 800);
       killChildProcessTree(child);
+    };
+    const interrupt = (reason: string, timeoutKind?: "idle" | "hard_cap") => {
+      if (finished || interrupted || userCancelled) return;
+      const target = params.mode === "create" ? "工作区中的新对话" : "原对话";
+      interrupted = new ExecutionInterrupted(
+        `${reason}，请先打开${target}确认结果再决定是否重新发送`,
+        timeoutKind,
+      );
+      terminateTree();
+    };
+    const abortByUser = () => {
+      if (finished || userCancelled) return;
+      userCancelled = new TaskCancelledByUserError();
+      terminateTree();
     };
 
     const resetIdleTimer = () => {
@@ -885,7 +918,13 @@ async function executeCliProcess(params: {
       child.stdin.end(stdinText, "utf8");
     }
     const onAbort = () => interrupt("服务关闭，后台运行中断");
+    const onUserAbort = () => abortByUser();
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (options.userAbortSignal?.aborted) {
+      abortByUser();
+      return;
+    }
+    options.userAbortSignal?.addEventListener("abort", onUserAbort, { once: true });
     child.once("error", () => finish(new Error("无法启动 CLI，请检查安装与权限")));
     child.once("close", (code, signal) => {
       const result = output?.end();

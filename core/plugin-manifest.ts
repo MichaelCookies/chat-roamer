@@ -160,7 +160,15 @@ function validateClientProcess(value: unknown) {
   if ("reloadPolicy" in spec) {
     const rp = record(
       spec.reloadPolicy,
-      ["terminateMode", "sweepInstallDir", "readySignal", "startupGraceMs", "activatingHint", "readyHint"],
+      [
+        "terminateMode",
+        "sweepInstallDir",
+        "readySignal",
+        "serverReloadMode",
+        "startupGraceMs",
+        "activatingHint",
+        "readyHint",
+      ],
       "clientProcess.reloadPolicy",
     );
     if ("terminateMode" in rp) {
@@ -174,6 +182,14 @@ function validateClientProcess(value: unknown) {
       check(
         rp.readySignal === "initialize" || rp.readySignal === "tools_list",
         "clientProcess.reloadPolicy.readySignal",
+      );
+    }
+    if ("serverReloadMode" in rp) {
+      check(
+        rp.serverReloadMode === "config_change" ||
+          rp.serverReloadMode === "manual" ||
+          rp.serverReloadMode === "restart_only",
+        "clientProcess.reloadPolicy.serverReloadMode",
       );
     }
     if ("startupGraceMs" in rp) {

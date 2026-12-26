@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { ActiveTaskProbe, ClientConnectionStatus, Harness } from "../../shared/types";
 import { pushToast } from "../composables/useAppToasts";
 import { ApiError, fetchActiveTasks } from "../lib/api";
@@ -10,10 +10,12 @@ import { UiAlert, UiButton, UiSpinner } from "./ui";
 const READY_BANNER_DURATION_MS = 4500;
 
 const sources = useSourcesStore();
-const dismissedIds = ref<string[]>([]);
+const dismissedKeys = ref<string[]>([]);
 const readyBannerText = ref("");
 const watchedActivating = new Set<string>();
+const reconnectingId = ref<string>("");
 let readyDismissTimer: ReturnType<typeof setTimeout> | null = null;
+let bgStatusPollTimer: ReturnType<typeof setInterval> | null = null;
 
 const restartState = ref<{
   open: boolean;
@@ -25,6 +27,7 @@ const restartState = ref<{
   lockedFile: string;
   canRestartClient: boolean;
   feedbackError: string;
+  forceFallback: boolean;
   activeProbe: ActiveTaskProbe | null;
 }>({
   open: false,
@@ -36,6 +39,7 @@ const restartState = ref<{
   lockedFile: "",
   canRestartClient: false,
   feedbackError: "",
+  forceFallback: false,
   activeProbe: null,
 });
 
@@ -53,7 +57,7 @@ function dismissReadyBanner() {
 
 function buildReadyMessage(label: string, info: ClientConnectionStatus): string {
   if (typeof info.loadedToolCount === "number" && info.loadedToolCount > 0) {
-    return `${label} 已挂载 ${info.loadedToolCount} 个工具，现在可以直接开始对话`;
+    return `${label} 已同步 ${info.loadedToolCount} 个工具，现在可以直接开始对话`;
   }
   return info.readyHint || `${label} 已完成连接，现在可以直接开始对话`;
 }
@@ -67,7 +71,6 @@ function showReadyFeedback(label: string, info: ClientConnectionStatus) {
     readyDismissTimer = null;
   }, READY_BANNER_DURATION_MS);
 
-  // 若重新拉起的助手窗口已盖在最前面使当前窗口失焦，由桌面端补发一条右下角原生就绪通知
   if (typeof window !== "undefined" && window.archiveDesktop?.notifyWhenUnfocused) {
     void window.archiveDesktop
       .notifyWhenUnfocused({
@@ -76,6 +79,10 @@ function showReadyFeedback(label: string, info: ClientConnectionStatus) {
       })
       .catch(() => undefined);
   }
+}
+
+function issueEventKey(info: ClientConnectionStatus): string {
+  return `${info.harness}:${info.viewStatus ?? info.healthState ?? "none"}`;
 }
 
 watch(
@@ -92,8 +99,8 @@ watch(
       }
       if (!watchedActivating.has(info.harness)) continue;
       watchedActivating.delete(info.harness);
-      dismissedIds.value = dismissedIds.value.filter((id) => id !== info.harness);
-      if (info.healthState === "active") {
+      dismissedKeys.value = dismissedKeys.value.filter((k) => !k.startsWith(`${info.harness}:`));
+      if (info.viewStatus === "ready" || info.healthState === "active") {
         const label = sources.getPlugin(info.harness)?.name || info.harness;
         showReadyFeedback(label, info);
       }
@@ -102,33 +109,50 @@ watch(
   { deep: true, immediate: true },
 );
 
+onMounted(() => {
+  bgStatusPollTimer = setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (!sources.state.mcpStatus?.config.enabled) return;
+    void sources.loadClientConnections();
+  }, 12_000);
+});
+
 onBeforeUnmount(() => {
   clearReadyTimer();
+  if (bgStatusPollTimer) {
+    clearInterval(bgStatusPollTimer);
+    bgStatusPollTimer = null;
+  }
 });
 
 const reloadBarClients = computed(() => {
   if (!sources.state.mcpStatus?.config.enabled) return [];
   const map = sources.state.clientConnections?.clients;
   if (!map) return [];
-  const dismissed = new Set(dismissedIds.value);
+  const dismissed = new Set(dismissedKeys.value);
   return Object.values(map)
-    .filter(
-      (c) =>
-        !c.restarting &&
-        (c.healthState === "needs_reload" || Boolean(c.lockError)) &&
-        c.canRestartClient &&
-        !dismissed.has(c.harness),
-    )
+    .filter((c) => {
+      if (c.restarting) return false;
+      const vs = c.viewStatus;
+      const needsAction =
+        vs === "config_locked" ||
+        vs === "disconnected_running" ||
+        vs === "tools_timeout" ||
+        vs === "tools_stale" ||
+        (!vs && (c.healthState === "needs_reload" || Boolean(c.lockError)));
+      return needsAction && !dismissed.has(issueEventKey(c));
+    })
     .map((c) => {
       const plugin = sources.getPlugin(c.harness);
+      const name = plugin?.name || c.harness;
+      const isLock = c.viewStatus === "config_locked" || Boolean(c.lockError);
       return {
         id: c.harness,
-        name: plugin?.name || c.harness,
+        eventKey: issueEventKey(c),
+        name,
         info: c,
-        actionLabel:
-          c.preferredTerminateMode === "immediate_force"
-            ? `强制重启 ${plugin?.name || c.harness}`
-            : `重启 ${plugin?.name || c.harness}`,
+        isLock,
+        actionLabel: isLock ? `处理 ${name} 占用` : `重新连接 ${name}`,
       };
     });
 });
@@ -154,18 +178,19 @@ const reloadBarMessage = computed(() => {
   if (list.length === 0) return "";
   if (list.length === 1) {
     const first = list[0];
-    const actionVerb =
-      first.info.preferredTerminateMode === "immediate_force" ? "强制重启" : "重启";
-    if (first.info.lockError) {
+    if (first.isLock) {
       return `检测到 ${first.name} 正在占用配置文件，无法完成连接更新。`;
     }
-    if (first.info.autoSyncedOnStartup) {
-      return `已为 ${first.name} 升级独立桥接配置，需${actionVerb}一次生效（之后更新不再掉线）。`;
+    if (first.info.viewStatus === "tools_timeout") {
+      return `${first.name} 已建立连接但未完成工具同步，可尝试重新刷新工具列表。`;
     }
-    return `检测到 ${first.name} 尚未加载当前连接会话，需${actionVerb}客户端生效。`;
+    if (first.info.viewStatus === "tools_stale") {
+      return `工具权限已更新，刷新 ${first.name} 工具列表后即可生效。`;
+    }
+    return `检测到 ${first.name} 正在运行但尚未建立当前 MCP 连接，可尝试免关窗口重新连接。`;
   }
   const names = list.map((item) => item.name).join("、");
-  return `检测到 ${names} 尚未加载当前连接会话，重启对应客户端后生效。`;
+  return `检测到 ${names} 尚未同步当前 MCP 连接，点击即可尝试恢复。`;
 });
 
 const activatingBarMessage = computed(() => {
@@ -175,17 +200,43 @@ const activatingBarMessage = computed(() => {
     const first = list[0];
     return (
       first.info.activatingHint ||
-      `正在启动 ${first.name} 并自动连接，请等此处提示就绪后再发消息…`
+      `正在等待 ${first.name} 建立连接并同步工具列表，请稍候…`
     );
   }
   const names = list.map((item) => item.name).join("、");
-  return `正在启动 ${names} 并挂载工具，请等此处提示就绪后再发消息…`;
+  return `正在等待 ${names} 建立连接并同步工具列表，请稍候…`;
 });
 
 function dismissBanner() {
-  dismissedIds.value = Array.from(
-    new Set([...dismissedIds.value, ...reloadBarClients.value.map((c) => c.id)]),
+  dismissedKeys.value = Array.from(
+    new Set([...dismissedKeys.value, ...reloadBarClients.value.map((c) => c.eventKey)]),
   );
+}
+
+async function handleQuickRecover(harness: Harness, label: string, isLock: boolean) {
+  if (isLock) {
+    await openClientRestart(harness, label);
+    return;
+  }
+  reconnectingId.value = harness;
+  watchedActivating.add(harness);
+  dismissReadyBanner();
+  try {
+    const res = await sources.reconnectClient(harness);
+    pushToast({ tone: "info", title: res.message });
+  } catch (err) {
+    watchedActivating.delete(harness);
+    if (err instanceof ApiError && err.code === "CLIENT_FILE_LOCKED") {
+      await openClientRestart(harness, label);
+    } else {
+      pushToast({
+        tone: "error",
+        title: err instanceof Error ? err.message : String(err),
+      });
+    }
+  } finally {
+    reconnectingId.value = "";
+  }
 }
 
 async function openClientRestart(harness: Harness, label: string) {
@@ -194,7 +245,12 @@ async function openClientRestart(harness: Harness, label: string) {
   try {
     activeProbe = await fetchActiveTasks();
   } catch {
-    activeProbe = null;
+    activeProbe = {
+      busy: true,
+      runningConversations: [],
+      pendingQueueCount: 0,
+      incomplete: true,
+    };
   }
   restartState.value = {
     open: true,
@@ -206,6 +262,7 @@ async function openClientRestart(harness: Harness, label: string) {
     lockedFile: info?.lockError?.lockedFile || "",
     canRestartClient: Boolean(info?.lockError?.canRestartClient ?? info?.canRestartClient),
     feedbackError: "",
+    forceFallback: false,
     activeProbe,
   };
 }
@@ -215,7 +272,7 @@ function closeClientRestart() {
   restartState.value.open = false;
 }
 
-async function handleConfirmRestart(immediateForce: boolean) {
+async function handleConfirmRestart(forceRequested: boolean) {
   const harness = restartState.value.harness;
   if (!harness) return;
   restartState.value.busy = true;
@@ -225,14 +282,15 @@ async function handleConfirmRestart(immediateForce: boolean) {
   try {
     const result = await sources.restartClient(harness, {
       confirmed: true,
-      immediateForce,
-      forceAfterTimeout: true,
+      immediateForce: forceRequested,
+      forceAfterTimeout: forceRequested,
       resyncConfig: true,
       relaunch: true,
     });
     if (!result.ok) {
       watchedActivating.delete(harness);
       restartState.value.feedbackError = result.message;
+      restartState.value.forceFallback = true;
       return;
     }
     restartState.value.open = false;
@@ -241,6 +299,7 @@ async function handleConfirmRestart(immediateForce: boolean) {
     if (err instanceof ApiError && err.code === "CLIENT_FILE_LOCKED") {
       restartState.value.mode = "lock";
       restartState.value.lockedFile = err.lockError?.lockedFile || "";
+      restartState.value.forceFallback = true;
       restartState.value.feedbackError = err.message;
     } else {
       restartState.value.feedbackError =
@@ -289,7 +348,8 @@ async function handleDeclineRestart() {
           variant="filled"
           tone="primary"
           size="sm"
-          @click="openClientRestart(item.id, item.name)"
+          :disabled="reconnectingId === item.id"
+          @click="handleQuickRecover(item.id, item.name, item.isLock)"
         >
           {{ item.actionLabel }}
         </UiButton>
@@ -301,14 +361,12 @@ async function handleDeclineRestart() {
     v-else-if="activatingClients.length > 0"
     tone="info"
     class="app-client-reload-bar"
+    role="status"
   >
-    <span class="app-client-reload-progress">
+    <span class="app-client-activating-text">
       <UiSpinner inline />
       <span>{{ activatingBarMessage }}</span>
     </span>
-    <template #action>
-      <span class="app-client-reload-stage-hint">等待挂载工具</span>
-    </template>
   </UiAlert>
 
   <UiAlert
@@ -316,8 +374,9 @@ async function handleDeclineRestart() {
     tone="success"
     show-icon
     closable
-    close-label="关闭就绪提示"
-    class="app-client-reload-bar md3e-tabular"
+    close-label="知道了"
+    class="app-client-reload-bar"
+    role="status"
     @close="dismissReadyBanner"
   >
     <span>{{ readyBannerText }}</span>
@@ -332,8 +391,10 @@ async function handleDeclineRestart() {
     :locked-file="restartState.lockedFile"
     :can-restart-client="restartState.canRestartClient"
     :feedback-error="restartState.feedbackError"
+    :force-fallback="restartState.forceFallback"
     :active-probe="restartState.activeProbe"
     @cancel="closeClientRestart"
+    @retry-manual="closeClientRestart"
     @confirm-restart="handleConfirmRestart"
     @decline-restart="handleDeclineRestart"
   />

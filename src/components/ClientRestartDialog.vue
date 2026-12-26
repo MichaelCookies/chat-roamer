@@ -42,9 +42,7 @@ const dialogLayout = computed(
   () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
 );
 
-const isImmediateForce = computed(
-  () => props.mode === "lock" || props.terminateMode === "immediate_force",
-);
+const isImmediateForce = computed(() => Boolean(props.forceFallback));
 
 const dialogTitle = computed(() => {
   if (props.mode === "lock") {

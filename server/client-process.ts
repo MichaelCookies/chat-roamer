@@ -1,75 +1,45 @@
-import { execFile, spawn } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import {
-  BANNED_CLIENT_PROCESS_NAMES,
-  type PluginManifest,
-} from "../core/plugin-manifest";
+import type { PluginManifest } from "../core/plugin-manifest";
 import type { PluginHost } from "../core/plugin-host";
 import type {
   ClientConnectionStatus,
   ClientProcessInfo,
   ClientRestartResult,
   Harness,
+  ProcessProbeSnapshot,
 } from "../shared/types";
+import {
+  BANNED_LAUNCH_SCHEMES,
+  classifyProbeError,
+  createNoopClientProcessDriver,
+  createSystemClientProcessDriver,
+  filterSafePids,
+  isSafeAppInstallDir,
+  isWindowsAppsPath,
+  parseWindowsCimProcessJson,
+  parseWindowsTasklistCsv,
+  sanitizeWhitelistNames,
+} from "./client-process-driver";
 
-const execFileAsync = promisify(execFile);
-
-const BANNED_LAUNCH_SCHEMES = new Set([
-  "javascript",
-  "data",
-  "blob",
-  "file",
-  "vbscript",
-  "about",
-  "chrome",
-  "devtools",
-  "roamer",
-  "cmd",
-  "powershell",
-  "ms-msdt",
-  "search-ms",
-]);
+export {
+  classifyProbeError,
+  createNoopClientProcessDriver,
+  createSystemClientProcessDriver,
+  isSafeAppInstallDir,
+  isWindowsAppsPath,
+  parseWindowsCimProcessJson,
+  parseWindowsTasklistCsv,
+};
 
 export interface ClientProcessDriver {
   listByNames(names: string[]): Promise<ClientProcessInfo[]>;
+  probeSnapshot?(names: string[]): Promise<ProcessProbeSnapshot>;
+  resolveExecutablePaths?(pids: number[]): Promise<Map<number, string>>;
   requestGracefulClose(pids: number[]): Promise<void>;
   forceKill(pids: number[]): Promise<void>;
-  /** 强杀位于目标客户端专属安装目录树下的全部驻留子进程（如独立拉起的 language_server.exe） */
   forceKillAppDir?(appDir: string): Promise<void>;
   launchExecutable(executablePath: string): Promise<boolean>;
   launchProtocol(uri: string): Promise<boolean>;
-}
-
-function normalizeProcessStem(name: string): string {
-  return name.trim().toLowerCase().replace(/\.exe$/i, "");
-}
-
-function sanitizeWhitelistNames(
-  names: string[] | undefined,
-  platform: NodeJS.Platform,
-): string[] {
-  if (!Array.isArray(names) || names.length === 0) return [];
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of names) {
-    if (typeof raw !== "string") continue;
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const valid =
-      platform === "win32"
-        ? /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}\.exe$/i.test(trimmed)
-        : /^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,63}$/.test(trimmed);
-    if (!valid) continue;
-    if (BANNED_CLIENT_PROCESS_NAMES.has(normalizeProcessStem(trimmed))) continue;
-    const key = platform === "win32" ? trimmed.toLowerCase() : trimmed;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 export function resolvePluginProcessNames(
@@ -93,361 +63,119 @@ export function deriveBaseLaunchUri(manifest?: PluginManifest): string | undefin
   return `${scheme}://`;
 }
 
-export function isWindowsAppsPath(exePath: string): boolean {
-  return /[\\/]windowsapps[\\/]/i.test(exePath);
+const PROBE_CACHE_TTL_MS = 1200;
+const probeStateByDriver = new WeakMap<
+  ClientProcessDriver,
+  {
+    inFlight?: Promise<Map<string, ProcessProbeSnapshot>>;
+    cached?: { at: number; map: Map<string, ProcessProbeSnapshot> };
+    lastGoodByClient: Map<string, ProcessProbeSnapshot>;
+  }
+>();
+
+export function clearProcessSnapshotCache(driver: ClientProcessDriver): void {
+  probeStateByDriver.delete(driver);
 }
 
-/**
- * 校验目录是否为具体的第三方客户端专属安装目录（排除根目录、系统目录、Program Files / Programs 父目录及自身所在目录），
- * 防止强杀目录树时误伤无关系统或宿主机进程。
- */
-export function isSafeAppInstallDir(dirPath: string, platform: NodeJS.Platform = process.platform): boolean {
-  const trimmed = dirPath.trim();
-  if (!trimmed || /[\u0000-\u001f]/.test(trimmed)) return false;
-  const resolved = path.resolve(trimmed);
-  if (platform === "win32") {
-    if (isWindowsAppsPath(resolved)) return false;
-    const norm = resolved.replace(/[\\/]+$/, "").toLowerCase();
-    const parts = norm.split(/[\\/]+/).filter(Boolean);
-    if (parts.length < 3) return false; // 至少 C:\Parent\AppName
-    const selfDir = path.dirname(path.resolve(process.execPath)).replace(/[\\/]+$/, "").toLowerCase();
-    if (norm === selfDir || selfDir.startsWith(`${norm}\\`)) return false;
-    const blocked = new Set([
-      "c:\\windows",
-      "c:\\windows\\system32",
-      "c:\\program files",
-      "c:\\program files (x86)",
-      "c:\\programdata",
-      os.homedir().replace(/[\\/]+$/, "").toLowerCase(),
-      path.join(os.homedir(), "AppData").toLowerCase(),
-      path.join(os.homedir(), "AppData", "Local").toLowerCase(),
-      path.join(os.homedir(), "AppData", "Local", "Programs").toLowerCase(),
-      path.join(os.homedir(), "AppData", "Roaming").toLowerCase(),
-    ]);
-    if (blocked.has(norm)) return false;
-    return true;
+export async function probeAllClientProcessSnapshots(
+  host: PluginHost,
+  driver: ClientProcessDriver,
+  options?: { platform?: NodeJS.Platform; bypassCache?: boolean },
+): Promise<Map<string, ProcessProbeSnapshot>> {
+  const platform = options?.platform ?? process.platform;
+  let tracker = probeStateByDriver.get(driver);
+  if (!tracker) {
+    tracker = { lastGoodByClient: new Map() };
+    probeStateByDriver.set(driver, tracker);
   }
-  const norm = resolved.replace(/\/+$/, "");
-  const parts = norm.split("/").filter(Boolean);
-  if (parts.length < 2) return false;
-  const selfDir = path.dirname(path.resolve(process.execPath)).replace(/\/+$/, "");
-  if (norm === selfDir || selfDir.startsWith(`${norm}/`)) return false;
-  return !new Set(["/usr", "/usr/bin", "/usr/local", "/usr/local/bin", "/bin", "/opt", os.homedir()]).has(norm);
-}
+  const now = Date.now();
+  if (!options?.bypassCache && tracker.cached && now - tracker.cached.at <= PROBE_CACHE_TTL_MS) {
+    return tracker.cached.map;
+  }
+  if (!options?.bypassCache && tracker.inFlight) {
+    return tracker.inFlight;
+  }
 
-function filterSafePids(pids: number[]): number[] {
-  const selfPid = process.pid;
-  const parentPid = process.ppid;
-  const out: number[] = [];
-  const seen = new Set<number>();
-  for (const pid of pids) {
-    if (!Number.isSafeInteger(pid) || pid <= 0) continue;
-    if (pid === selfPid || pid === parentPid) continue;
-    if (seen.has(pid)) continue;
-    seen.add(pid);
-    out.push(pid);
-  }
-  return out;
-}
-
-export function parseWindowsCimProcessJson(
-  stdout: string,
-  allowedNames: string[],
-): ClientProcessInfo[] {
-  const trimmed = stdout.trim();
-  if (!trimmed) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return [];
-  }
-  const items = Array.isArray(parsed) ? parsed : [parsed];
-  const allowedLower = new Set(allowedNames.map((n) => n.toLowerCase()));
-  const selfPid = process.pid;
-  const parentPid = process.ppid;
-  const result: ClientProcessInfo[] = [];
-  const seenPids = new Set<number>();
-  for (const entry of items) {
-    if (!entry || typeof entry !== "object") continue;
-    const rec = entry as Record<string, unknown>;
-    const pid = Number(rec.ProcessId);
-    const name = typeof rec.Name === "string" ? rec.Name.trim() : "";
-    const executablePath =
-      typeof rec.ExecutablePath === "string" && rec.ExecutablePath.trim()
-        ? rec.ExecutablePath.trim()
-        : undefined;
-    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === selfPid || pid === parentPid) {
-      continue;
+  const run = (async () => {
+    const collaborators = host.collaborators();
+    const namesByClient = new Map<string, string[]>();
+    const unionNames = new Set<string>();
+    for (const { id } of collaborators) {
+      const names = resolvePluginProcessNames(host.manifest(id), platform);
+      namesByClient.set(id, names);
+      for (const n of names) unionNames.add(n);
     }
-    if (!name || !allowedLower.has(name.toLowerCase())) continue;
-    if (BANNED_CLIENT_PROCESS_NAMES.has(normalizeProcessStem(name))) continue;
-    if (seenPids.has(pid)) continue;
-    seenPids.add(pid);
-    result.push({ pid, name, executablePath });
+
+    const out = new Map<string, ProcessProbeSnapshot>();
+    if (unionNames.size === 0) {
+      const ts = Date.now();
+      for (const { id } of collaborators) {
+        out.set(id, { state: "stopped", processes: [], observedAt: ts, durationMs: 0 });
+      }
+      return out;
+    }
+
+    let unified: ProcessProbeSnapshot;
+    const started = Date.now();
+    if (driver.probeSnapshot) {
+      unified = await driver.probeSnapshot(Array.from(unionNames));
+    } else {
+      try {
+        const procs = await driver.listByNames(Array.from(unionNames));
+        unified = {
+          state: procs.length > 0 ? "running" : "stopped",
+          processes: procs,
+          observedAt: Date.now(),
+          durationMs: Date.now() - started,
+        };
+      } catch (err) {
+        unified = {
+          state: "unknown",
+          processes: [],
+          observedAt: Date.now(),
+          durationMs: Date.now() - started,
+          errorCode: classifyProbeError(err),
+        };
+      }
+    }
+
+    for (const { id } of collaborators) {
+      const allowed = new Set((namesByClient.get(id) ?? []).map((n) => n.toLowerCase()));
+      if (allowed.size === 0) {
+        out.set(id, { state: "stopped", processes: [], observedAt: unified.observedAt, durationMs: 0 });
+        continue;
+      }
+      if (unified.state === "unknown") {
+        out.set(id, {
+          state: "unknown",
+          processes: [],
+          observedAt: unified.observedAt,
+          durationMs: unified.durationMs,
+          stale: tracker!.lastGoodByClient.has(id) || undefined,
+          errorCode: unified.errorCode ?? "query_failed",
+        });
+        continue;
+      }
+      const matched = unified.processes.filter((p) => allowed.has(p.name.toLowerCase()));
+      const snap: ProcessProbeSnapshot = {
+        state: matched.length > 0 ? "running" : "stopped",
+        processes: matched,
+        observedAt: unified.observedAt,
+        durationMs: unified.durationMs,
+      };
+      tracker!.lastGoodByClient.set(id, snap);
+      out.set(id, snap);
+    }
+    tracker!.cached = { at: Date.now(), map: out };
+    return out;
+  })();
+
+  tracker.inFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (tracker.inFlight === run) tracker.inFlight = undefined;
   }
-  return result;
-}
-
-export function createNoopClientProcessDriver(): ClientProcessDriver {
-  return {
-    async listByNames() {
-      return [];
-    },
-    async requestGracefulClose() {},
-    async forceKill() {},
-    async launchExecutable() {
-      return false;
-    },
-    async launchProtocol() {
-      return false;
-    },
-  };
-}
-
-export function createSystemClientProcessDriver(
-  platform: NodeJS.Platform = process.platform,
-): ClientProcessDriver {
-  return {
-    async listByNames(names: string[]): Promise<ClientProcessInfo[]> {
-      const safeNames = sanitizeWhitelistNames(names, platform);
-      if (safeNames.length === 0) return [];
-      if (platform === "win32") {
-        try {
-          const script = [
-            "$raw = $env:ROAMER_PROBE_NAMES",
-            "if (-not $raw) { exit 0 }",
-            "$targets = @($raw | ConvertFrom-Json | ForEach-Object { $_.ToString().ToLowerInvariant() })",
-            "$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -and ($targets -contains $_.Name.ToLowerInvariant()) } | Select-Object ProcessId, Name, ExecutablePath)",
-            "if ($procs.Count -gt 0) { $procs | ConvertTo-Json -Compress }",
-          ].join("; ");
-          const { stdout } = await execFileAsync(
-            "powershell.exe",
-            ["-NoProfile", "-NonInteractive", "-Command", script],
-            {
-              timeout: 4500,
-              windowsHide: true,
-              env: {
-                ...process.env,
-                ROAMER_PROBE_NAMES: JSON.stringify(safeNames),
-              },
-            },
-          );
-          return parseWindowsCimProcessJson(stdout, safeNames);
-        } catch {
-          return [];
-        }
-      }
-
-      // macOS / Linux: ps -eo pid=,comm=
-      try {
-        const { stdout } = await execFileAsync("ps", ["-eo", "pid=,comm="], {
-          timeout: 3500,
-        });
-        const allowed = new Set(safeNames.map((n) => n.toLowerCase()));
-        const result: ClientProcessInfo[] = [];
-        for (const line of stdout.split(/\r?\n/)) {
-          const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
-          if (!match) continue;
-          const pid = Number(match[1]);
-          const comm = match[2].trim();
-          const base = comm.split("/").pop() || comm;
-          if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid || pid === process.ppid) {
-            continue;
-          }
-          if (!allowed.has(base.toLowerCase())) continue;
-          if (BANNED_CLIENT_PROCESS_NAMES.has(normalizeProcessStem(base))) continue;
-          result.push({ pid, name: base });
-        }
-        return result;
-      } catch {
-        return [];
-      }
-    },
-
-    async requestGracefulClose(pids: number[]): Promise<void> {
-      const safePids = filterSafePids(pids);
-      if (safePids.length === 0) return;
-      if (platform === "win32") {
-        // 先尝试通过 GUI WM_CLOSE 优雅关闭主窗口，再对剩余进程发非强制 taskkill
-        const script = [
-          "$raw = $env:ROAMER_CLOSE_PIDS",
-          "if (-not $raw) { exit 0 }",
-          "$ids = @($raw | ConvertFrom-Json)",
-          "foreach ($id in $ids) { try { $p = Get-Process -Id ([int]$id) -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { $null = $p.CloseMainWindow() } } catch {} }",
-        ].join("; ");
-        await execFileAsync(
-          "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-Command", script],
-          {
-            timeout: 3500,
-            windowsHide: true,
-            env: {
-              ...process.env,
-              ROAMER_CLOSE_PIDS: JSON.stringify(safePids),
-            },
-          },
-        ).catch(() => {});
-        for (const pid of safePids) {
-          await execFileAsync("taskkill", ["/PID", String(pid)], {
-            timeout: 2500,
-            windowsHide: true,
-          }).catch(() => {});
-        }
-        return;
-      }
-
-      for (const pid of safePids) {
-        try {
-          process.kill(pid, "SIGTERM");
-        } catch {
-          // 进程已退出或无权访问
-        }
-      }
-    },
-
-    async forceKill(pids: number[]): Promise<void> {
-      const safePids = filterSafePids(pids);
-      if (safePids.length === 0) return;
-      if (platform === "win32") {
-        // 先整棵进程树强制终结（连带清理 language_server.exe 等后台驻留子进程），再用 Stop-Process 兜底补杀
-        for (const pid of safePids) {
-          await execFileAsync("taskkill", ["/PID", String(pid), "/T", "/F"], {
-            timeout: 3500,
-            windowsHide: true,
-          }).catch(() => {});
-        }
-        const psKill = [
-          "$raw = $env:ROAMER_KILL_PIDS",
-          "if (-not $raw) { exit 0 }",
-          "$ids = @($raw | ConvertFrom-Json)",
-          "foreach ($id in $ids) { try { Stop-Process -Id ([int]$id) -Force -ErrorAction SilentlyContinue } catch {} }",
-        ].join("; ");
-        await execFileAsync(
-          "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-Command", psKill],
-          {
-            timeout: 3500,
-            windowsHide: true,
-            env: {
-              ...process.env,
-              ROAMER_KILL_PIDS: JSON.stringify(safePids),
-            },
-          },
-        ).catch(() => {});
-        return;
-      }
-
-      for (const pid of safePids) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // 进程已退出
-        }
-      }
-    },
-
-    async forceKillAppDir(appDir: string): Promise<void> {
-      if (!isSafeAppInstallDir(appDir, platform)) return;
-      const resolvedDir = path.resolve(appDir).replace(/[\\/]+$/, "");
-      if (platform === "win32") {
-        const prefix = `${resolvedDir}\\`;
-        const bannedList = Array.from(BANNED_CLIENT_PROCESS_NAMES);
-        const script = [
-          "$prefix = $env:ROAMER_KILL_DIR",
-          "$selfPid = [int]$env:ROAMER_SELF_PID",
-          "$parentPid = [int]$env:ROAMER_PARENT_PID",
-          "$banned = @($env:ROAMER_BANNED_NAMES | ConvertFrom-Json)",
-          "if (-not $prefix) { exit 0 }",
-          "$procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, 'OrdinalIgnoreCase') })",
-          "foreach ($p in $procs) {",
-          "  $id = [int]$p.ProcessId",
-          "  if ($id -le 0 -or $id -eq $selfPid -or $id -eq $parentPid) { continue }",
-          "  $stem = ([string]$p.Name).ToLowerInvariant() -replace '\\.exe$',''",
-          "  if ($banned -contains $stem) { continue }",
-          "  try { & taskkill /PID $id /T /F 2>$null | Out-Null } catch {}",
-          "  try { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } catch {}",
-          "}",
-        ].join("; ");
-        await execFileAsync(
-          "powershell.exe",
-          ["-NoProfile", "-NonInteractive", "-Command", script],
-          {
-            timeout: 5000,
-            windowsHide: true,
-            env: {
-              ...process.env,
-              ROAMER_KILL_DIR: prefix,
-              ROAMER_SELF_PID: String(process.pid),
-              ROAMER_PARENT_PID: String(process.ppid),
-              ROAMER_BANNED_NAMES: JSON.stringify(bannedList),
-            },
-          },
-        ).catch(() => {});
-      }
-    },
-
-    async launchExecutable(executablePath: string): Promise<boolean> {
-      const trimmed = executablePath.trim();
-      if (!trimmed || /[\u0000-\u001f]/.test(trimmed)) return false;
-      if (platform === "win32" && isWindowsAppsPath(trimmed)) {
-        return false;
-      }
-      if (!fs.existsSync(trimmed)) return false;
-      try {
-        // 清理可能干扰外部 Electron 客户端启动的环境变量，避免被当成 Node 脚本或污染数据目录
-        const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
-        for (const key of Object.keys(cleanEnv)) {
-          if (
-            key === "ELECTRON_RUN_AS_NODE" ||
-            key === "ELECTRON_NO_ATTACH_CONSOLE" ||
-            key.startsWith("ARCHIVE_") ||
-            key.startsWith("ROAMER_")
-          ) {
-            delete cleanEnv[key];
-          }
-        }
-        const child = spawn(trimmed, [], {
-          detached: true,
-          stdio: "ignore",
-          windowsHide: false,
-          env: cleanEnv,
-        });
-        child.unref();
-        return true;
-      } catch {
-        return false;
-      }
-    },
-
-    async launchProtocol(uri: string): Promise<boolean> {
-      const trimmed = uri.trim();
-      const match = /^([a-z][a-z0-9+.-]{1,31}):\/\/$/i.exec(trimmed);
-      if (!match || BANNED_LAUNCH_SCHEMES.has(match[1].toLowerCase())) {
-        return false;
-      }
-      try {
-        if (platform === "win32") {
-          const child = spawn("explorer.exe", [trimmed], {
-            detached: true,
-            stdio: "ignore",
-            windowsHide: true,
-          });
-          child.unref();
-          return true;
-        }
-        const opener = platform === "darwin" ? "open" : "xdg-open";
-        const child = spawn(opener, [trimmed], {
-          detached: true,
-          stdio: "ignore",
-        });
-        child.unref();
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  };
 }
 
 export async function probeAllClientProcesses(
@@ -455,20 +183,11 @@ export async function probeAllClientProcesses(
   driver: ClientProcessDriver,
   platform: NodeJS.Platform = process.platform,
 ): Promise<Map<string, ClientProcessInfo[]>> {
+  const snaps = await probeAllClientProcessSnapshots(host, driver, { platform });
   const map = new Map<string, ClientProcessInfo[]>();
-  const collaborators = host.collaborators();
-  await Promise.all(
-    collaborators.map(async ({ id }) => {
-      const manifest = host.manifest(id);
-      const names = resolvePluginProcessNames(manifest, platform);
-      if (names.length === 0) {
-        map.set(id, []);
-        return;
-      }
-      const list = await driver.listByNames(names).catch(() => []);
-      map.set(id, list);
-    }),
-  );
+  for (const [id, snap] of snaps.entries()) {
+    map.set(id, snap.processes);
+  }
   return map;
 }
 
@@ -481,6 +200,7 @@ export async function probeClientProcesses(
   canRestartClient: boolean;
   displayName: string;
   processes: ClientProcessInfo[];
+  probeState: ProcessProbeSnapshot["state"];
 }> {
   const manifest = host.manifest(harness);
   const displayName = manifest?.clientProcess?.displayName || manifest?.name || harness;
@@ -490,10 +210,23 @@ export async function probeClientProcesses(
     host.hasPermission(harness, "edit_client_config") &&
     names.length > 0;
   if (!canRestartClient) {
-    return { canRestartClient: false, displayName, processes: [] };
+    return { canRestartClient: false, displayName, processes: [], probeState: "stopped" };
   }
-  const processes = await driver.listByNames(names).catch(() => []);
-  return { canRestartClient, displayName, processes };
+  if (driver.probeSnapshot) {
+    const snap = await driver.probeSnapshot(names);
+    return { canRestartClient, displayName, processes: snap.processes, probeState: snap.state };
+  }
+  try {
+    const processes = await driver.listByNames(names);
+    return {
+      canRestartClient,
+      displayName,
+      processes,
+      probeState: processes.length > 0 ? "running" : "stopped",
+    };
+  } catch {
+    return { canRestartClient, displayName, processes: [], probeState: "unknown" };
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -513,7 +246,7 @@ export interface RestartClientOptions {
   harness: Harness;
   driver: ClientProcessDriver;
   confirmed: boolean;
-  /** 用户确认后跳过优雅等待，直接强杀全部目标进程树（用于托盘驻留且拒绝热重载的客户端） */
+  /** 用户确认后跳过优雅等待，直接强杀全部目标进程树 */
   immediateForce?: boolean;
   forceAfterTimeout?: boolean;
   resyncConfig?: boolean;
@@ -522,7 +255,6 @@ export interface RestartClientOptions {
   pollIntervalMs?: number;
   platform?: NodeJS.Platform;
   resyncFn?: () => Promise<{ backups: string[] }>;
-  /** 目标客户端旧进程全部退出后、重新拉起前触发（用于驱逐旧进程遗留的内存会话） */
   onTerminated?: () => Promise<void> | void;
   inspectFn: (context?: { terminated: boolean; relaunched: boolean }) => Promise<Record<Harness, ClientConnectionStatus>>;
 }
@@ -560,13 +292,39 @@ export async function restartClientSafely(
   }
 
   const reloadPolicy = manifest.clientProcess?.reloadPolicy;
-  const effectiveImmediateForce =
-    immediateForce ?? (reloadPolicy?.terminateMode === "immediate_force");
+  const effectiveImmediateForce = immediateForce === true;
   const allowSweepInstallDir = reloadPolicy?.sweepInstallDir !== false;
 
   const label = manifest.clientProcess?.displayName || manifest.name || harness;
-  const initialProcs = await driver.listByNames(processNames);
+  let initialProcs: ClientProcessInfo[];
+  if (driver.probeSnapshot) {
+    const snap = await driver.probeSnapshot(processNames);
+    if (snap.state === "unknown") {
+      return {
+        ok: false,
+        harness,
+        closedPids: [],
+        forcedPids: [],
+        stillRunningPids: [],
+        resynced: false,
+        relaunched: false,
+        relaunchMethod: "none",
+        message: `无法确认 ${label} 当前进程状态（探测超时或受限），为避免误操作已中止重启。`,
+        clients: await inspectFn({ terminated: false, relaunched: false }),
+      };
+    }
+    initialProcs = snap.processes;
+  } else {
+    initialProcs = await driver.listByNames(processNames);
+  }
   const initialPids = filterSafePids(initialProcs.map((p) => p.pid));
+  if (initialPids.length > 0 && !initialProcs.some((p) => p.executablePath) && driver.resolveExecutablePaths) {
+    const exeByPid = await driver.resolveExecutablePaths(initialPids);
+    initialProcs = initialProcs.map((p) => ({
+      ...p,
+      executablePath: p.executablePath || exeByPid.get(p.pid),
+    }));
+  }
   const launchExePath = pickBestExecutablePath(initialProcs);
   const baseUri = deriveBaseLaunchUri(manifest);
 
@@ -574,9 +332,21 @@ export async function restartClientSafely(
   const forcedPids: number[] = [];
   let remaining = initialProcs;
 
+  const pollRemaining = async (): Promise<{ ok: boolean; procs: ClientProcessInfo[] }> => {
+    if (driver.probeSnapshot) {
+      const snap = await driver.probeSnapshot(processNames);
+      if (snap.state === "unknown") return { ok: false, procs: remaining };
+      return { ok: true, procs: snap.processes };
+    }
+    try {
+      return { ok: true, procs: await driver.listByNames(processNames) };
+    } catch {
+      return { ok: false, procs: remaining };
+    }
+  };
+
   if (initialPids.length > 0) {
     if (effectiveImmediateForce) {
-      // 按插件声明或用户授权跳过优雅等待，先杀目标进程树，并仅在插件允许 sweepInstallDir 时清扫同安装目录驻留后台进程
       const appInstallDir =
         allowSweepInstallDir &&
         launchExePath &&
@@ -594,8 +364,9 @@ export async function restartClientSafely(
         const passUntil = Math.min(forceDeadline, Date.now() + (pass === 0 ? 1200 : 800));
         while (Date.now() < passUntil) {
           await sleep(Math.min(pollIntervalMs, Math.max(20, passUntil - Date.now())));
-          remaining = await driver.listByNames(processNames);
-          if (remaining.length === 0) break;
+          const polled = await pollRemaining();
+          remaining = polled.procs;
+          if (polled.ok && remaining.length === 0) break;
         }
         const stillIds = new Set(remaining.map((p) => p.pid));
         for (const pid of toKill) {
@@ -604,7 +375,6 @@ export async function restartClientSafely(
         if (remaining.length === 0) break;
         toKill = filterSafePids(remaining.map((p) => p.pid));
       }
-      // 进程名清零后再扫一次安装目录，确保脱离父进程的 sidecar（如 language_server.exe）彻底清理
       if (remaining.length === 0 && appInstallDir && driver.forceKillAppDir) {
         await driver.forceKillAppDir(appInstallDir);
       }
@@ -628,8 +398,9 @@ export async function restartClientSafely(
       const deadline = Date.now() + Math.max(200, gracefulTimeoutMs);
       while (Date.now() < deadline) {
         await sleep(Math.min(pollIntervalMs, Math.max(20, deadline - Date.now())));
-        remaining = await driver.listByNames(processNames);
-        if (remaining.length === 0) break;
+        const polled = await pollRemaining();
+        remaining = polled.procs;
+        if (polled.ok && remaining.length === 0) break;
       }
       const stillIds = new Set(remaining.map((p) => p.pid));
       for (const pid of initialPids) {
@@ -648,7 +419,7 @@ export async function restartClientSafely(
             resynced: false,
             relaunched: false,
             relaunchMethod: "none",
-            message: `${label} 在等待期内仍未完全退出，可能存在未保存内容或运行中任务。请手动关闭后重试，或勾选「超时后允许强制结束残留后台进程」后再试。`,
+            message: `${label} 在等待期内仍未完全退出，可能存在未保存内容或运行中任务。请手动关闭后重试，或确认强制结束残留后台进程。`,
             clients: await inspectFn({ terminated: false, relaunched: false }),
           };
         }
@@ -656,8 +427,9 @@ export async function restartClientSafely(
         const forceDeadline = Date.now() + 2500;
         while (Date.now() < forceDeadline) {
           await sleep(Math.min(pollIntervalMs, Math.max(20, forceDeadline - Date.now())));
-          remaining = await driver.listByNames(processNames);
-          if (remaining.length === 0) break;
+          const polled = await pollRemaining();
+          remaining = polled.procs;
+          if (polled.ok && remaining.length === 0) break;
         }
         const afterForceIds = new Set(remaining.map((p) => p.pid));
         for (const pid of remPids) {
@@ -694,7 +466,6 @@ export async function restartClientSafely(
   let relaunched = false;
   let relaunchMethod: ClientRestartResult["relaunchMethod"] = "none";
   if (relaunch) {
-    // 刚结束目标进程时短暂等待系统释放单实例互斥锁，避免重新拉起被 Windows 吞掉
     if (closedPids.length + forcedPids.length > 0) {
       await sleep(300);
     }

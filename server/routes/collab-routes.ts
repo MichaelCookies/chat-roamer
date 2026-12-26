@@ -1,9 +1,17 @@
+import { randomUUID } from "node:crypto";
 import type http from "node:http";
 import { ConfigFileLockError } from "../../core/config-patcher";
+import { deriveTopbarConnectionSummary } from "../../shared/client-connection";
 import { isPendingMail } from "../../shared/mail-status";
-import type { ActiveTaskProbe, ClientFileLockDetails, ContextMail, Harness } from "../../shared/types";
+import type {
+  ActiveTaskProbe,
+  ClientFileLockDetails,
+  ClientReconnectResult,
+  ContextMail,
+  Harness,
+} from "../../shared/types";
 import {
-  probeAllClientProcesses,
+  probeAllClientProcessSnapshots,
   probeClientProcesses,
   restartClientSafely,
   type ClientProcessDriver,
@@ -56,47 +64,34 @@ function resolveClientRestartGraceMs(ctx: CollabRouteContext, client: string): n
   return typeof configured === "number" && configured >= 1000 ? configured : DEFAULT_CLIENT_RESTART_GRACE_MS;
 }
 
-function isClientReadySignalMet(
-  ctx: CollabRouteContext,
-  client: string,
-  activeClientIds: ReadonlySet<string>,
-  loadedToolsByClient: ReadonlyMap<string, number>,
-): boolean {
-  if (!activeClientIds.has(client)) return false;
-  const readySignal = ctx.registry.pluginHost.manifest(client)?.clientProcess?.reloadPolicy?.readySignal;
-  if (readySignal === "tools_list") {
-    return loadedToolsByClient.has(client);
-  }
-  return true;
-}
-
-async function inspectLiveClients(ctx: CollabRouteContext) {
+async function inspectLiveClients(ctx: CollabRouteContext, options?: { bypassProbeCache?: boolean }) {
   await ctx.waitStartupSync();
-  const activeClientIds = ctx.mcpGateway.getActiveClientHarnesses();
-  const loadedToolsByClient = ctx.mcpGateway.getLoadedToolsByClient();
-  if (ctx.restartingUntilByClient) {
-    const now = Date.now();
-    for (const [id, until] of ctx.restartingUntilByClient.entries()) {
-      if (isClientReadySignalMet(ctx, id, activeClientIds, loadedToolsByClient) || until <= now) {
-        ctx.restartingUntilByClient.delete(id);
-      }
-    }
-  }
-  const runningProcessesByClient = await probeAllClientProcesses(
+  const processSnapshotsByClient = await probeAllClientProcessSnapshots(
     ctx.registry.pluginHost,
     ctx.clientProcessDriver,
+    { bypassCache: options?.bypassProbeCache },
   );
-  return inspectClientConnections(ctx.userHome, ctx.registry.pluginHost, {
+  const mcpStatus = ctx.mcpGateway.getStatus(ctx.baseUrl);
+  const clients = await inspectClientConnections(ctx.userHome, ctx.registry.pluginHost, {
+    mcpEnabled: mcpStatus.config.enabled,
+    serverInstanceId: ctx.mcpGateway.sessionTracker.serverInstanceId,
     expectedEndpoint: `${ctx.baseUrl}/mcp`,
     expectedLaunch: ctx.launch,
-    activeClientIds,
-    loadedToolsByClient,
-    staleSessionClientIds: ctx.mcpGateway.getStaleSessionClientHarnesses(),
-    runningProcessesByClient,
+    evaluateSession: (clientId, evalOpts) => ctx.mcpGateway.evaluateClientSession(clientId, evalOpts),
+    processSnapshotsByClient,
     autoSyncedClients: ctx.startupSyncState.syncedClients,
     startupLockErrors: ctx.startupSyncState.lockErrors,
     restartingUntilByClient: ctx.restartingUntilByClient,
   });
+  if (ctx.restartingUntilByClient) {
+    const now = Date.now();
+    for (const [id, until] of ctx.restartingUntilByClient.entries()) {
+      if (clients[id]?.viewStatus === "ready" || until <= now) {
+        ctx.restartingUntilByClient.delete(id);
+      }
+    }
+  }
+  return clients;
 }
 
 async function buildLockErrorPayload(
@@ -123,11 +118,25 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
   const { pathname, server, port, baseUrl, registry, mcpGateway, mailbox, url, res } = ctx;
   if (pathname === "/api/clients/status") {
     const address = server.address();
-    const cfg = mcpGateway.getStatus(baseUrl).config;
+    const mcpStatus = mcpGateway.getStatus(baseUrl);
+    const cfg = mcpStatus.config;
+    const bypassProbeCache = url.searchParams.get("recheck") === "1";
+    const clients = await inspectLiveClients(ctx, { bypassProbeCache });
+    const topbar = deriveTopbarConnectionSummary({
+      mcpEnabled: cfg.enabled,
+      effectiveSourceCount: mcpStatus.effectiveSources.length,
+      clients,
+      resolveDisplayName: (h) =>
+        registry.pluginHost.manifest(h)?.clientProcess?.displayName ||
+        registry.pluginHost.manifest(h)?.name ||
+        h,
+    });
     sendJson(res, 200, {
-      clients: await inspectLiveClients(ctx),
+      clients,
       activePort: address && typeof address === "object" ? address.port : port,
       preferredPort: cfg.preferredPort,
+      serverInstanceId: mcpGateway.sessionTracker.serverInstanceId,
+      topbar,
     });
     return true;
   }
@@ -219,6 +228,8 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
       registry,
       cli,
       allowAutoWake,
+      isTaskRunning: (mailId) =>
+        mcpGateway.cli.isRunning(mailId) || mcpGateway.createCli.isRunning(mailId),
     });
     sendJson(res, 200, {
       items,
@@ -279,8 +290,10 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const endpoint = `${baseUrl}/mcp`;
       try {
         if (action === "uninstall") {
-          ctx.mcpGateway.evictClientSessions(client);
+          ctx.mcpGateway.revokeClient(client);
           ctx.restartingUntilByClient?.delete(client);
+        } else {
+          ctx.mcpGateway.unrevokeClient(client);
         }
         const result = await connectClientGlobal(
           client,
@@ -290,12 +303,89 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           userHome,
           registry.pluginHost,
           ctx.mcpGateway.getActiveClientHarnesses(),
+          undefined,
+          action === "install" ? { clearDisabled: true } : undefined,
         );
         ctx.startupSyncState.lockErrors.delete(client);
         sendJson(res, 200, {
-          clients: await inspectLiveClients(ctx),
+          clients: await inspectLiveClients(ctx, { bypassProbeCache: true }),
           backups: result.backups,
         });
+      } catch (err) {
+        if (err instanceof ConfigFileLockError) {
+          const lockError = await buildLockErrorPayload(ctx, client, err);
+          sendJson(res, 409, {
+            error: lockError.message,
+            code: lockError.code,
+            lockError,
+          });
+          return true;
+        }
+        throw err;
+      }
+    } else if (pathname === "/api/clients/reconnect") {
+      const client = harness(body.harness, registry.pluginHost);
+      const manifest = registry.pluginHost.manifest(client);
+      const label = manifest?.clientProcess?.displayName || manifest?.name || client;
+      const endpoint = `${baseUrl}/mcp`;
+      ctx.mcpGateway.unrevokeClient(client);
+      try {
+        const snapshot = await inspectLiveClients(ctx, { bypassProbeCache: true });
+        const current = snapshot[client];
+        if (current?.viewStatus === "ready") {
+          const out: ClientReconnectResult = {
+            ok: true,
+            harness: client,
+            stage: "already_ready",
+            message: `${label} 已完成连接并同步工具。`,
+            clients: snapshot,
+          };
+          sendJson(res, 200, out);
+          return true;
+        }
+        if (current?.hasLiveSession) {
+          const notified = ctx.mcpGateway.notifyClientToolsChanged(client);
+          if (notified > 0) {
+            const nextClients = await inspectLiveClients(ctx);
+            const out: ClientReconnectResult = {
+              ok: true,
+              harness: client,
+              stage: "session_notified",
+              message: `已通知 ${label} 刷新工具列表，正在等待确认…`,
+              clients: nextClients,
+            };
+            sendJson(res, 200, out);
+            return true;
+          }
+        }
+        await connectClientGlobal(
+          client,
+          launch,
+          endpoint,
+          "install",
+          userHome,
+          registry.pluginHost,
+          undefined,
+          undefined,
+          { reloadNonce: randomUUID(), clearDisabled: true },
+        );
+        ctx.startupSyncState.lockErrors.delete(client);
+        clearClientFailure(launch.dataDir, client);
+        const graceMs = Math.min(15_000, resolveClientRestartGraceMs(ctx, client));
+        ctx.restartingUntilByClient?.set(client, Date.now() + graceMs);
+        const nextClients = await inspectLiveClients(ctx);
+        const reloadMode = manifest?.clientProcess?.reloadPolicy?.serverReloadMode;
+        const out: ClientReconnectResult = {
+          ok: true,
+          harness: client,
+          stage: reloadMode === "config_change" ? "config_reloaded" : "manual_required",
+          message:
+            reloadMode === "config_change"
+              ? `已向 ${label} 发送免重启重载信号，正在等待建立连接…`
+              : `已刷新 ${label} 接入配置；若未自动连上，可在 ${label} 内重载 MCP 服务或重启软件。`,
+          clients: nextClients,
+        };
+        sendJson(res, 200, out);
       } catch (err) {
         if (err instanceof ConfigFileLockError) {
           const lockError = await buildLockErrorPayload(ctx, client, err);
@@ -317,7 +407,12 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const immediateForce =
         typeof body.immediateForce === "boolean" ? body.immediateForce : undefined;
       const forceAfterTimeout = body.forceAfterTimeout === true;
-      const resyncConfig = body.resyncConfig !== false;
+      const resyncAction: "install" | "uninstall" | "none" =
+        body.resyncAction === "uninstall"
+          ? "uninstall"
+          : body.resyncConfig === false || body.resyncAction === "none"
+            ? "none"
+            : "install";
       const relaunch = body.relaunch !== false;
       const endpoint = `${baseUrl}/mcp`;
       try {
@@ -328,12 +423,32 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           confirmed: true,
           immediateForce,
           forceAfterTimeout,
-          resyncConfig,
+          resyncConfig: resyncAction !== "none",
           relaunch,
           onTerminated: () => {
-            ctx.mcpGateway.evictClientSessions(client);
+            if (resyncAction === "uninstall") {
+              ctx.mcpGateway.revokeClient(client);
+            } else {
+              ctx.mcpGateway.evictClientSessions(client);
+            }
           },
           resyncFn: async () => {
+            if (resyncAction === "uninstall") {
+              ctx.mcpGateway.revokeClient(client);
+              const syncOut = await connectClientGlobal(
+                client,
+                launch,
+                endpoint,
+                "uninstall",
+                userHome,
+                registry.pluginHost,
+                ctx.mcpGateway.getActiveClientHarnesses(),
+              );
+              ctx.startupSyncState.lockErrors.delete(client);
+              clearClientFailure(launch.dataDir, client);
+              return { backups: syncOut.backups };
+            }
+            ctx.mcpGateway.unrevokeClient(client);
             const syncOut = await connectClientGlobal(
               client,
               launch,
@@ -342,19 +457,23 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
               userHome,
               registry.pluginHost,
               ctx.mcpGateway.getActiveClientHarnesses(),
+              undefined,
+              { clearDisabled: true },
             );
             ctx.startupSyncState.lockErrors.delete(client);
             clearClientFailure(launch.dataDir, client);
             return { backups: syncOut.backups };
           },
           inspectFn: async (state) => {
-            if (relaunch && state?.relaunched) {
+            if (relaunch && state?.relaunched && resyncAction !== "uninstall") {
               ctx.restartingUntilByClient?.set(
                 client,
                 Date.now() + resolveClientRestartGraceMs(ctx, client),
               );
+            } else {
+              ctx.restartingUntilByClient?.delete(client);
             }
-            return inspectLiveClients(ctx);
+            return inspectLiveClients(ctx, { bypassProbeCache: true });
           },
         });
         if (!result.ok) {
@@ -381,7 +500,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const manifest = registry.pluginHost.manifest(client);
       const label = manifest?.clientProcess?.displayName || manifest?.name || client;
       try {
-        ctx.mcpGateway.evictClientSessions(client);
+        ctx.mcpGateway.revokeClient(client);
         const result = await declineClientRestartAndCleanup(
           client,
           launch,
@@ -398,7 +517,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           harness: client,
           cleaned: true,
           message: `已断开并清除 ${label} 的全部 MCP 连接配置。`,
-          clients: await inspectLiveClients(ctx),
+          clients: await inspectLiveClients(ctx, { bypassProbeCache: true }),
           backups: result.backups,
         });
       } catch (err) {
@@ -437,7 +556,11 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         ),
       );
     } else if (pathname === "/api/mailbox/cancel") {
-      sendJson(res, 200, await mailbox.cancel(String(body.id)));
+      sendJson(
+        res,
+        200,
+        await mailbox.cancel(String(body.id), (mailId) => ctx.mcpGateway.abortRunningTask(mailId)),
+      );
     } else if (pathname === "/api/mailbox/resolve-review") {
       const action = body.action;
       if (action !== "done" && action !== "cancel") {

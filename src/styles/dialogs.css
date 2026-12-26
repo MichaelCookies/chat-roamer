@@ -262,21 +262,25 @@
       transparent
     );
   }
-  html[data-settings-layout="grouped"] .settings-group > .settings-row {
+  html[data-settings-layout="grouped"] .settings-group > .settings-row,
+  html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item > .settings-row {
     border: 0;
     border-radius: 0;
     background-color: transparent;
     min-height: 58px;
     padding: 12px 18px;
   }
-  html[data-settings-layout="grouped"] .settings-group > .settings-row + .settings-row {
+  html[data-settings-layout="grouped"] .settings-group > .settings-row + .settings-row,
+  html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item + .assistant-connect-item {
     border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
   }
-  html[data-settings-layout="grouped"] .settings-group > .settings-row:first-child {
+  html[data-settings-layout="grouped"] .settings-group > .settings-row:first-child,
+  html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item:first-child > .settings-row {
     border-top-left-radius: var(--m3-flyout-radius);
     border-top-right-radius: var(--m3-flyout-radius);
   }
-  html[data-settings-layout="grouped"] .settings-group > .settings-row:last-child {
+  html[data-settings-layout="grouped"] .settings-group > .settings-row:last-child,
+  html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item:last-child > .settings-row:last-child {
     border-bottom-left-radius: var(--m3-flyout-radius);
     border-bottom-right-radius: var(--m3-flyout-radius);
   }
@@ -296,6 +300,32 @@
     align-items: center;
     gap: 10px;
     flex-shrink: 0;
+  }
+  .assistant-connect-item {
+    display: grid;
+    gap: 6px;
+  }
+  html[data-settings-layout="grouped"] .assistant-connect-item {
+    gap: 0;
+  }
+  .assistant-connect-diag {
+    padding: 10px 12px;
+    margin-inline-start: 26px;
+    display: grid;
+    gap: 5px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--m3-on-surface-variant);
+  }
+  html[data-settings-layout="grouped"] .assistant-connect-diag {
+    margin: 0 18px 12px 44px;
+  }
+  .assistant-connect-diag-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   .assistant-btn-slot {
     min-width: 88px;

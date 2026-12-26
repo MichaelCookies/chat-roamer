@@ -159,7 +159,9 @@ const connectionIssues = computed(() => {
   const missingAutoWake = preferZeroSwitch.value && !mcp?.allowAutoWake;
   const missingTools = REQUIRED_MCP_TOOLS.filter((t) => !mcp?.enabledTools.includes(t));
   const missingSources = requiredSources.value.filter((s) => !mcp?.exposedSources.includes(s));
-  const disconnectedClients = requiredSources.value.filter((s) => !clients?.[s]?.connected);
+  const disconnectedClients = requiredSources.value.filter(
+    (s) => !(clients?.[s]?.configured ?? clients?.[s]?.connected),
+  );
   return {
     hasAny: missingMcp || missingAutoWake || missingTools.length > 0 || missingSources.length > 0 || disconnectedClients.length > 0,
     missingMcp, missingAutoWake, missingTools, missingSources, disconnectedClients,

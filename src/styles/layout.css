@@ -663,25 +663,50 @@
       color var(--m3-motion-effect-fast-duration)
         var(--m3-motion-effect-fast);
   }
-  .header-mcp-btn.is-off {
+  .header-mcp-btn.is-off,
+  .header-mcp-btn.is-idle {
     background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
     color: var(--m3-on-surface-variant);
   }
-  .header-mcp-btn.is-off:hover {
+  .header-mcp-btn.is-off:hover,
+  .header-mcp-btn.is-idle:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
     color: var(--m3-on-surface);
   }
-  .header-mcp-btn.is-off:active {
+  .header-mcp-btn.is-off:active,
+  .header-mcp-btn.is-idle:active {
     background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
   }
-  [data-theme-variant="dark"] .header-mcp-btn.is-off {
+  [data-theme-variant="dark"] .header-mcp-btn.is-off,
+  [data-theme-variant="dark"] .header-mcp-btn.is-idle {
     background-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
   }
-  [data-theme-variant="dark"] .header-mcp-btn.is-off:hover {
+  [data-theme-variant="dark"] .header-mcp-btn.is-off:hover,
+  [data-theme-variant="dark"] .header-mcp-btn.is-idle:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
   }
-  [data-theme-variant="dark"] .header-mcp-btn.is-off:active {
+  [data-theme-variant="dark"] .header-mcp-btn.is-off:active,
+  [data-theme-variant="dark"] .header-mcp-btn.is-idle:active {
     background-color: color-mix(in srgb, var(--m3-on-surface) 20%, transparent);
+  }
+  .header-mcp-btn.is-preparing {
+    background-color: color-mix(in srgb, var(--m3-primary) 13%, transparent);
+    color: var(--m3-primary);
+  }
+  .header-mcp-btn.is-preparing:hover {
+    background-color: color-mix(in srgb, var(--m3-primary) 20%, transparent);
+  }
+  .header-mcp-btn.is-preparing:active {
+    background-color: color-mix(in srgb, var(--m3-primary) 26%, transparent);
+  }
+  [data-theme-variant="dark"] .header-mcp-btn.is-preparing {
+    background-color: color-mix(in srgb, var(--m3-primary) 18%, transparent);
+  }
+  [data-theme-variant="dark"] .header-mcp-btn.is-preparing:hover {
+    background-color: color-mix(in srgb, var(--m3-primary) 25%, transparent);
+  }
+  [data-theme-variant="dark"] .header-mcp-btn.is-preparing:active {
+    background-color: color-mix(in srgb, var(--m3-primary) 31%, transparent);
   }
   .header-mcp-btn.is-on {
     background-color: color-mix(in srgb, var(--m3-success) 13%, transparent);

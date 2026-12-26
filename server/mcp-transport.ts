@@ -20,8 +20,16 @@ export interface JsonRpcResponse {
 
 export type McpTransportKind = "streamable-http" | "sse" | "stdio-bridge";
 
+export interface McpRequestMeta {
+  clientHint?: string;
+  bridgeInstanceId?: string;
+  bridgeVersion?: string;
+  requestId?: string;
+}
+
 export interface McpHttpTransportContext {
   isEnabled: () => boolean;
+  isClientRevoked?: (clientHint?: string) => boolean;
   hasSession: (sessionId: string) => boolean;
   closeSession: (sessionId: string) => void;
   getLatestSseClient: (sessionId: string) => http.ServerResponse | undefined;
@@ -33,6 +41,8 @@ export interface McpHttpTransportContext {
     options?: {
       clientName?: string;
       clientHint?: string;
+      bridgeInstanceId?: string;
+      bridgeVersion?: string;
       defaultClientName?: string;
       clientVersion?: string;
       incrementCall?: boolean;
@@ -51,15 +61,29 @@ export interface McpHttpTransportContext {
     transport: McpTransportKind,
     fallbackClientName: string,
     signal?: AbortSignal,
-    clientHint?: string,
+    meta?: McpRequestMeta,
   ) => Promise<JsonRpcResponse | null>;
 }
 
 const CLIENT_HINT_RE = /^[a-z][a-z0-9_-]{0,63}$/;
+const SAFE_TOKEN_RE = /^[A-Za-z0-9._:-]{1,96}$/;
 
 export function parseMcpClientHint(req: http.IncomingMessage): string | undefined {
   const raw = String(req.headers["x-mcp-client"] || "").trim().toLowerCase();
   return CLIENT_HINT_RE.test(raw) ? raw : undefined;
+}
+
+export function parseMcpRequestMeta(req: http.IncomingMessage): McpRequestMeta {
+  const clientHint = parseMcpClientHint(req);
+  const rawBridgeId = String(req.headers["x-mcp-bridge-id"] || "").trim();
+  const rawBridgeVer = String(req.headers["x-mcp-bridge-version"] || "").trim();
+  const rawReqId = String(req.headers["x-mcp-request-id"] || "").trim();
+  return {
+    clientHint,
+    bridgeInstanceId: SAFE_TOKEN_RE.test(rawBridgeId) ? rawBridgeId : undefined,
+    bridgeVersion: SAFE_TOKEN_RE.test(rawBridgeVer) ? rawBridgeVer : undefined,
+    requestId: SAFE_TOKEN_RE.test(rawReqId) ? rawReqId : undefined,
+  };
 }
 
 export function detectMcpTransport(req: http.IncomingMessage, pathname: string): McpTransportKind {
@@ -162,7 +186,7 @@ async function handleLegacySsePost(
   url: URL,
   fallbackClientName: string,
   corsHeaders: Record<string, string>,
-  clientHint?: string,
+  meta?: McpRequestMeta,
 ): Promise<boolean> {
   const sessionId = String(url.searchParams.get("sessionId") || req.headers["mcp-session-id"] || "").trim();
   const sseRes = sessionId ? ctx.getLatestSseClient(sessionId) : undefined;
@@ -198,7 +222,7 @@ async function handleLegacySsePost(
   sseRes.once("finish", abort);
   try {
     if (!rpcAbort.signal.aborted) {
-      const rpcResp = await ctx.executeRpcRequest(parsed, sessionId, "sse", fallbackClientName, rpcAbort.signal, clientHint);
+      const rpcResp = await ctx.executeRpcRequest(parsed, sessionId, "sse", fallbackClientName, rpcAbort.signal, meta);
       if (rpcResp && !rpcAbort.signal.aborted) {
         ctx.writeSse(sseRes, `event: message\ndata: ${JSON.stringify(rpcResp)}\n\n`);
       }
@@ -242,7 +266,7 @@ async function handleStreamablePost(
   transport: McpTransportKind,
   fallbackClientName: string,
   corsHeaders: Record<string, string>,
-  clientHint?: string,
+  meta?: McpRequestMeta,
 ): Promise<boolean> {
   const raw = await readRawBody(req);
   let parsed: unknown;
@@ -298,7 +322,7 @@ async function handleStreamablePost(
             transport,
             fallbackClientName,
             rpcAbort.signal,
-            clientHint,
+            meta,
           );
           if (resp) responses.push(resp);
         }
@@ -333,7 +357,7 @@ async function handleStreamablePost(
       transport,
       fallbackClientName,
       rpcAbort.signal,
-      clientHint,
+      meta,
     );
     if (rpcAbort.signal.aborted) return true;
     if (!resp) {
@@ -391,7 +415,8 @@ export async function handleMcpHttpRequest(
   }
 
   const transport = detectMcpTransport(req, pathname);
-  const clientHint = parseMcpClientHint(req);
+  const meta = parseMcpRequestMeta(req);
+  const clientHint = meta.clientHint;
   const ua = String(req.headers["user-agent"] || "").trim();
   const fallbackClientName =
     clientHint ??
@@ -405,6 +430,24 @@ export async function handleMcpHttpRequest(
     return handleDisabledGateway(ctx, req, res, url, method, transport, fallbackClientName, corsHeaders);
   }
 
+  if (transport === "stdio-bridge" && ctx.isClientRevoked?.(clientHint)) {
+    sendMcpJson(
+      res,
+      410,
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32004,
+          message: "该客户端自动连接已由用户在主程序中主动断开。",
+        },
+      },
+      corsHeaders,
+      { "X-Mcp-Bridge-Revoked": "1" },
+    );
+    return true;
+  }
+
   // Legacy HTTP + SSE: GET /mcp/sse
   if (pathname === "/mcp/sse" && method === "GET") {
     const sessionId = crypto.randomUUID();
@@ -415,14 +458,20 @@ export async function handleMcpHttpRequest(
       ...corsHeaders,
     });
     ctx.addSseClient(sessionId, res);
-    ctx.touchSession(sessionId, "sse", { defaultClientName: fallbackClientName, clientHint, activeStream: true });
+    ctx.touchSession(sessionId, "sse", {
+      defaultClientName: fallbackClientName,
+      clientHint,
+      bridgeInstanceId: meta.bridgeInstanceId,
+      bridgeVersion: meta.bridgeVersion,
+      activeStream: true,
+    });
     ctx.writeSse(res, `event: endpoint\ndata: /mcp/messages?sessionId=${encodeURIComponent(sessionId)}\n\n`);
     return true;
   }
 
   // Legacy HTTP + SSE: POST /mcp/messages?sessionId=...
   if (pathname === "/mcp/messages" && method === "POST") {
-    return handleLegacySsePost(ctx, req, res, url, fallbackClientName, corsHeaders, clientHint);
+    return handleLegacySsePost(ctx, req, res, url, fallbackClientName, corsHeaders, meta);
   }
 
   // Streamable HTTP: GET /mcp (optional server-initiated SSE notification stream)
@@ -450,14 +499,20 @@ export async function handleMcpHttpRequest(
       ...corsHeaders,
     });
     ctx.addSseClient(sessionId, res);
-    ctx.touchSession(sessionId, transport, { defaultClientName: fallbackClientName, clientHint, activeStream: true });
+    ctx.touchSession(sessionId, transport, {
+      defaultClientName: fallbackClientName,
+      clientHint,
+      bridgeInstanceId: meta.bridgeInstanceId,
+      bridgeVersion: meta.bridgeVersion,
+      activeStream: true,
+    });
     ctx.writeSse(res, ": connected\n\n");
     return true;
   }
 
   // Streamable HTTP: POST /mcp
   if (pathname === "/mcp" && method === "POST") {
-    return handleStreamablePost(ctx, req, res, transport, fallbackClientName, corsHeaders, clientHint);
+    return handleStreamablePost(ctx, req, res, transport, fallbackClientName, corsHeaders, meta);
   }
 
   sendMcpJson(res, 405, { error: "Method Not Allowed" }, corsHeaders);

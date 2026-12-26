@@ -504,7 +504,8 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
     const res = await connectClientGlobal(client, launch, endpoint1, "install", home);
     assert.equal(res.clients[client].hookConnected, true);
     assert.equal(res.clients[client].mcpConnected, true);
-    assert.equal(res.clients[client].connected, true);
+    assert.equal(res.clients[client].configured, true);
+    assert.equal(res.clients[client].connected, false, "仅写入配置无活跃会话时 connected 必须为 false");
   }
 
   assert.match(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /\[mcp_servers\.chat-roamer\]/);
@@ -549,9 +550,10 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
     endpoint2,
   );
 
-  // 卸载全部客户端后状态回落为未连接，且保留无关键值
+  // 卸载全部客户端后配置与连接状态均回落为 false，且保留无关键值
   for (const client of ["codex", "claude", "antigravity"] as const) {
     const res = await connectClientGlobal(client, launch, endpoint2, "uninstall", home);
+    assert.equal(res.clients[client].configured, false);
     assert.equal(res.clients[client].connected, false);
   }
   assert.doesNotMatch(fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8"), /chat-roamer/);
@@ -656,7 +658,8 @@ test("HTTP 接口 /api/clients/status、/api/clients/connect 与 /api/system/act
   });
   assert.equal(connectRes.status, 200);
   const connected = (await connectRes.json()) as { clients: ClientConnectionsResponse["clients"] };
-  assert.equal(connected.clients.claude.connected, true);
+  assert.equal(connected.clients.claude.configured, true);
+  assert.equal(connected.clients.claude.connected, false);
 
   await mailbox.enqueue(message, "web");
   const probeRes = await fetch(`${url}/api/system/active-tasks`);
@@ -711,15 +714,20 @@ test("全局连接保留 CC-Switch 零字节硬链接，重新同步和卸载均
   const verify = checkHardLinkPair(managed, mcp);
   const entry = () => JSON.parse(fs.readFileSync(managed, "utf8")).mcpServers["chat-roamer"];
   const installed = await connect("install");
-  assert.equal(installed.clients.antigravity.connected, true);
+  assert.equal(installed.clients.antigravity.configured, true);
+  assert.equal(installed.clients.antigravity.connected, false);
   assert.equal(installed.backups.length, 1);
   assert.equal(fs.statSync(installed.backups[0]).size, 0);
   verify();
   assert.equal(entry().command, process.execPath);
   assert.ok(Array.isArray(entry().args) && entry().args.includes("--client=antigravity"));
-  assert.equal((await connectClientGlobal("antigravity", launch, nextEndpoint, "install", home)).clients.antigravity.connected, true);
+  const resynced = await connectClientGlobal("antigravity", launch, nextEndpoint, "install", home);
+  assert.equal(resynced.clients.antigravity.configured, true);
+  assert.equal(resynced.clients.antigravity.connected, false);
   verify();
-  assert.equal((await connect("uninstall")).clients.antigravity.connected, false);
+  const uninstalled = await connect("uninstall");
+  assert.equal(uninstalled.clients.antigravity.configured, false);
+  assert.equal(uninstalled.clients.antigravity.connected, false);
   verify();
   assert.equal(entry(), undefined);
 });
@@ -733,7 +741,8 @@ test("全局连接保留目录联接，在真实目录备份并合并空白 JSON
   fs.writeFileSync(hooks, "\uFEFF \r\n\t");
   fs.writeFileSync(mcp, " \n\t ");
   const installed = await connect("install");
-  assert.equal(installed.clients.antigravity.connected, true);
+  assert.equal(installed.clients.antigravity.configured, true);
+  assert.equal(installed.clients.antigravity.connected, false);
   assert.equal(installed.backups.length, 2);
   for (const backup of installed.backups) assert.equal(path.dirname(backup), real);
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), "\uFEFF \r\n\t");
@@ -753,7 +762,8 @@ test("全局连接允许用户主目录外 dotfiles 目录联接，但拒绝悬�
   fs.mkdirSync(path.dirname(config));
   fs.symlinkSync(outside, config, "junction");
   const installed = await connect("install");
-  assert.equal(installed.clients.antigravity.connected, true);
+  assert.equal(installed.clients.antigravity.configured, true);
+  assert.equal(installed.clients.antigravity.connected, false);
   assert.equal(installed.backups[0], path.join(outside, "mcp_config.json.chat-roamer.bak"));
   assert.ok(JSON.parse(fs.readFileSync(externalFile, "utf8")).mcpServers["chat-roamer"]);
   await connect("uninstall");
@@ -784,7 +794,8 @@ test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles �
   fs.linkSync(realMcp, alias);
   const verify = checkHardLinkPair(alias, realMcp);
   const installed = await connect("install");
-  assert.ok(installed.clients.antigravity.connected);
+  assert.ok(installed.clients.antigravity.configured);
+  assert.equal(installed.clients.antigravity.connected, false);
   assert.ok(installed.backups.every((file) => path.dirname(file) === real && file.endsWith(".chat-roamer.bak")));
   assert.match(fs.readFileSync(realHook, "utf8"), /hook-bridge\.(?:mjs|cmd)/);
   verify();
@@ -804,7 +815,8 @@ test("全局文件符号链接指向普通文件、硬链接及外部 dotfiles �
   fs.writeFileSync(external, "{}");
   fs.symlinkSync(external, mcp, "file");
   const extInstalled = await connect("install");
-  assert.ok(extInstalled.clients.antigravity.connected);
+  assert.ok(extInstalled.clients.antigravity.configured);
+  assert.equal(extInstalled.clients.antigravity.connected, false);
   assert.ok(JSON.parse(fs.readFileSync(external, "utf8")).mcpServers["chat-roamer"]);
 });
 
@@ -861,7 +873,8 @@ test("Codex 全局连接对共用的硬链接 TOML 只保留单一滚动备份�
   assert.equal(installed.backups.length, 1);
   assert.ok(installed.backups[0].endsWith(".chat-roamer.bak"));
   assert.equal(fs.readFileSync(installed.backups[0], "utf8"), original);
-  assert.ok(installed.clients.codex.connected);
+  assert.ok(installed.clients.codex.configured);
+  assert.equal(installed.clients.codex.connected, false);
   verify();
   assert.match(fs.readFileSync(alias, "utf8"), /--client=codex/);
   verify();

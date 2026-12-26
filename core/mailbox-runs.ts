@@ -42,8 +42,14 @@ export class ExecutionInterrupted extends Error {
 export abstract class MailboxRuns extends MailboxStorage {
   protected readonly ownerId = randomUUID();
   private readonly activeAttempts = new Set<string>();
+  private readonly runDeliveredListeners = new Set<(item: ContextMail) => void>();
   protected abstract notifyChanged(): void;
   protected abstract buildMailItem(state: MutableMailboxState, input: Record<string, unknown>, origin: ContextMail["origin"]): ContextMail;
+
+  onRunDelivered(listener: (item: ContextMail) => void): () => void {
+    this.runDeliveredListeners.add(listener);
+    return () => this.runDeliveredListeners.delete(listener);
+  }
 
   protected isRunActive(m: ContextMail, now: number): boolean {
     if (m.status !== "running") return false;
@@ -96,6 +102,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       return (items[i] = {
         ...rest,
         status: "running",
+        executionPhase: "running_turn",
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
@@ -107,7 +114,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   private finishRun(
     id: string,
     attemptId: string,
-    to: "delivered" | "queued" | "needs_review",
+    to: "delivered" | "queued" | "needs_review" | "cancelled",
     extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
   ) {
     return this.transaction(({ items }) => {
@@ -133,11 +140,18 @@ export abstract class MailboxRuns extends MailboxStorage {
         ...rest,
         expiresAt: settledExpiresAt,
         status: to,
+        executionPhase: to,
         ...(to === "delivered"
           ? {
               deliveredAt: nowIso,
               completedAt: nowIso,
               deliveredBy: "cli" as const,
+            }
+          : {}),
+        ...(to === "cancelled"
+          ? {
+              completedAt: nowIso,
+              lastError: (extra?.lastError || "已由用户手动停止运行").slice(0, 600),
             }
           : {}),
         ...((to === "queued" || (to === "needs_review" && current.isNewConversation)) && extra?.lastError
@@ -159,7 +173,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   private async finishRunWithRetry(
     id: string,
     attemptId: string,
-    to: "delivered" | "queued" | "needs_review",
+    to: "delivered" | "queued" | "needs_review" | "cancelled",
     extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
   ) {
     const delays = [25, 60, 140, 280, 500];
@@ -196,12 +210,18 @@ export abstract class MailboxRuns extends MailboxStorage {
     const { id } = mail;
     const attemptId = mail.attemptId!;
     this.activeAttempts.add(attemptId);
-    let outcome: "delivered" | "queued" | "needs_review" = "delivered";
+    let outcome: "delivered" | "queued" | "needs_review" | "cancelled" = "delivered";
     let failure: unknown;
     try {
       await execute(mail);
     } catch (error) {
-      outcome = mail.isNewConversation || error instanceof ExecutionInterrupted ? "needs_review" : "queued";
+      const isUserCancelled =
+        Boolean(error && typeof error === "object" && (error as { isUserCancelled?: unknown }).isUserCancelled === true);
+      if (isUserCancelled) {
+        outcome = "cancelled";
+      } else {
+        outcome = mail.isNewConversation || error instanceof ExecutionInterrupted ? "needs_review" : "queued";
+      }
       failure = error;
     } finally {
       this.activeAttempts.delete(attemptId);
@@ -223,7 +243,12 @@ export abstract class MailboxRuns extends MailboxStorage {
       }).catch(() => undefined);
       throw error;
     }
-    if (outcome !== "delivered") throw failure;
+    if (outcome === "delivered" && settled) {
+      for (const listener of this.runDeliveredListeners) {
+        try { listener(settled); } catch { /* ignore listener error */ }
+      }
+    }
+    if (outcome !== "delivered" && outcome !== "cancelled") throw failure;
     return settled ?? mail;
   }
 
@@ -319,6 +344,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         ...(mergedRefs.length > 0 ? { references: mergedRefs } : {}),
         mergedCount: selected.length,
         status: "running",
+        executionPhase: "running_turn",
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
@@ -359,6 +385,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       const running: ContextMail = {
         ...created,
         status: "running",
+        executionPhase: "running_turn",
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,
@@ -378,6 +405,7 @@ export abstract class MailboxRuns extends MailboxStorage {
       items[idx] = {
         ...items[idx],
         targetConversationId: conversationId,
+        executionPhase: "running_turn",
       };
       return items[idx];
     });
@@ -410,6 +438,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         ...created,
         isNewConversation: true,
         status: "running",
+        executionPhase: "creating_session",
         ownerId: this.ownerId,
         ownerPid: process.pid,
         attemptId,

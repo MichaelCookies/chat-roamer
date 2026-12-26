@@ -337,6 +337,7 @@ const TOOL_LABELS: Record<McpToolName, { title: string; desc: string }> = {
   archive_pull_context: { title: "拉取待处理消息", desc: "供外部助手主动检查并认领发往该会话的任务" },
   archive_wait_for_context: { title: "原地待命实时接收", desc: "挂起等待新任务到来后立即唤醒继续协作" },
   archive_task_status: { title: "查询异步任务与队列状态", desc: "查看新建对话、后台运行或排队任务的最新状态、已绑定会话 ID 与报错信息" },
+  archive_cancel_task: { title: "取消或终止异步任务", desc: "取消待发送队列项或主动终止正在后台运行的命令行助手任务进程树" },
 };
 
 function formatDurationMs(ms: number): string {

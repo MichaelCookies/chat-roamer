@@ -214,10 +214,15 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     });
     assert.equal(connectResp.status, 200);
     const connected = (await connectResp.json()) as { clients: ClientConnectionsResponse["clients"] };
-    assert.equal(connected.clients.codex.connected, true);
+    assert.equal(connected.clients.codex.configured, true);
+    assert.equal(
+      connected.clients.codex.connected,
+      false,
+      "仅写入配置尚未建立真实 MCP 会话时严禁误报 connected=true",
+    );
     assert.equal(connected.clients.codex.healthState, "waiting_handshake");
 
-    // 3. Simulate MCP initialize session from Codex client -> active
+    // 3. Simulate MCP initialize session from Codex client -> active & genuinely connected
     const initRes = await fetch(`${server.url}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -236,6 +241,7 @@ test("Phase 1: 3-state MCP client health check detects unconfigured, waiting, ac
     const activeStatus = (await (await fetch(`${server.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
     assert.equal(activeStatus.clients.codex.healthState, "active");
     assert.equal(activeStatus.clients.codex.hasLiveSession, true);
+    assert.equal(activeStatus.clients.codex.connected, true);
 
     // 4. Tamper .codex/config.toml back to legacy HTTP URL -> drifted
     const tomlPath = path.join(fx.homeDir, ".codex", "config.toml");

@@ -28,6 +28,8 @@ const props = defineProps<{
   isDockHidden: boolean;
   composerOpen: boolean;
   tailPendingCount: number;
+  hasRunningTask?: boolean;
+  canStopRunningTask?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -40,6 +42,7 @@ const emit = defineEmits<{
   refreshNow: [];
   openCreateFromRef: [];
   toggleComposer: [];
+  stopRunningTask: [];
 }>();
 
 const theme = useTheme();
@@ -208,6 +211,17 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
 
     <div class="reader-dock-continuation">
       <UiButton
+        v-if="hasRunningTask && canStopRunningTask !== false"
+        variant="tonal"
+        tone="danger"
+        size="sm"
+        @click="emit('stopRunningTask')"
+      >
+        <UiIcon name="close" :size="15" />
+        <span>停止运行</span>
+      </UiButton>
+
+      <UiButton
         v-if="canCreateAny"
         variant="tonal"
         tone="neutral"
@@ -227,7 +241,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
         @click="emit('toggleComposer')"
       >
         <UiIcon name="send" :size="16" />
-        <span>继续提问</span>
+        <span>{{ hasRunningTask ? "排队继续提问" : "继续提问" }}</span>
         <span v-if="tailPendingCount > 0" class="reader-fab-badge">{{ tailPendingCount }}</span>
       </UiButton>
     </div>

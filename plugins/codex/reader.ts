@@ -861,6 +861,14 @@ export class CodexArchiveInstance {
     const resolvedCwd = stateRow?.cwd ? stripVerbatimPrefix(stateRow.cwd) : undefined;
     const isScratch =
       globalState.projectlessIds.has(threadId) || isScratchWorkspacePath(resolvedCwd);
+    const latestSegIso = new Date(headSegment.mtimeMs).toISOString();
+    const stateUpdatedIso = normalizeEpochIso(stateRow?.updated_at);
+    const indexUpdatedIso = indexRow?.updatedAt;
+    const latestUpdatedIso = [stateUpdatedIso, indexUpdatedIso, latestSegIso]
+      .filter((v): v is string => Boolean(v))
+      .sort()
+      .at(-1) ?? latestSegIso;
+
     const seed: CodexThreadSummarySeed = {
       id: threadId,
       title:
@@ -869,10 +877,7 @@ export class CodexArchiveInstance {
           indexRow,
           stateRow,
         }) || undefined,
-      updatedAt:
-        normalizeEpochIso(stateRow?.updated_at) ||
-        indexRow?.updatedAt ||
-        new Date(headSegment.mtimeMs).toISOString(),
+      updatedAt: latestUpdatedIso,
       startedAt: normalizeEpochIso(stateRow?.created_at),
       cwd: resolvedCwd,
       isScratchWorkspace: isScratch || undefined,

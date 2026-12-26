@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -84,9 +85,12 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
   loadLocalEnv();
   const retryIntervalMs = resolveRetryIntervalMs(retryIntervalOverride);
   const clientTag = resolveClientTag();
+  const bridgeInstanceId = randomUUID();
+  const bridgeVersion = formatProductDisplayVersion();
   let sessionId = "";
   let connectedUrl = "";
   let handshakePending = false;
+  let revokedByServer = false;
   let lastInitializeParams: Record<string, unknown> | undefined;
   let queue: Promise<void> = Promise.resolve();
   let sseController: AbortController | null = null;
@@ -95,8 +99,13 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
   let reconnectInFlight = false;
   let closed = false;
 
+  const isRevokedResponse = (res: Response) =>
+    res.status === 410 || res.headers.get("x-mcp-bridge-revoked") === "1";
+
   const baseBridgeHeaders = (): Record<string, string> => ({
     "X-Mcp-Transport": "stdio-bridge",
+    "X-Mcp-Bridge-Id": bridgeInstanceId,
+    "X-Mcp-Bridge-Version": bridgeVersion,
     ...(clientTag ? { "X-Mcp-Client": clientTag } : {}),
   });
 
@@ -161,8 +170,15 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           },
           signal: controller.signal,
         });
+        if (isRevokedResponse(res)) {
+          revokedByServer = true;
+          resetSessionState();
+          handshakePending = false;
+          stopReconnectLoop();
+          return;
+        }
         if (!res.ok || !res.body) {
-          if (!closed && sseStartedForSession === sid) {
+          if (!closed && !revokedByServer && sseStartedForSession === sid) {
             resetSessionState();
             handshakePending = true;
             scheduleReconnect();
@@ -193,13 +209,13 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
             }
           }
         }
-        if (!closed && !controller.signal.aborted && sseStartedForSession === sid) {
+        if (!closed && !revokedByServer && !controller.signal.aborted && sseStartedForSession === sid) {
           resetSessionState();
           handshakePending = true;
           scheduleReconnect();
         }
       } catch {
-        if (!closed && !controller.signal.aborted && sseStartedForSession === sid) {
+        if (!closed && !revokedByServer && !controller.signal.aborted && sseStartedForSession === sid) {
           resetSessionState();
           handshakePending = true;
           scheduleReconnect();
@@ -208,13 +224,14 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
     })();
   };
 
-  async function postRpc(targetUrl: string, bodyText: string, sid?: string): Promise<Response> {
+  async function postRpc(targetUrl: string, bodyText: string, sid?: string, reqId?: string): Promise<Response> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
       ...baseBridgeHeaders(),
     };
     if (sid) headers["Mcp-Session-Id"] = sid;
+    if (reqId) headers["X-Mcp-Request-Id"] = reqId;
     return fetch(targetUrl, { method: "POST", headers, body: bodyText });
   }
 
@@ -252,7 +269,15 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         },
       });
       const initRes = await postRpc(targetUrl, initPayload);
+      if (isRevokedResponse(initRes)) {
+        revokedByServer = true;
+        handshakePending = false;
+        stopReconnectLoop();
+        resetSessionState();
+        return false;
+      }
       if (!initRes.ok) return false;
+      revokedByServer = false;
       const nextSid = initRes.headers.get("mcp-session-id") ?? "";
       if (!nextSid) return false;
       sessionId = nextSid;
@@ -284,9 +309,11 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
       return;
     }
 
+    const requestUuid = randomUUID();
     queue = queue.then(async () => {
       if (parsed.method === "initialize") {
         lastInitializeParams = parsed.params;
+        revokedByServer = false;
       }
 
       const creating = parsed.method === "tools/call" && parsed.params?.name === "archive_create_conversation";
@@ -325,7 +352,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
 
       if (parsed.method === "notifications/initialized" && !sessionId) {
         const reconnected = await ensureUpstreamSession(targetUrl);
-        if (!reconnected) {
+        if (!reconnected && !revokedByServer) {
           handshakePending = true;
           scheduleReconnect();
         } else {
@@ -346,8 +373,10 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
               writeStdoutJson({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
             }
           } else {
-            handshakePending = true;
-            scheduleReconnect();
+            if (!revokedByServer) {
+              handshakePending = true;
+              scheduleReconnect();
+            }
             if (parsed.id === undefined) return;
             if (parsed.method === "ping") {
               writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: {} });
@@ -357,10 +386,41 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
               writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: { tools: [] } });
               return;
             }
+            if (revokedByServer) {
+              writeStdoutJson({
+                jsonrpc: "2.0",
+                id: parsed.id,
+                error: {
+                  code: -32004,
+                  message: `该客户端连接已由用户在${getProductConfig().productName}中主动断开。`,
+                },
+              });
+              return;
+            }
           }
         }
 
-        let res = await postRpc(targetUrl, trimmed, parsed.method === "initialize" ? undefined : sessionId || undefined);
+        let res = await postRpc(targetUrl, trimmed, parsed.method === "initialize" ? undefined : sessionId || undefined, requestUuid);
+        if (isRevokedResponse(res)) {
+          revokedByServer = true;
+          resetSessionState();
+          handshakePending = false;
+          stopReconnectLoop();
+          if (parsed.id === undefined) return;
+          if (parsed.method === "tools/list") {
+            writeStdoutJson({ jsonrpc: "2.0", id: parsed.id, result: { tools: [] } });
+            return;
+          }
+          writeStdoutJson({
+            jsonrpc: "2.0",
+            id: parsed.id,
+            error: {
+              code: -32004,
+              message: `该客户端连接已由用户在${getProductConfig().productName}中主动断开。`,
+            },
+          });
+          return;
+        }
         let recoveredFromExpiry = false;
         if (!creating && (res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
           resetSessionState();
@@ -370,7 +430,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
             recoveredFromExpiry = true;
             handshakePending = false;
             stopReconnectLoop();
-            res = await postRpc(targetUrl, trimmed, sessionId);
+            res = await postRpc(targetUrl, trimmed, sessionId, requestUuid);
           }
         }
 
@@ -425,7 +485,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
             try {
               handshakePending = false;
               stopReconnectLoop();
-              const retryRes = await postRpc(freshUrl, trimmed, sessionId);
+              const retryRes = await postRpc(freshUrl, trimmed, sessionId, requestUuid);
               if (retryRes.status === 202 || parsed.id === undefined) return;
               const retryText = await retryRes.text();
               if (retryText.trim()) {

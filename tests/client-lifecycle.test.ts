@@ -317,7 +317,12 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     const statusRes = await fetch(`${srv.url}/api/clients/status`);
     assert.equal(statusRes.status, 200);
     const statusBody = (await statusRes.json()) as ClientConnectionsResponse;
-    assert.equal(statusBody.clients.codex.connected, true);
+    assert.equal(statusBody.clients.codex.configured, true);
+    assert.equal(
+      statusBody.clients.codex.connected,
+      false,
+      "Codex 正在运行但尚未建立真实 MCP 会话（needs_reload）时严禁误报 connected=true",
+    );
     assert.equal(statusBody.clients.codex.autoSyncedOnStartup, true);
     assert.equal(statusBody.clients.codex.healthState, "needs_reload");
     assert.equal(statusBody.clients.codex.canRestartClient, true);
@@ -402,6 +407,7 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
 
     const activeNow = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
     assert.equal(activeNow.clients.codex.healthState, "active");
+    assert.equal(activeNow.clients.codex.connected, true);
 
     // 仅在 allowInjection=false 时勾选需注入权限的工具，实际生效工具表不变 -> 不误报 needs_reload
     const noopPatch = await fetch(`${srv.url}/api/mcp/config`, {
@@ -731,6 +737,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     ).json()) as ClientConnectionsResponse;
     assert.equal(afterHandshakeStatus.clients.antigravity.hasLiveSession, true);
     assert.equal(afterHandshakeStatus.clients.antigravity.toolsReady, true);
+    assert.equal(afterHandshakeStatus.clients.antigravity.connected, true);
     assert.ok((afterHandshakeStatus.clients.antigravity.loadedToolCount ?? 0) > 0);
     assert.equal(afterHandshakeStatus.clients.antigravity.healthState, "active");
     assert.equal(afterHandshakeStatus.clients.antigravity.restarting, undefined);
@@ -757,7 +764,7 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     assert.equal(agyMcp.mcpServers?.["chat-roamer"], undefined);
     assert.equal(fs.existsSync(stagedMcpBridgePath(fx.dataDir)), false, "无其他已连接客户端时应一并清理 mcp-bridge.mjs");
 
-    // 4. 再次连接时正常恢复接入
+    // 4. 再次连接时写入配置成功（configured=true），在真实握手前保持 connected=false
     const reconnectRes = await fetch(`${srv.url}/api/clients/connect`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: srv.url },
@@ -765,7 +772,8 @@ test("immediateForce skips graceful close and sweeps app install dir safely, whi
     });
     assert.equal(reconnectRes.status, 200);
     const reconnected = (await reconnectRes.json()) as { clients: ClientConnectionsResponse["clients"] };
-    assert.equal(reconnected.clients.antigravity.connected, true);
+    assert.equal(reconnected.clients.antigravity.configured, true);
+    assert.equal(reconnected.clients.antigravity.connected, false);
     assert.notEqual(reconnected.clients.antigravity.healthState, "unconfigured");
   } finally {
     await srv.shutdown();

@@ -1061,6 +1061,7 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     "src/components/ClosePromptDialog.vue",
     "src/components/RestartConfirmDialog.vue",
     "src/components/ClientRestartDialog.vue",
+    "src/components/StopTaskConfirmDialog.vue",
   ]) {
     const tpl = extractTemplate(fs.readFileSync(path.join(ROOT, relPath), "utf8"));
     assert.ok(
@@ -1084,11 +1085,12 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     "旧版 .md3e-confirm-task-warn 告警条已由新版任务摘要卡取代，禁止残留死样式",
   );
 
-  // 1) 三个确认弹窗统一禁止内联 style，且 ClientRestartDialog 活跃任务复用 active-task-summary-card、command-bar 单强调色
+  // 1) 四个确认弹窗统一禁止内联 style，且 ClientRestartDialog 活跃任务复用 active-task-summary-card、command-bar 单强调色
   for (const relPath of [
     "src/components/ClosePromptDialog.vue",
     "src/components/RestartConfirmDialog.vue",
     "src/components/ClientRestartDialog.vue",
+    "src/components/StopTaskConfirmDialog.vue",
   ]) {
     const tpl = extractTemplate(fs.readFileSync(path.join(ROOT, relPath), "utf8"));
     assert.ok(
@@ -1114,6 +1116,21 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     accentCountInCmdBar,
     1,
     "WinUI 3 ContentDialog command-bar 底栏最多只能有一个强调色主按钮，禁止双红按钮并排",
+  );
+  const stopConfirmTpl = extractTemplate(
+    fs.readFileSync(path.join(ROOT, "src/components/StopTaskConfirmDialog.vue"), "utf8"),
+  );
+  const stopCmdBarMatch = stopConfirmTpl.match(
+    /dialogLayout === 'command-bar'[\s\S]*?<template v-else>/,
+  );
+  assert.ok(stopCmdBarMatch, "StopTaskConfirmDialog.vue 须区分 WinUI 3 command-bar 与 MD3 choice 底栏");
+  const stopAccentCount = (
+    stopCmdBarMatch[0].match(/:?tone="(?:danger|primary|primaryTone)"/g) ?? []
+  ).length;
+  assert.equal(
+    stopAccentCount,
+    1,
+    "StopTaskConfirmDialog.vue command-bar 底栏最多只能有一个强调色主按钮",
   );
 
   // 2) .md3e-alert--info / --success / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*

@@ -179,19 +179,30 @@ export function formatClockTime(iso?: string): string {
   return `${mon}-${day} ${hh}:${mm}`;
 }
 
-export function formatTargetProgressSummary(progress?: MailTargetProgress): string {
-  if (!progress) return "";
+export function formatTargetProgressSummary(
+  progress?: MailTargetProgress,
+  options?: { forceRunning?: boolean },
+): string {
+  if (!progress && !options?.forceRunning) return "";
   const parts: string[] = [];
-  if (progress.activityState === "writing") parts.push("对方正在回复");
-  else if (progress.activityState === "waiting_tool") parts.push("正在执行工具");
-  else if (progress.activityState === "idle") parts.push("当前空闲");
+  const effectiveState =
+    options?.forceRunning && (!progress?.activityState || progress.activityState === "idle")
+      ? "writing"
+      : progress?.activityState;
+  if (effectiveState === "writing") {
+    parts.push(options?.forceRunning ? "后台 CLI 执行中" : "对方正在回复");
+  } else if (effectiveState === "waiting_tool") {
+    parts.push("正在执行工具");
+  } else if (effectiveState === "idle") {
+    parts.push("当前空闲");
+  }
 
-  const activeTime = formatClockTime(progress.updatedAt);
+  const activeTime = formatClockTime(progress?.updatedAt);
   if (activeTime) parts.push(`最近活跃 ${activeTime}`);
 
-  if (typeof progress.toolCallCount === "number" && progress.toolCallCount > 0) {
+  if (typeof progress?.toolCallCount === "number" && progress.toolCallCount > 0) {
     parts.push(`共 ${progress.toolCallCount} 步`);
-  } else if (typeof progress.turnCount === "number" && progress.turnCount > 0) {
+  } else if (typeof progress?.turnCount === "number" && progress.turnCount > 0) {
     parts.push(`共 ${progress.turnCount} 轮`);
   }
   return parts.join("  ");

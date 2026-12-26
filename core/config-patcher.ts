@@ -21,10 +21,11 @@ export class ConfigFileLockError extends Error {
   readonly fsCode: string;
 
   constructor(filePath: string, fsCode: string, message?: string) {
-    super(
-      message ||
-        `无法写入配置文件 ${path.basename(filePath)}：文件正被目标软件占用，请关闭对应软件后重试`,
-    );
+    const reason =
+      fsCode === "EACCES" || fsCode === "EPERM"
+        ? "文件正被占用或当前账户访问权限受限，请关闭对应软件并检查文件权限后重试"
+        : "文件正被目标软件占用，请关闭对应软件后重试";
+    super(message || `无法写入配置文件 ${path.basename(filePath)}：${reason}`);
     this.name = "ConfigFileLockError";
     this.filePath = filePath;
     this.fsCode = fsCode;

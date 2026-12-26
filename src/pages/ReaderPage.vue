@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { PRODUCT } from "../../shared/product";
 import {
   resolvePluginWorkbench,
+  type ContextMail,
   type ConversationDetail,
   type Harness,
   type MailReference,
@@ -23,6 +24,7 @@ import ReferencePickerDialog from "../components/ReferencePickerDialog.vue";
 import RenameDialog from "../components/RenameDialog.vue";
 import RestartConfirmDialog from "../components/RestartConfirmDialog.vue";
 import RunSettingsDialog from "../components/RunSettingsDialog.vue";
+import StopTaskConfirmDialog from "../components/StopTaskConfirmDialog.vue";
 import { useAppToasts } from "../composables/useAppToasts";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
 import { useReaderExport } from "../composables/useReaderExport";
@@ -194,6 +196,31 @@ const collab = useReaderCollaboration({
     await viewport.jumpToEnd();
   },
 });
+
+const activeRunningTailTask = computed<ContextMail | null>(
+  () => collab.tailPendingItems.value.find((it) => collab.isTailItemRunning(it)) ?? null,
+);
+const stopReaderTaskItem = ref<ContextMail | null>(null);
+const stopReaderTaskError = ref("");
+
+function requestStopReaderTask(item: ContextMail) {
+  collab.openTailMenuId.value = null;
+  stopReaderTaskError.value = "";
+  stopReaderTaskItem.value = item;
+}
+
+async function confirmStopReaderTask() {
+  const target = stopReaderTaskItem.value;
+  if (!target || collab.composerBusy.value) return;
+  stopReaderTaskError.value = "";
+  const ok = await collab.cancelTailItem(target);
+  if (ok) {
+    stopReaderTaskItem.value = null;
+    stopReaderTaskError.value = "";
+  } else {
+    stopReaderTaskError.value = collab.composerError.value || "停止任务失败";
+  }
+}
 
 async function openExternalClient() {
   const act = externalOpenAction.value;
@@ -668,6 +695,7 @@ onBeforeUnmount(() => {
             :total-turns="totalTurns"
             :latest-user-text="latestUserMessageText"
             :can-cli-run-now="collab.canCliRunNow.value"
+            :conversation-busy="collab.isConversationRunning.value"
             :busy="collab.composerBusy.value"
             :external-open-action="externalOpenAction"
             :is-tail-item-running="collab.isTailItemRunning"
@@ -675,6 +703,7 @@ onBeforeUnmount(() => {
             @run="(item, retryReview) => collab.runTailItem(item, retryReview)"
             @resolve-review="(item, action) => collab.resolveTailReview(item, action)"
             @cancel="collab.cancelTailItem"
+            @request-stop="requestStopReaderTask"
             @copy="collab.copyTailItem"
             @copy-pull="collab.copyTailPullPrompt"
             @preview="(item) => openReferencePreview('待发送任务全文', `${item.originLabel || '手动追加'} → ${detail!.title}`, item.content, item.references ?? [])"
@@ -777,6 +806,7 @@ onBeforeUnmount(() => {
             @run-tail="collab.runTailItem"
             @resolve-review="collab.resolveTailReview"
             @cancel-tail="collab.cancelTailItem"
+            @request-stop-item="requestStopReaderTask"
             @copy-tail="collab.copyTailItem"
             @copy-pull="collab.copyTailPullPrompt"
           />
@@ -800,6 +830,8 @@ onBeforeUnmount(() => {
             :is-dock-hidden="viewport.isDockHidden.value"
             :composer-open="composerOpen"
             :tail-pending-count="collab.tailPendingItems.value.length"
+            :has-running-task="Boolean(activeRunningTailTask) && !viewport.isNearBottom.value"
+            :can-stop-running-task="activeRunningTailTask ? activeRunningTailTask.canAbort !== false : false"
             @update:toc-open="(v) => { viewport.tocOpen.value = v; if (v) composerOpen = false; }"
             @update:view-menu-open="(v) => { viewport.viewMenuOpen.value = v; if (v) composerOpen = false; }"
             @scroll-to-turn="viewport.scrollToTurn"
@@ -809,6 +841,7 @@ onBeforeUnmount(() => {
             @refresh-now="refreshConversationNow"
             @open-create-from-ref="openQuoteCreateDialog"
             @toggle-composer="toggleFloatingComposer"
+            @stop-running-task="() => { if (activeRunningTailTask) requestStopReaderTask(activeRunningTailTask); }"
           />
         </div>
 
@@ -816,6 +849,15 @@ onBeforeUnmount(() => {
         <ReferencePickerDialog :open="refPickerOpen" :initial-references="collab.composerRefs.value" :exclude-source="detail.source" :exclude-id="detail.id" @close="refPickerOpen = false" @confirm="handleRefsConfirmed" />
         <MessagePreviewDialog :open="previewState.open" :title="previewState.title" :subtitle="previewState.subtitle" :instruction-text="previewState.instructionText" :references="previewState.references" @close="previewState.open = false" />
         <RestartConfirmDialog :open="collab.restartConfirm.value.open" :action-label="collab.restartConfirm.value.actionLabel" :probe="collab.restartConfirm.value.probe" @cancel="collab.restartConfirm.value.open = false; collab.restartConfirm.value.run = null" @confirm="collab.confirmRestartAction" />
+        <StopTaskConfirmDialog
+          :open="Boolean(stopReaderTaskItem)"
+          :target-label="detail.title"
+          :step-count="stopReaderTaskItem?.targetProgress?.toolCallCount ?? 0"
+          :busy="collab.composerBusy.value"
+          :error-text="stopReaderTaskError"
+          @cancel="() => { if (!collab.composerBusy.value) { stopReaderTaskItem = null; stopReaderTaskError = ''; } }"
+          @confirm="confirmStopReaderTask"
+        />
         <RunSettingsDialog :open="settingsOpen" :detail="detail" @close="settingsOpen = false" />
         <AutoCollabDialog v-if="isLocalAssistant" :open="autoCollabOpen" :current-source="(sourceId as Harness)" :current-conversation-id="detail.id" :current-title="detail.title" :current-cwd="detail.cwd" :current-source-uri="detail.sourceUri" :current-client-channel="detail.clientChannel" :current-running="collab.isConversationRunning.value" @close="autoCollabOpen = false" @started="void sources.loadMailbox()" />
         <CreateConversationDialog

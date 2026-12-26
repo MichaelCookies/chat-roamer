@@ -64,6 +64,7 @@ const emit = defineEmits<{
   runTail: [item: ContextMail, retryReview?: boolean];
   resolveReview: [item: ContextMail, action: "done" | "cancel"];
   cancelTail: [item: ContextMail];
+  requestStopItem: [item: ContextMail];
   copyTail: [item: ContextMail];
   copyPull: [item: ContextMail];
 }>();
@@ -79,9 +80,14 @@ const leaveNoteHint = computed(
     sources.getCannotWakeHint(props.sourceId, props.clientChannel) ||
     `该会话运行于 ${pluginTitle.value} 窗口内，存入留言后切回原窗口发任意消息即可自动带入`,
 );
-const submitLabel = computed(() =>
-  props.canCliRunNow ? props.activeSendOption.label : "存入留言",
+const runningTailItem = computed(
+  () => props.tailPendingItems.find((item) => props.isTailItemRunning(item)) ?? null,
 );
+const submitLabel = computed(() => {
+  if (!props.canCliRunNow) return "存入留言";
+  if (runningTailItem.value) return "加入等待队列";
+  return props.activeSendOption.label;
+});
 const isInputVisible = computed(() => !props.supportsDirectWake || modeTab.value === "direct");
 const collabActiveCount = computed(
   () =>
@@ -221,6 +227,19 @@ watch(
           <div v-if="isInputVisible" key="direct" class="reader-composer-panel">
             <UiAlert v-if="composerError" tone="error">{{ composerError }}</UiAlert>
             <UiAlert v-else-if="composerNotice" tone="info">{{ composerNotice }}</UiAlert>
+            <UiAlert v-if="runningTailItem" tone="warning">
+              <span>当前对话正由后台命令行进程执行中，新发送的内容将在本轮结束后按序发送</span>
+              <template v-if="runningTailItem.canAbort !== false" #action>
+                <UiButton
+                  variant="ghost"
+                  tone="danger"
+                  :disabled="composerBusy"
+                  @click="emit('requestStopItem', runningTailItem)"
+                >
+                  停止当前任务
+                </UiButton>
+              </template>
+            </UiAlert>
             <UiAlert v-else-if="!canCliRunNow && !clientConnected" tone="info">
               <span>当前助手尚未开启自动带入连接，连接后切回原窗口发话即可自动接收留言</span>
               <template #action>
@@ -270,9 +289,11 @@ watch(
               rows="3"
               style="min-height: 80px; resize: none; overflow-y: hidden"
               :placeholder="
-                canCliRunNow
-                  ? '直接输入问题或后续指令，按 Ctrl + Enter 发送…'
-                  : `输入要留给 ${pluginTitle} 原窗口的补充上下文或下一步指令…`
+                runningTailItem
+                  ? '输入下一轮要排队追加的问题或补充上下文，按 Ctrl + Enter 加入队列…'
+                  : canCliRunNow
+                    ? '直接输入问题或后续指令，按 Ctrl + Enter 发送…'
+                    : `输入要留给 ${pluginTitle} 原窗口的补充上下文或下一步指令…`
               "
               @update:model-value="emit('update:composerInput', $event)"
               @keydown.ctrl.enter.prevent="submitCurrent"
@@ -405,6 +426,7 @@ watch(
                   @retry-review="emit('runTail', item, true)"
                   @resolve-review="(action) => emit('resolveReview', item, action)"
                   @cancel="emit('cancelTail', item)"
+                  @abort-running="emit('requestStopItem', item)"
                   @copy="emit('copyTail', item)"
                   @copy-pull="emit('copyPull', item)"
                 />
@@ -526,6 +548,7 @@ watch(
                   @retry-review="emit('runTail', item, true)"
                   @resolve-review="(action) => emit('resolveReview', item, action)"
                   @cancel="emit('cancelTail', item)"
+                  @abort-running="emit('requestStopItem', item)"
                   @copy="emit('copyTail', item)"
                   @copy-pull="emit('copyPull', item)"
                 />

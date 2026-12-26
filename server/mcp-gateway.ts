@@ -19,6 +19,7 @@ import type {
 } from "../shared/types";
 import {
   createCliConversation,
+  emitAutoCallbackOnDelivered,
   supportsCliCreate,
   runCliCreate,
   type CliRunOptions,
@@ -42,12 +43,16 @@ import {
   handleMcpHttpRequest,
   type JsonRpcRequest,
   type JsonRpcResponse,
+  type McpRequestMeta,
 } from "./mcp-transport";
+import { McpSessionTracker, type EvaluatedClientSession } from "./mcp-session-tracker";
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_SESSIONS = 50;
 const SESSION_IDLE_TTL_MS = 30 * 60_000;
 const MAX_CALL_LOG = 30;
+const IDEMPOTENT_CACHE_TTL_MS = 90_000;
+const MAX_IDEMPOTENT_ENTRIES = 200;
 
 function summarizeArgs(args: Record<string, unknown>): string {
   const keys = Object.keys(args);
@@ -108,9 +113,9 @@ export class McpGateway {
   private readonly wakeRunner: (item: ContextMail) => Promise<void>;
   private readonly canWakeSource: (source: Harness) => boolean;
 
+  readonly sessionTracker = new McpSessionTracker();
   private readonly sessions = new Map<string, McpClientSessionSummary>();
-  private readonly sessionToolFingerprints = new Map<string, string>();
-  private readonly sessionLoadedToolCounts = new Map<string, number>();
+  private readonly idempotentResults = new Map<string, { at: number; response: JsonRpcResponse }>();
   private readonly sseClients = new Map<string, Set<http.ServerResponse>>();
   private readonly streamCleanup = new Map<http.ServerResponse, () => void>();
   private readonly recentCalls: McpCallLogEntry[] = [];
@@ -145,6 +150,23 @@ export class McpGateway {
       });
     this.canWakeSource =
       options.canWakeSource ?? ((source) => Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
+    this.mailbox.onRunDelivered((settled) => {
+      void emitAutoCallbackOnDelivered({
+        settled,
+        mailbox: this.mailbox,
+        registry: this.registry,
+        allowCallback: () => {
+          const cfg = this.configStore.getConfig();
+          return cfg.enabled && cfg.allowInjection;
+        },
+      }).catch(() => undefined);
+    });
+  }
+
+  abortRunningTask(mailId: string): boolean {
+    const a = this.cli.abort(mailId);
+    const b = this.createCli.abort(mailId);
+    return a || b;
   }
 
   createConversation(input: Record<string, unknown>, origin: ContextMail["origin"]) {
@@ -202,8 +224,12 @@ export class McpGateway {
       const lastMs = Date.parse(session.lastActiveAt);
       if (Number.isFinite(lastMs) && nowMs - lastMs > SESSION_IDLE_TTL_MS) {
         this.sessions.delete(sid);
-        this.sessionToolFingerprints.delete(sid);
-        this.sessionLoadedToolCounts.delete(sid);
+        this.sessionTracker.deleteSession(sid);
+      }
+    }
+    for (const [reqKey, entry] of this.idempotentResults.entries()) {
+      if (nowMs - entry.at > IDEMPOTENT_CACHE_TTL_MS) {
+        this.idempotentResults.delete(reqKey);
       }
     }
   }
@@ -246,25 +272,6 @@ export class McpGateway {
   }
 
   /**
-   * 返回已完成 `tools/list` 拉取的各客户端及其最新挂载工具数量。
-   */
-  getLoadedToolsByClient(): Map<string, number> {
-    this.pruneExpiredSessions();
-    const loaded = new Map<string, number>();
-    for (const [sid, session] of this.sessions.entries()) {
-      const count = this.sessionLoadedToolCounts.get(sid);
-      if (count === undefined) continue;
-      for (const id of this.matchSessionHarnesses(session)) {
-        const prev = loaded.get(id);
-        if (prev === undefined || count > prev) {
-          loaded.set(id, count);
-        }
-      }
-    }
-    return loaded;
-  }
-
-  /**
    * 立即驱逐指定客户端归属的全部内存 MCP 会话（用于强制重启或断开清理后消除已死进程的残留假绿灯）。
    */
   evictClientSessions(clientId: string): number {
@@ -278,38 +285,52 @@ export class McpGateway {
       if (!matched) continue;
       this.closeSessionStreams(sid);
       this.sessions.delete(sid);
-      this.sessionToolFingerprints.delete(sid);
-      this.sessionLoadedToolCounts.delete(sid);
+      this.sessionTracker.deleteSession(sid);
       evicted += 1;
     }
     return evicted;
   }
 
-  /**
-   * 仅当某助手已有活跃 MCP 会话、且所有匹配会话记录的工具指纹都落后于当前工具集时，
-   * 才认为客户端尚未响应工具/权限更新，需要重载或重启客户端。
-   */
-  getStaleSessionClientHarnesses(): Set<string> {
+  revokeClient(clientId: string): number {
+    this.sessionTracker.markClientRevoked(clientId);
+    return this.evictClientSessions(clientId);
+  }
+
+  unrevokeClient(clientId: string): void {
+    this.sessionTracker.clearClientRevoked(clientId);
+  }
+
+  evaluateClientSession(
+    clientId: string,
+    options: { requiresToolsList: boolean; toolsSyncTimeoutMs: number },
+  ): EvaluatedClientSession | undefined {
     this.pruneExpiredSessions();
-    const current = this.getToolsetFingerprint();
-    const seen = new Set<string>();
-    const fresh = new Set<string>();
+    return this.sessionTracker.pickBestSessionForClient(
+      clientId,
+      (ev) => this.matchSessionHarnesses({ clientName: ev.clientName, clientHint: ev.clientId }),
+      {
+        currentToolsetRevision: this.getToolsetFingerprint(),
+        requiresToolsList: options.requiresToolsList,
+        toolsSyncTimeoutMs: options.toolsSyncTimeoutMs,
+      },
+    );
+  }
+
+  notifyClientToolsChanged(clientId: string): number {
+    const target = clientId.trim().toLowerCase();
+    if (!target || !this.configStore.getConfig().enabled) return 0;
+    this.sessionTracker.markRefreshRequested(target);
+    const frame = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;
+    let notified = 0;
     for (const [sid, session] of this.sessions.entries()) {
-      const harnesses = this.matchSessionHarnesses(session);
-      if (harnesses.length === 0) continue;
-      const recorded = this.sessionToolFingerprints.get(sid);
-      for (const id of harnesses) {
-        seen.add(id);
-        if (!recorded || recorded === current) {
-          fresh.add(id);
-        }
-      }
+      const matched = this.matchSessionHarnesses(session).some((id) => id.toLowerCase() === target);
+      if (!matched) continue;
+      const set = this.sseClients.get(sid);
+      if (!set || set.size === 0) continue;
+      for (const res of set) this.writeSse(res, frame);
+      notified += 1;
     }
-    const stale = new Set<string>();
-    for (const id of seen) {
-      if (!fresh.has(id)) stale.add(id);
-    }
-    return stale;
+    return notified;
   }
 
   private countActiveStreams(): number {
@@ -370,8 +391,9 @@ export class McpGateway {
         // stdio-bridge 在会话存活期全程持有 GET /mcp 通知流；流断开意味着桥接进程已退出或被强杀（重连会分配新 sessionId）
         if (session.transport === "stdio-bridge") {
           this.sessions.delete(sessionId);
-          this.sessionToolFingerprints.delete(sessionId);
-          this.sessionLoadedToolCounts.delete(sessionId);
+          this.sessionTracker.deleteSession(sessionId);
+        } else {
+          this.sessionTracker.touch(sessionId, session.transport, { streamConnected: false });
         }
       }
     }
@@ -498,6 +520,8 @@ export class McpGateway {
     options: {
       clientName?: string;
       clientHint?: string;
+      bridgeInstanceId?: string;
+      bridgeVersion?: string;
       defaultClientName?: string;
       clientVersion?: string;
       incrementCall?: boolean;
@@ -519,8 +543,7 @@ export class McpGateway {
         }
         if (oldestKey) {
           this.sessions.delete(oldestKey);
-          this.sessionToolFingerprints.delete(oldestKey);
-          this.sessionLoadedToolCounts.delete(oldestKey);
+          this.sessionTracker.deleteSession(oldestKey);
         }
       }
       existing = {
@@ -548,6 +571,13 @@ export class McpGateway {
     if (options.incrementCall) {
       existing.callCount += 1;
     }
+    this.sessionTracker.touch(sessionId, transport, {
+      clientName: existing.clientName,
+      clientId: existing.clientHint,
+      bridgeInstanceId: options.bridgeInstanceId,
+      bridgeVersion: options.bridgeVersion,
+      streamConnected: options.activeStream,
+    });
     return existing;
   }
 
@@ -572,8 +602,9 @@ export class McpGateway {
     transport: "streamable-http" | "sse" | "stdio-bridge",
     fallbackClientName: string,
     signal?: AbortSignal,
-    clientHint?: string,
+    meta?: McpRequestMeta,
   ): Promise<JsonRpcResponse | null> {
+    const clientHint = meta?.clientHint;
     const { id, method, params = {} } = rpc;
     if (!method) {
       if (id === undefined) return null;
@@ -587,7 +618,11 @@ export class McpGateway {
     // JSON-RPC Notification（无 id 字段）无需响应结果
     if (id === undefined) {
       if (method === "notifications/initialized") {
-        this.touchSession(sessionId, transport, { clientHint });
+        this.touchSession(sessionId, transport, {
+          clientHint,
+          bridgeInstanceId: meta?.bridgeInstanceId,
+          bridgeVersion: meta?.bridgeVersion,
+        });
       }
       return null;
     }
@@ -617,12 +652,26 @@ export class McpGateway {
         ? requestedProtocol
         : PROTOCOL_VERSIONS[0];
 
+      if (clientHint) {
+        this.sessionTracker.clearClientRevoked(clientHint);
+      }
       const session = this.touchSession(sessionId, transport, {
         clientName,
         clientHint,
+        bridgeInstanceId: meta?.bridgeInstanceId,
+        bridgeVersion: meta?.bridgeVersion,
         clientVersion,
       });
-      this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
+      this.sessionTracker.recordInitialize({
+        sessionId,
+        transport,
+        clientName: session.clientName,
+        clientVersion,
+        clientId: clientHint,
+        bridgeInstanceId: meta?.bridgeInstanceId,
+        bridgeVersion: meta?.bridgeVersion,
+        baselineToolsetRevision: this.getToolsetFingerprint(),
+      });
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -649,6 +698,8 @@ export class McpGateway {
     const session = this.touchSession(sessionId, transport, {
       defaultClientName: fallbackClientName,
       clientHint,
+      bridgeInstanceId: meta?.bridgeInstanceId,
+      bridgeVersion: meta?.bridgeVersion,
     });
 
     if (method === "ping") {
@@ -657,8 +708,8 @@ export class McpGateway {
 
     if (method === "tools/list") {
       const tools = this.buildToolSpecs(config, effectiveSources);
-      this.sessionToolFingerprints.set(sessionId, this.getToolsetFingerprint());
-      this.sessionLoadedToolCounts.set(sessionId, tools.length);
+      const fp = this.getToolsetFingerprint();
+      this.sessionTracker.recordToolsListed(sessionId, fp, tools.length);
       this.recordCall({
         sessionId,
         clientName: session.clientName,
@@ -672,6 +723,13 @@ export class McpGateway {
     }
 
     if (method === "tools/call") {
+      const idempKey = meta?.requestId ? `${clientHint ?? session.clientName}:${meta.requestId}` : "";
+      if (idempKey) {
+        const cached = this.idempotentResults.get(idempKey);
+        if (cached && Date.now() - cached.at <= IDEMPOTENT_CACHE_TTL_MS) {
+          return { ...cached.response, id };
+        }
+      }
       const toolName = typeof params.name === "string" ? params.name : "";
       const args =
         params.arguments && typeof params.arguments === "object"
@@ -751,6 +809,7 @@ export class McpGateway {
             Boolean(this.registry.capabilities(source).supportsConversationRename) &&
             this.registry.pluginHost.hasPermission(source, "spawn_cli"),
           isTaskRunning: (mailId) => this.cli.isRunning(mailId) || this.createCli.isRunning(mailId),
+          cancelTask: (mailId) => this.mailbox.cancel(mailId, (id) => this.abortRunningTask(id)),
           getModelCatalogSummary: this.modelCatalog
             ? async (source) => {
                 const res = await this.modelCatalog!.getCatalog(source);
@@ -772,6 +831,7 @@ export class McpGateway {
             : undefined,
         }, scope, config, toolName, args, session.clientName, isMail, signal);
 
+        this.sessionTracker.touch(sessionId, transport, { toolCallSucceeded: true });
         this.recordCall({
           sessionId,
           clientName: session.clientName,
@@ -783,7 +843,7 @@ export class McpGateway {
           ok: true,
         });
 
-        return {
+        const responsePayload: JsonRpcResponse = {
           jsonrpc: "2.0",
           id,
           result: {
@@ -795,6 +855,14 @@ export class McpGateway {
             ],
           },
         };
+        if (idempKey) {
+          if (this.idempotentResults.size >= MAX_IDEMPOTENT_ENTRIES) {
+            const firstKey = this.idempotentResults.keys().next().value;
+            if (firstKey) this.idempotentResults.delete(firstKey);
+          }
+          this.idempotentResults.set(idempKey, { at: Date.now(), response: responsePayload });
+        }
+        return responsePayload;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         const blocked =
@@ -838,12 +906,12 @@ export class McpGateway {
     return handleMcpHttpRequest(
       {
         isEnabled: () => this.configStore.getConfig().enabled,
+        isClientRevoked: (hint) => this.sessionTracker.isClientRevoked(hint),
         hasSession: (sid) => this.hasSession(sid),
         closeSession: (sid) => {
           this.closeSessionStreams(sid);
           this.sessions.delete(sid);
-          this.sessionToolFingerprints.delete(sid);
-          this.sessionLoadedToolCounts.delete(sid);
+          this.sessionTracker.deleteSession(sid);
         },
         getLatestSseClient: (sid) => {
           const set = this.sseClients.get(sid);
@@ -861,8 +929,8 @@ export class McpGateway {
             errorMessage: "MCP 服务在主程序中处于关闭状态",
           });
         },
-        executeRpcRequest: (rpc, sid, transport, fallbackClientName, signal, clientHint) =>
-          this.executeRpcRequest(rpc, sid, transport, fallbackClientName, signal, clientHint),
+        executeRpcRequest: (rpc, sid, transport, fallbackClientName, signal, meta) =>
+          this.executeRpcRequest(rpc, sid, transport, fallbackClientName, signal, meta),
       },
       req,
       res,

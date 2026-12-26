@@ -1,4 +1,19 @@
 export type SourceId = string;
+export * from "./client-connection";
+import type {
+  ClientConfigState,
+  ClientDiagnosticSnapshot,
+  ClientHookState,
+  ClientPrimaryAction,
+  ClientProcessInfo,
+  ClientToolSyncState,
+  ClientTransportState,
+  ClientViewStatus,
+  MailExecutionPhase,
+  ProcessProbeErrorCode,
+  ProcessProbeState,
+  TopbarConnectionSummary,
+} from "./client-connection";
 
 export type ThreadKind = "user" | "subagent" | "guardian" | "system";
 export type CodexThreadKind = ThreadKind;
@@ -72,6 +87,7 @@ export interface ClientReloadPolicy {
   terminateMode?: "graceful_then_force" | "immediate_force";
   sweepInstallDir?: boolean;
   readySignal?: "initialize" | "tools_list";
+  serverReloadMode?: "config_change" | "manual" | "restart_only";
   startupGraceMs?: number;
   activatingHint?: string;
   readyHint?: string;
@@ -296,7 +312,8 @@ export type McpToolName =
   | "archive_enqueue_context"
   | "archive_pull_context"
   | "archive_wait_for_context"
-  | "archive_task_status";
+  | "archive_task_status"
+  | "archive_cancel_task";
 
 export interface McpToolSpec {
   name: McpToolName;
@@ -655,12 +672,6 @@ export type ClientHealthState =
   | "drifted"
   | "failed";
 
-export interface ClientProcessInfo {
-  pid: number;
-  name: string;
-  executablePath?: string;
-}
-
 export interface ClientFileLockDetails {
   code: "CLIENT_FILE_LOCKED";
   harness: Harness;
@@ -688,7 +699,22 @@ export interface ClientConnectionStatus {
   harness: Harness;
   hookConnected: boolean;
   mcpConnected: boolean;
+  /** 静态配置文件（Hook + MCP）是否均已有效写入且未被停用 */
+  configured: boolean;
+  /** 客户端内是否显式将该 MCP 服务标记为 disabled */
+  clientDisabled?: boolean;
+  /** 仅当存在属于当前服务实例的实时活跃会话且完成目标工具同步（工具数 > 0）时为 true */
   connected: boolean;
+  viewStatus?: ClientViewStatus;
+  primaryAction?: ClientPrimaryAction;
+  statusText?: string;
+  configState?: ClientConfigState;
+  hookState?: ClientHookState;
+  transportState?: ClientTransportState;
+  toolSyncState?: ClientToolSyncState;
+  processProbeState?: ProcessProbeState;
+  processProbeError?: ProcessProbeErrorCode;
+  diagnostic?: ClientDiagnosticSnapshot;
   healthState?: ClientHealthState;
   driftReason?: string;
   reloadReason?: string;
@@ -702,7 +728,7 @@ export interface ClientConnectionStatus {
   toolsReady?: boolean;
   /** 最近一次向该客户端成功下发的 MCP 工具数量 */
   loadedToolCount?: number;
-  /** 客户端刚触发重启、正处于启动等待连接期内（尚未完成目标就绪信号） */
+  /** 客户端刚触发重连或重启、正处于有界启动/同步等待期内 */
   restarting?: boolean;
   /** 插件声明的冷启动加载期显性提示文案 */
   activatingHint?: string;
@@ -710,11 +736,20 @@ export interface ClientConnectionStatus {
   readyHint?: string;
   /** 插件声明的建议重启终止方式 */
   preferredTerminateMode?: "graceful_then_force" | "immediate_force";
+  serverReloadMode?: "config_change" | "manual" | "restart_only";
   autoSyncedOnStartup?: boolean;
   runningProcessCount?: number;
   runningProcessNames?: string[];
   canRestartClient?: boolean;
   lockError?: ClientFileLockDetails;
+}
+
+export interface ClientReconnectResult {
+  ok: boolean;
+  harness: Harness;
+  stage: "already_ready" | "session_notified" | "config_reloaded" | "manual_required";
+  message: string;
+  clients: Record<Harness, ClientConnectionStatus>;
 }
 
 export interface ClientDeclineRestartResult {
@@ -730,6 +765,8 @@ export interface ClientConnectionsResponse {
   clients: Record<Harness, ClientConnectionStatus>;
   activePort: number;
   preferredPort: number;
+  serverInstanceId?: string;
+  topbar?: TopbarConnectionSummary;
 }
 
 export type ActivityProbeStatus = "busy" | "idle" | "unknown" | "denied";
@@ -796,6 +833,10 @@ export interface ContextMail extends MailTarget {
   createdAt: string;
   expiresAt: string;
   status: "queued" | "delivered" | "cancelled" | "running" | "needs_review";
+  executionPhase?: MailExecutionPhase;
+  canAbort?: boolean;
+  replyToSource?: Harness;
+  replyToConversationId?: string;
   ownerId?: string;
   ownerPid?: number;
   attemptId?: string;

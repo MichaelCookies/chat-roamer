@@ -160,17 +160,45 @@ function editCodexTomlMcp(before: string, target: McpConnectTarget, action: Acti
   if (action === "install") {
     if (target.stdio) {
       const preserved: Record<string, unknown> = {};
+      const preservedEnv: Record<string, string> = {};
+      let existingNonce: string | undefined;
       if (existing) {
         for (const [k, v] of Object.entries(existing)) {
           if (k === "url" || k === "command" || k === "args" || k === "env" || k === "type") continue;
+          if (target.clearDisabled && (k === "disabled" || k === "enabled")) continue;
           preserved[k] = v;
         }
+        if (existing.env && typeof existing.env === "object" && !Array.isArray(existing.env)) {
+          for (const [ek, ev] of Object.entries(existing.env as Record<string, unknown>)) {
+            if (typeof ev !== "string") continue;
+            if (ek === "ARCHIVE_RELOAD_NONCE") {
+              existingNonce = ev;
+              continue;
+            }
+            if (ek !== "ARCHIVE_DATA_DIR" && ek !== "ELECTRON_RUN_AS_NODE") {
+              preservedEnv[ek] = ev;
+            }
+          }
+        }
       }
-      const nextEntry: Record<string, unknown> = {
-        ...preserved,
+      const mergedEnv: Record<string, string> = {
+        ...preservedEnv,
+        ...(target.stdio.env ?? {}),
+      };
+      const effectiveNonce = target.reloadNonce ?? existingNonce;
+      if (effectiveNonce) {
+        mergedEnv.ARCHIVE_RELOAD_NONCE = effectiveNonce;
+      }
+      const effectiveStdio: McpStdioSpec = {
         command: target.stdio.command,
         args: [...target.stdio.args],
-        ...(target.stdio.env && Object.keys(target.stdio.env).length > 0 ? { env: { ...target.stdio.env } } : {}),
+        ...(Object.keys(mergedEnv).length > 0 ? { env: mergedEnv } : {}),
+      };
+      const nextEntry: Record<string, unknown> = {
+        ...preserved,
+        command: effectiveStdio.command,
+        args: [...effectiveStdio.args],
+        ...(effectiveStdio.env ? { env: { ...effectiveStdio.env } } : {}),
       };
       if (existing && isDeepStrictEqual(existing, nextEntry)) return before;
 
@@ -183,17 +211,20 @@ function editCodexTomlMcp(before: string, target: McpConnectTarget, action: Acti
       };
       const nextLines = removeTomlSection(lines, envSubtableRe);
       const secIndex = nextLines.findIndex((s) => headerRe.test(s));
-      const stdioLines = formatTomlStdioLines(target.stdio);
+      const stdioLines = formatTomlStdioLines(effectiveStdio);
       if (secIndex >= 0) {
         let secEnd = nextLines.length;
         for (let i = secIndex + 1; i < nextLines.length; i++) {
           if (/^\s*\[/.test(nextLines[i])) { secEnd = i; break; }
         }
+        const stripKeyRe = target.clearDisabled
+          ? /^\s*(?:url|command|args|env|type|disabled|enabled)\s*=/
+          : /^\s*(?:url|command|args|env|type)\s*=/;
         stripTomlKeysInRange(
           nextLines,
           secIndex + 1,
           secEnd,
-          /^\s*(?:url|command|args|env|type)\s*=/,
+          stripKeyRe,
         );
         nextLines.splice(secIndex + 1, 0, ...stdioLines);
       } else {

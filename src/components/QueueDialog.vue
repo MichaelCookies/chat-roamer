@@ -22,6 +22,7 @@ import { useSourcesStore } from "../stores/sources";
 import { UiAlert, UiAvatar, UiButton, UiCard, UiDialog, UiIcon, UiSegmented } from "./ui";
 import MessagePreviewDialog from "./MessagePreviewDialog.vue";
 import PendingMailCard from "./PendingMailCard.vue";
+import StopTaskConfirmDialog from "./StopTaskConfirmDialog.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -44,6 +45,8 @@ const runningIds = ref<Set<string>>(new Set());
 const errorMsg = ref("");
 const noticeMsg = ref("");
 const confirmingStandbyKey = ref("");
+const stopConfirmItem = ref<ContextMail | null>(null);
+const stopConfirmError = ref("");
 const previewState = ref<{
   open: boolean;
   title: string;
@@ -259,7 +262,9 @@ const pendingGroups = computed<PendingConversationGroup[]>(() => {
       targetConversationId: g.targetConversationId,
       sourceName: sources.getPluginLabel(g.targetSource),
       targetLabel: resolveMailTargetTitle(g.sample, (sourceId) => sources.getBucket(sourceId).items),
-      progressSummary: formatTargetProgressSummary(g.progress),
+      progressSummary: formatTargetProgressSummary(g.progress, {
+        forceRunning: g.runningItems.length > 0,
+      }),
       reviewItems: g.reviewItems,
       runningItems: g.runningItems,
       queuedItems: g.queuedItems,
@@ -317,9 +322,12 @@ function isItemRunning(item: ContextMail): boolean {
 
 function itemHintText(item: ContextMail): string {
   if (isItemRunning(item)) {
-    return item.isNewConversation
-      ? "正在创建新对话"
-      : "正在后台运行，结果将自动同步";
+    const creating =
+      item.executionPhase === "creating_session" ||
+      (item.isNewConversation && !item.targetConversationId);
+    return creating
+      ? "正在初始化新对话"
+      : "正在后台执行，结果将自动同步";
   }
   if (isMailNeedsReview(item)) {
     if (item.isNewConversation) {
@@ -368,6 +376,15 @@ function canRunNow(item: ContextMail): boolean {
     return false;
   }
   if ((item.status !== "queued" && !isMailNeedsReview(item)) || !item.targetConversationId) {
+    return false;
+  }
+  if (
+    item.status === "queued" &&
+    !isMailNeedsReview(item) &&
+    (item.waitReasonCode === "target_running" ||
+      item.waitReasonCode === "target_busy" ||
+      item.waitReasonCode === "blocked_by_review")
+  ) {
     return false;
   }
   return (
@@ -466,6 +483,30 @@ async function resolveItemReview(
     }
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    busy.value = false;
+    await sources.loadMailbox();
+  }
+}
+
+function requestStopRunning(item: ContextMail) {
+  stopConfirmError.value = "";
+  stopConfirmItem.value = item;
+}
+
+async function confirmStopRunning() {
+  const target = stopConfirmItem.value;
+  if (!target) return;
+  busy.value = true;
+  stopConfirmError.value = "";
+  errorMsg.value = "";
+  noticeMsg.value = "";
+  try {
+    await updateMailbox("cancel", { id: target.id });
+    stopConfirmItem.value = null;
+    noticeMsg.value = "已停止该后台运行任务，已落盘内容完整保留。";
+  } catch (err) {
+    stopConfirmError.value = err instanceof Error ? err.message : String(err);
   } finally {
     busy.value = false;
     await sources.loadMailbox();
@@ -667,6 +708,7 @@ async function cancelItem(item: ContextMail) {
                     :hint-text="itemHintText(item)"
                     @preview="openPreview(item)"
                     @preview-ref="(refItem) => openPreview(item, [refItem], '')"
+                    @abort-running="requestStopRunning(item)"
                     @copy="copyItem(item)"
                     @jump="openConversationRoute(item.targetSource, item.targetConversationId)"
                   />
@@ -777,6 +819,16 @@ async function cancelItem(item: ContextMail) {
       :instruction-text="previewState.instructionText"
       :references="previewState.references"
       @close="previewState.open = false"
+    />
+
+    <StopTaskConfirmDialog
+      :open="Boolean(stopConfirmItem)"
+      :target-label="stopConfirmItem ? resolveMailTargetTitle(stopConfirmItem, (sid) => sources.getBucket(sid).items) : ''"
+      :step-count="stopConfirmItem?.targetProgress?.toolCallCount ?? 0"
+      :busy="busy"
+      :error-text="stopConfirmError"
+      @cancel="() => { if (!busy) { stopConfirmItem = null; stopConfirmError = ''; } }"
+      @confirm="confirmStopRunning"
     />
   </UiDialog>
 </template>

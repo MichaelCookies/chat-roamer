@@ -103,6 +103,8 @@ function editJson(before: string, commandsByEvent: Record<string,string>, flat: 
 }
 
 export const MCP_SERVER_KEY = "chat-roamer";
+const OWNED_MCP_TOP_KEYS = new Set(["type", "command", "args", "url", "serverUrl", "env"]);
+const OWNED_MCP_ENV_KEYS = new Set(["ARCHIVE_DATA_DIR", "ELECTRON_RUN_AS_NODE", "ARCHIVE_RELOAD_NONCE"]);
 
 export interface McpStdioSpec {
   command: string;
@@ -113,21 +115,67 @@ export interface McpStdioSpec {
 export interface McpConnectTarget {
   endpoint?: string;
   stdio?: McpStdioSpec;
+  reloadNonce?: string;
+  clearDisabled?: boolean;
 }
 
-function buildJsonMcpServerValue(typed: boolean, target: McpConnectTarget): Record<string, unknown> {
+function mergeMcpEnv(
+  existingEnvRaw: unknown,
+  targetEnv: Record<string, string> | undefined,
+  reloadNonce?: string,
+): Record<string, string> | undefined {
+  const preservedUserEnv: Record<string, string> = {};
+  let existingNonce: string | undefined;
+  if (existingEnvRaw && typeof existingEnvRaw === "object" && !Array.isArray(existingEnvRaw)) {
+    for (const [k, v] of Object.entries(existingEnvRaw as Record<string, unknown>)) {
+      if (typeof v !== "string") continue;
+      if (k === "ARCHIVE_RELOAD_NONCE") {
+        existingNonce = v;
+        continue;
+      }
+      if (!OWNED_MCP_ENV_KEYS.has(k)) {
+        preservedUserEnv[k] = v;
+      }
+    }
+  }
+  const merged: Record<string, string> = {
+    ...preservedUserEnv,
+    ...(targetEnv ?? {}),
+  };
+  const effectiveNonce = reloadNonce ?? existingNonce;
+  if (effectiveNonce) {
+    merged.ARCHIVE_RELOAD_NONCE = effectiveNonce;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function buildJsonMcpServerValue(
+  typed: boolean,
+  target: McpConnectTarget,
+  existingEntry?: Record<string, unknown>,
+): Record<string, unknown> {
+  const preserved: Record<string, unknown> = {};
+  if (existingEntry) {
+    for (const [k, v] of Object.entries(existingEntry)) {
+      if (OWNED_MCP_TOP_KEYS.has(k)) continue;
+      if (target.clearDisabled && (k === "disabled" || k === "enabled")) continue;
+      preserved[k] = v;
+    }
+  }
   if (target.stdio) {
-    const env = target.stdio.env && Object.keys(target.stdio.env).length > 0
-      ? { ...target.stdio.env }
-      : undefined;
+    const env = mergeMcpEnv(existingEntry?.env, target.stdio.env, target.reloadNonce);
     return {
+      ...preserved,
       ...(typed ? { type: "stdio" } : {}),
       command: target.stdio.command,
       args: [...target.stdio.args],
       ...(env ? { env } : {}),
     };
   }
-  return typed ? { type: "http", url: target.endpoint } : { url: target.endpoint };
+  return {
+    ...preserved,
+    ...(typed ? { type: "http", url: target.endpoint } : { url: target.endpoint }),
+  };
 }
 
 function editJsonMcpServer(before: string, typed: boolean, target: McpConnectTarget, action: Action): string {
@@ -135,11 +183,19 @@ function editJsonMcpServer(before: string, typed: boolean, target: McpConnectTar
   let text = before.trim() ? before.slice(bom.length) : "{}";
   const root = record(JSON.parse(text));
   checkKeys(parseTree(text)!);
-  if (root.mcpServers !== undefined) record(root.mcpServers);
+  const existingServers = root.mcpServers !== undefined ? record(root.mcpServers) : undefined;
+  const rawExisting = existingServers?.[MCP_SERVER_KEY];
+  const existingEntry =
+    rawExisting && typeof rawExisting === "object" && !Array.isArray(rawExisting)
+      ? (rawExisting as Record<string, unknown>)
+      : undefined;
   const value = action === "install"
-    ? buildJsonMcpServerValue(typed, target)
+    ? buildJsonMcpServerValue(typed, target, existingEntry)
     : undefined;
-  if (action === "uninstall" && (!root.mcpServers || record(root.mcpServers)[MCP_SERVER_KEY] === undefined)) {
+  if (action === "uninstall" && (!existingServers || existingServers[MCP_SERVER_KEY] === undefined)) {
+    return before;
+  }
+  if (action === "install" && existingEntry && JSON.stringify(existingEntry) === JSON.stringify(value)) {
     return before;
   }
   text = applyEdits(text, modify(text, ["mcpServers", MCP_SERVER_KEY], value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
@@ -155,6 +211,8 @@ export interface ConfigInput {
   commands: Record<string, string>;
   endpoint?: string;
   stdio?: McpStdioSpec;
+  reloadNonce?: string;
+  clearDisabled?: boolean;
 }
 interface Format {
   typed?: boolean;
@@ -176,7 +234,12 @@ export function configHooks(format: Format) {
         if (relPath === paths[input.scope]) edit = editJson(before, input.commands, !!format.flat, input.action);
         if (relPath === paths.featureFile && format.feature && input.commands.stop) edit = format.feature(before, input.action);
         if (relPath === paths.mcp && hasMcpTarget) {
-          const target: McpConnectTarget = { endpoint: input.endpoint, stdio: input.stdio };
+          const target: McpConnectTarget = {
+            endpoint: input.endpoint,
+            stdio: input.stdio,
+            reloadNonce: input.reloadNonce,
+            clearDisabled: input.clearDisabled,
+          };
           edit.after = format.mcp ? format.mcp(edit.after, target, input.action)
             : editJsonMcpServer(edit.after, !!format.typed, target, input.action);
         }
@@ -189,20 +252,34 @@ export function configHooks(format: Format) {
   }
   function inspectClient(ctx: PluginContext, files: Record<string, string>) {
     const paths = ctx.manifest.configFiles!;
-    function read(rel: string, parse = JSON.parse) {
-      try { return record(parse(files[rel].replace(/^\uFEFF/, ""))); } catch { return {}; }
+    function readWithDiag(rel: string, parse = JSON.parse): { data: Record<string, unknown>; error?: string } {
+      const raw = (files[rel] ?? "").replace(/^\uFEFF/, "");
+      if (!raw.trim()) return { data: {} };
+      try {
+        return { data: record(parse(raw)) };
+      } catch (err) {
+        return {
+          data: {},
+          error: `${rel} 解析失败：${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
     }
-    const hooks = read(paths.global);
-    const config = read(paths.mcp, format.parse);
+    const hooksParsed = readWithDiag(paths.global);
+    const configParsed = readWithDiag(paths.mcp, format.parse);
+    const hooks = hooksParsed.data;
+    const config = configParsed.data;
     const enabled = format.enabled?.(config) ?? true;
     const configuredHookCommand = enabled
       ? findBridgeCommand(hooks[format.flat ? marker : "hooks"] ?? {})
       : undefined;
     const hookConnected = enabled && Boolean(configuredHookCommand);
     const servers = config[format.mcp ? "mcp_servers" : "mcpServers"] as
-      | Record<string, { url?: unknown; serverUrl?: unknown; command?: unknown; args?: unknown; env?: unknown }>
+      | Record<string, { url?: unknown; serverUrl?: unknown; command?: unknown; args?: unknown; env?: unknown; disabled?: unknown; enabled?: unknown }>
       | undefined;
     const serverEntry = servers?.[MCP_SERVER_KEY];
+    const clientDisabled =
+      serverEntry !== undefined &&
+      (serverEntry.disabled === true || serverEntry.enabled === false);
     const url =
       typeof serverEntry?.url === "string" && serverEntry.url.trim()
         ? serverEntry.url.trim()
@@ -229,7 +306,10 @@ export function configHooks(format: Format) {
       harness: ctx.pluginId,
       hookConnected,
       mcpConnected,
-      connected: hookConnected && mcpConnected,
+      connected: hookConnected && mcpConnected && !clientDisabled,
+      clientDisabled: clientDisabled || undefined,
+      hookParseError: hooksParsed.error,
+      configParseError: configParsed.error,
       configuredEndpoint,
       configuredTransport,
       configuredStdio,

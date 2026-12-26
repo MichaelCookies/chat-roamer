@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { deriveTopbarConnectionSummary } from "../../shared/client-connection";
 import { PRODUCT } from "../../shared/product";
 import { useReaderExport } from "../composables/useReaderExport";
 import { useHeaderContext } from "../stores/header-context";
 import { useSourcesStore } from "../stores/sources";
 import { useTheme } from "../theme/plugin";
 import ReaderExportMenu from "./reader/ReaderExportMenu.vue";
-import { UiButton, UiIcon, UiIconButton } from "./ui";
+import { UiButton, UiIcon, UiIconButton, UiSpinner } from "./ui";
 
 defineProps<{
   updateNoticeLabel?: string;
@@ -44,51 +45,33 @@ const mcpEnabled = computed(() => Boolean(mcpStatus.value?.config.enabled));
 const mcpSourceCount = computed(
   () => mcpStatus.value?.effectiveSources.length ?? 0,
 );
-const mcpDriftedCount = computed(() =>
-  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
-    (c) => c.healthState === "drifted",
-  ).length,
-);
-const mcpNeedsReloadCount = computed(() =>
-  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
-    (c) => c.healthState === "needs_reload",
-  ).length,
-);
-const mcpRestartingClients = computed(() =>
-  Object.values(sources.state.clientConnections?.clients ?? {}).filter(
-    (c) => c.restarting === true,
-  ),
-);
-const mcpRestartingCount = computed(() => mcpRestartingClients.value.length);
-const mcpAttentionCount = computed(
-  () => mcpDriftedCount.value + mcpNeedsReloadCount.value + mcpRestartingCount.value,
+const topbarSummary = computed(() =>
+  deriveTopbarConnectionSummary({
+    mcpEnabled: mcpEnabled.value,
+    effectiveSourceCount: mcpSourceCount.value,
+    clients: sources.state.clientConnections?.clients,
+    resolveDisplayName: (h) => sources.getPlugin(h)?.name || h,
+  }),
 );
 const mcpStateClass = computed(() => {
-  if (!mcpEnabled.value) return "is-off";
-  return mcpSourceCount.value === 0 || mcpAttentionCount.value > 0 ? "is-warn" : "is-on";
+  switch (topbarSummary.value.state) {
+    case "ready":
+      return "is-on";
+    case "preparing":
+      return "is-preparing";
+    case "warn":
+      return "is-warn";
+    case "idle":
+      return "is-idle";
+    case "off":
+    default:
+      return "is-off";
+  }
 });
 const mcpIconName = computed(() =>
-  mcpEnabled.value && mcpSourceCount.value > 0 && mcpAttentionCount.value === 0 ? "link" : "link-off",
+  topbarSummary.value.state === "ready" ? "link" : "link-off",
 );
-const mcpTooltip = computed(() => {
-  if (!mcpEnabled.value) return "MCP 服务：已关闭（点击开启并配置）";
-  if (mcpSourceCount.value === 0) return "MCP 服务：已开启（待勾选授权数据源）";
-  if (mcpDriftedCount.value > 0) {
-    return `MCP 服务：${mcpDriftedCount.value} 个客户端配置已失效，建议立即修复`;
-  }
-  if (mcpNeedsReloadCount.value > 0) {
-    return `MCP 服务：${mcpNeedsReloadCount.value} 个助手需强制重启以生效`;
-  }
-  if (mcpRestartingCount.value > 0) {
-    if (mcpRestartingCount.value === 1) {
-      const first = mcpRestartingClients.value[0];
-      const label = sources.getPlugin(first.harness)?.name || first.harness;
-      return `MCP 服务：正在等待 ${label} 完成启动连接…`;
-    }
-    return `MCP 服务：正在等待 ${mcpRestartingCount.value} 个助手完成启动连接…`;
-  }
-  return `MCP 服务：运行中（已授权 ${mcpSourceCount.value} 个数据源）`;
-});
+const mcpTooltip = computed(() => topbarSummary.value.tooltip);
 
 const queueHintText = computed(() => {
   const review = sources.needsReviewCount.value;
@@ -248,14 +231,15 @@ function toggleQuickVariant() {
 
           <UiButton
             variant="bare"
-            class="header-mcp-btn"
+            class="header-mcp-btn md3e-tabular"
             data-tour-anchor="mcp"
             :class="mcpStateClass"
             :title="mcpTooltip"
             @click="onOpenMcp"
           >
-            <UiIcon :name="mcpIconName" :size="15" />
-            <span>助手连接</span>
+            <UiSpinner v-if="topbarSummary.state === 'preparing'" inline />
+            <UiIcon v-else :name="mcpIconName" :size="15" />
+            <span>{{ topbarSummary.label }}</span>
           </UiButton>
 
           <UiIconButton

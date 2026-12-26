@@ -4,6 +4,7 @@ import type {
   ClientConnectionsResponse,
   ClientDeclineRestartResult,
   ClientFileLockDetails,
+  ClientReconnectResult,
   ClientRestartResult,
   ContextMail,
   ConversationDetail,
@@ -254,16 +255,21 @@ export const stopMailboxStandby = (body: {
   }>("/api/mailbox/stop-standby", body);
 export const updateHooks = (action: "preview" | "install" | "uninstall", body: object) =>
   post<HookPreview>(`/api/hooks/${action}`, body);
-export const fetchClientConnections = () =>
-  requestJson<ClientConnectionsResponse>("/api/clients/status");
+export const fetchClientConnections = (options?: { recheck?: boolean }) =>
+  requestJson<ClientConnectionsResponse>(
+    options?.recheck ? "/api/clients/status?recheck=1" : "/api/clients/status",
+  );
 export const updateClientConnection = (harness: Harness, action: "install" | "uninstall") =>
   post<{ clients: ClientConnectionsResponse["clients"]; backups: string[] }>("/api/clients/connect", { harness, action });
+export const reconnectClientApp = (harness: Harness) =>
+  post<ClientReconnectResult>("/api/clients/reconnect", { harness });
 export const restartClientApp = (payload: {
   harness: Harness;
   confirmed: boolean;
   immediateForce?: boolean;
   forceAfterTimeout?: boolean;
   resyncConfig?: boolean;
+  resyncAction?: "install" | "uninstall" | "none";
   relaunch?: boolean;
 }) => post<ClientRestartResult>("/api/clients/restart", payload);
 export const declineClientRestartApp = (harness: Harness) =>

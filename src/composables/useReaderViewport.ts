@@ -31,6 +31,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   const resumePrompt = ref<ReadingProgressEntry | null>(null);
   const hasUpdates = ref(false);
   const isAtTop = ref(true);
+  const isNearBottom = ref(true);
   const canScrollVertically = ref(false);
   const dockHidden = ref(false);
   const dockHovered = ref(false);
@@ -165,6 +166,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     const vh = getAppViewportHeight();
     const sh = getAppScrollHeight();
     isAtTop.value = windowStart.value === 0 && top <= 120;
+    isNearBottom.value = hiddenLaterCount.value === 0 && sh - top - vh <= 160;
     canScrollVertically.value = windowStart.value > 0 || hiddenLaterCount.value > 0 || sh > vh + 32;
   }
 
@@ -602,7 +604,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
 
   return {
     tocOpen, viewMenuOpen, activeTurn, highlightedMessageId, resumePrompt, hasUpdates,
-    isAtTop, canScrollVertically, isDockHidden, dockHovered, dockFocused,
+    isAtTop, isNearBottom, canScrollVertically, isDockHidden, dockHovered, dockFocused,
     windowStart, windowEnd, bottomSentinelRef, totalMessages, visibleMessages,
     hiddenEarlierCount, hiddenLaterCount, onDockFocusOut, unlockManualScroll,
     resetDockVisibility, loadEarlier, loadLater, jumpToStart, jumpToEnd,

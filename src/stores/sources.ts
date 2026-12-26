@@ -10,6 +10,7 @@ import type {
   ArchiveListResponse,
   ClientConnectionsResponse,
   ClientDeclineRestartResult,
+  ClientReconnectResult,
   ClientRestartResult,
   ConversationDetail,
   ConversationMeta,
@@ -49,6 +50,7 @@ import {
   removePluginPackage,
   renameSourceConversation,
   renameSourceWorkspace,
+  reconnectClientApp,
   restartClientApp,
   stopMailboxStandby,
   updateClientConnection,
@@ -402,9 +404,35 @@ export function useSourcesStore() {
     return res;
   }
 
-  async function loadClientConnections(): Promise<void> {
+  let clientConnSeq = 0;
+
+  function watchClientPreparing(harness: Harness) {
+    let attempts = 0;
+    const poll = setInterval(() => {
+      attempts += 1;
+      void loadClientConnections().finally(() => {
+        const cur = state.clientConnections?.clients?.[harness];
+        if (
+          !cur ||
+          cur.viewStatus === "ready" ||
+          cur.viewStatus === "recovery_failed" ||
+          cur.viewStatus === "tools_timeout" ||
+          (!cur.restarting && attempts >= 2) ||
+          attempts >= 18
+        ) {
+          clearInterval(poll);
+        }
+      });
+    }, 1500);
+  }
+
+  async function loadClientConnections(recheck = false): Promise<void> {
+    const seq = ++clientConnSeq;
     try {
-      state.clientConnections = await fetchClientConnections();
+      const next = await fetchClientConnections({ recheck });
+      if (seq === clientConnSeq) {
+        state.clientConnections = next;
+      }
     } catch {
       // ignore connection status refresh errors
     }
@@ -414,16 +442,20 @@ export function useSourcesStore() {
     harness: Harness,
     action: "install" | "uninstall",
   ): Promise<ClientConnectionsResponse> {
-    const result = await updateClientConnection(harness, action);
-    if (state.clientConnections) {
-      state.clientConnections = {
-        ...state.clientConnections,
-        clients: result.clients,
-      };
-    } else {
-      state.clientConnections = await fetchClientConnections();
+    clientConnSeq += 1;
+    await updateClientConnection(harness, action);
+    await loadClientConnections(true);
+    return state.clientConnections!;
+  }
+
+  async function reconnectClient(harness: Harness): Promise<ClientReconnectResult> {
+    clientConnSeq += 1;
+    const result = await reconnectClientApp(harness);
+    await loadClientConnections(true);
+    if (result.stage === "config_reloaded" || result.stage === "session_notified") {
+      watchClientPreparing(harness);
     }
-    return state.clientConnections;
+    return result;
   }
 
   async function restartClient(
@@ -433,43 +465,23 @@ export function useSourcesStore() {
       immediateForce?: boolean;
       forceAfterTimeout?: boolean;
       resyncConfig?: boolean;
+      resyncAction?: "install" | "uninstall" | "none";
       relaunch?: boolean;
     },
   ): Promise<ClientRestartResult> {
+    clientConnSeq += 1;
     const result = await restartClientApp({
       harness,
       confirmed: options.confirmed,
       immediateForce: options.immediateForce,
       forceAfterTimeout: options.forceAfterTimeout,
       resyncConfig: options.resyncConfig,
+      resyncAction: options.resyncAction,
       relaunch: options.relaunch,
     });
-    if (state.clientConnections && result.clients) {
-      state.clientConnections = {
-        ...state.clientConnections,
-        clients: result.clients,
-      };
-    } else {
-      await loadClientConnections();
-    }
-    // 客户端重新拉起后需要数秒完成冷启动和 MCP 握手：后台短周期轮询直到变为 active 或宽限结束
+    await loadClientConnections(true);
     if (result.ok && result.relaunched) {
-      let attempts = 0;
-      const poll = setInterval(() => {
-        attempts += 1;
-        void loadClientConnections().finally(() => {
-          const cur = state.clientConnections?.clients?.[harness];
-          if (
-            !cur ||
-            cur.healthState === "active" ||
-            cur.healthState === "failed" ||
-            (!cur.restarting && attempts >= 2) ||
-            attempts >= 20
-          ) {
-            clearInterval(poll);
-          }
-        });
-      }, 1500);
+      watchClientPreparing(harness);
     }
     return result;
   }
@@ -896,6 +908,7 @@ export function useSourcesStore() {
     stopStandby,
     loadClientConnections,
     connectClient,
+    reconnectClient,
     restartClient,
     declineClientRestart,
     updateMcpConfig,

@@ -175,7 +175,7 @@ export class MailboxEngine extends MailboxRuns {
     const targetTitle = shortTextField(input.targetTitle, 200);
     const targetClientChannel = input.targetClientChannel === "desktop" || input.targetClientChannel === "cli"
       ? input.targetClientChannel : undefined;
-    const launchFields = normalizeMailLaunchFields(input);
+    const launchFields = normalizeMailLaunchFields(input, this.host);
     const limit = input.maxHops ?? 3;
     const hop = origin === "web" ? 0 : input.hopCount ?? 1;
     if (
@@ -354,13 +354,35 @@ export class MailboxEngine extends MailboxRuns {
     });
   }
 
-  cancel(id: string) {
-    return this.transaction(({ items }) => {
+  async cancel(id: string, abortRunner?: (mailId: string) => boolean) {
+    const out = await this.transaction(({ items }) => {
       const i = items.findIndex((m) => m.id === id);
       if (i < 0) throw new Error("该任务不存在或已过期");
       const current = items[i];
       if (current.status === "running") {
-        throw new Error("该任务已在后台运行中，无法直接取消");
+        if (!abortRunner) {
+          throw new Error("该任务已在后台运行中，无法直接取消");
+        }
+        const killed = abortRunner(id);
+        const stillLive = this.isRunActive(current, Date.now());
+        if (!killed && stillLive) {
+          throw new Error("未能定位运行中的后台子进程句柄，请稍后刷新状态核对");
+        }
+        const nowIso = new Date().toISOString();
+        const {
+          ownerId: _o,
+          ownerPid: _p,
+          attemptId: _a,
+          leaseExpiresAt: _l,
+          ...rest
+        } = current;
+        return (items[i] = {
+          ...rest,
+          status: "cancelled",
+          executionPhase: "cancelled",
+          completedAt: nowIso,
+          lastError: "已由用户手动停止运行",
+        });
       }
       if (current.status === "delivered") {
         throw new Error("该任务已发送完成");
@@ -368,8 +390,16 @@ export class MailboxEngine extends MailboxRuns {
       if (current.status === "cancelled") {
         throw new Error("该任务已取消");
       }
-      return (items[i] = { ...current, status: "cancelled" });
+      const nowIso = new Date().toISOString();
+      return (items[i] = {
+        ...current,
+        status: "cancelled",
+        executionPhase: "cancelled",
+        completedAt: nowIso,
+      });
     });
+    this.notifyChanged();
+    return out;
   }
 
   resolveReview(id: string, action: "done" | "cancel") {
