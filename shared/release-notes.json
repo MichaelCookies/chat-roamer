@@ -1,6 +1,37 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.0.0-beta1": {
+      "noticeId": "2.0.0-beta1",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "升级即开即用的 7 项 roamer_* 高层协作工具与动态握手说明书，重构单会话连接状态机、双阶段新建与后台进程全生命周期安全边界。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "plug-and-play-roamer-mcp",
+          "title": "即开即用的 roamer_* 七大意图接口与一步拿回回答",
+          "summary": "收敛为 roamer_sources / roamer_search / roamer_read / roamer_ask / roamer_task / roamer_standby / roamer_rename 七项统一词典接口；握手自动按已启用插件注入实时引导说明，roamer_ask 支持单次调用新建或追问并直接返回回答正文，且客户端中途断开连接不会误杀后台运行子进程。",
+          "badge": "全新",
+          "actionLabel": "打开助手连接面板",
+          "action": "open:mcp"
+        },
+        {
+          "id": "orthogonal-connection-and-task-lifecycle",
+          "title": "单会话连接状态机、双阶段新建与后台进程可控性",
+          "summary": "严格按单会话证据判定工具挂载就绪状态，消除伪绿灯；新建对话拿到会话 ID 后立即进入首轮执行阶段并提供随时可停止的进程树终止、对方存活探测、连续联动轮次平滑暂存与一键重置继续。",
+          "badge": "改进",
+          "actionLabel": "查看全局协作队列",
+          "action": "open:queue"
+        },
+        {
+          "id": "readonly-startup-and-clean-architecture",
+          "title": "只读启动巡检、桥接进程看门狗自退与历史一键清理",
+          "summary": "启动期默认只读巡检外部助手配置并将备份统一隔离至应用数据目录；桥接进程在父客户端退出后自动回收，新增队列历史记录一键清空与后台运行时长可配置保护。",
+          "badge": "改进"
+        }
+      ]
+    },
     "1.3.6-beta.4": {
       "noticeId": "1.3.6-beta.4",
       "autoPopup": true,

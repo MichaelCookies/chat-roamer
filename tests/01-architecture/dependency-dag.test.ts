@@ -664,3 +664,66 @@ test(`DAG-6 全仓代码文件体量零例外不超过 ${MAX_CODE_FILE_LINES} �
     `存在超过 ${MAX_CODE_FILE_LINES} 行的代码文件:\n${workspaceReport.oversizedFiles.join("\n")}`,
   );
 });
+
+const ALLOWED_TEST_SUITES = new Set([
+  "01-architecture",
+  "02-contracts",
+  "03-plugins",
+  "04-services",
+  "05-protocols",
+  "06-ui",
+]);
+
+function analyzeTestSuiteTopology(testRelPaths: string[]): string[] {
+  const violations: string[] = [];
+  for (const rel of testRelPaths) {
+    const normalized = rel.replace(/\\/g, "/");
+    if (!normalized.startsWith("tests/")) continue;
+    const sub = normalized.slice("tests/".length);
+    const parts = sub.split("/");
+    if (parts[0] === "support") {
+      if (normalized.endsWith(".test.ts")) {
+        violations.push(`${normalized} (support 目录仅允许存放测试基建与夹具，禁止混放 .test.ts)`);
+      }
+      continue;
+    }
+    if (parts.length < 2 || !ALLOWED_TEST_SUITES.has(parts[0])) {
+      violations.push(`${normalized} (未归入 01-architecture..06-ui 六层测试目录)`);
+      continue;
+    }
+    const baseName = parts[parts.length - 1];
+    if (/^(?:v\d+[-_.]|backend-followup)/i.test(baseName)) {
+      violations.push(`${normalized} (禁止保留历史版本补丁命名测试文件)`);
+    }
+  }
+  return violations;
+}
+
+test("DAG-7 六层测试目录归口门禁（含负向破坏自检：禁止根目录散落测试与 v1-* / backend-followup 补丁测试名）", () => {
+  // 负向破坏自检
+  const selfCheck = analyzeTestSuiteTopology([
+    "tests/loose-root.test.ts",
+    "tests/04-services/v1-3-patch.test.ts",
+    "tests/05-protocols/backend-followup.test.ts",
+    "tests/support/sneaky.test.ts",
+    "tests/06-ui/frontend-runtime-contracts.test.ts",
+  ]);
+  assert.equal(selfCheck.length, 4, "负向用例必须 100% 拦截散落测试与历史补丁命名");
+
+  const realTestPaths: string[] = [];
+  const walkTests = (absDir: string) => {
+    for (const ent of fs.readdirSync(absDir, { withFileTypes: true })) {
+      const full = path.join(absDir, ent.name);
+      if (ent.isDirectory()) walkTests(full);
+      else if (ent.isFile()) realTestPaths.push(path.relative(ROOT, full).replace(/\\/g, "/"));
+    }
+  };
+  walkTests(path.join(ROOT, "tests"));
+
+  const realViolations = analyzeTestSuiteTopology(realTestPaths);
+  assert.deepEqual(
+    realViolations,
+    [],
+    `测试目录存在未归口或历史补丁残留文件:\n${realViolations.join("\n")}`,
+  );
+});

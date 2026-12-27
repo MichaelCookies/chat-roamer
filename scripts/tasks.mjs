@@ -339,7 +339,11 @@ if (task === "build:plugins") {
     for (const key of ["CODEX_HOME", "CLAUDE_HOME", "AGY_DIR", "ANTIGRAVITY_DIR", "AISTUDIO_ARCHIVE_DIR", "ARCHIVE_DIR"]) {
       env[key] = path.join(home, key);
     }
-    process.exitCode = await runCommand(resolveBin("tsx"), ["--test", ...testFiles], env);
+    process.exitCode = await runCommand(
+      resolveBin("tsx"),
+      ["--import", "./tests/support/vue-sfc-loader.mjs", "--test", ...testFiles],
+      env,
+    );
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

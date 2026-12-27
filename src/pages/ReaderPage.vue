@@ -838,8 +838,12 @@ onBeforeUnmount(() => {
             :is-dock-hidden="viewport.isDockHidden.value"
             :composer-open="composerOpen"
             :tail-pending-count="collab.tailPendingItems.value.length"
-            :has-running-task="Boolean(activeRunningTailTask) && !viewport.isNearBottom.value"
-            :can-stop-running-task="activeRunningTailTask ? activeRunningTailTask.canAbort !== false : false"
+            :has-running-task="Boolean(activeRunningTailTask)"
+            :can-stop-running-task="
+              activeRunningTailTask
+                ? activeRunningTailTask.canAbort !== false && !viewport.isNearBottom.value
+                : false
+            "
             @update:toc-open="(v) => { viewport.tocOpen.value = v; if (v) composerOpen = false; }"
             @update:view-menu-open="(v) => { viewport.viewMenuOpen.value = v; if (v) composerOpen = false; }"
             @scroll-to-turn="viewport.scrollToTurn"
