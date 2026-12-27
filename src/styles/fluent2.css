@@ -704,6 +704,7 @@
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-inline-thinking-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-inline-note-card,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-collab-row,
+  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-collab-standby-strip,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .create-scratch-hint,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .context-item,
   :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .settings-kv-item {
@@ -744,18 +745,12 @@
   }
 
   html[data-control-chrome="fluent"] .reader-floating-toolbar .md3e-btn--sm,
+  html[data-control-chrome="fluent"] .reader-dock-continuation .md3e-btn--sm,
   html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
-    min-height: var(--ui-btn-sm-min-height);
-    height: var(--ui-btn-sm-min-height);
     border-radius: var(--m3-control-radius);
   }
 
-  html[data-control-chrome="fluent"] .reader-toolbar-icon-btn {
-    width: var(--ui-btn-sm-min-height);
-  }
-
   html[data-control-chrome="fluent"] .reader-floating-fab {
-    height: 34px;
     border-radius: var(--m3-control-radius);
     border: 1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary));
     border-bottom-color: color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary));

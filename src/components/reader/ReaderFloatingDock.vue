@@ -220,7 +220,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
 
       <UiButton
         v-if="canCreateAny"
-        variant="tonal"
+        variant="text"
         tone="neutral"
         size="sm"
         class="reader-dock-quote-btn"

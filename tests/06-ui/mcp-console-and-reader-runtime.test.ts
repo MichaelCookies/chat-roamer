@@ -292,7 +292,6 @@ test("前端运行时契约 7：阅读页头卡与顶栏导出按钮随滚动状
             sourceId: "alpha",
             activePlugin: plugins[0],
             isLocalAssistant: true,
-            canCreateAny: true,
             isConversationRunning: false,
             isCurrentStandby: false,
             hasQueuedStandby: false,

@@ -20,7 +20,10 @@ export type ThemeComponentErrorCode =
   | "FORBIDDEN_RAW_CLICKABLE_ELEMENT"
   | "UNDEFINED_UI_CSS_CLASS"
   | "UNKNOWN_THEME_TOKEN"
-  | "REGISTRY_FILE_MISMATCH";
+  | "REGISTRY_FILE_MISMATCH"
+  | "FORBIDDEN_DOCK_BORDERED_SECONDARY"
+  | "DUPLICATE_DOCK_PRIMARY_CTA"
+  | "DOCK_HEIGHT_MISMATCH";
 
 export class ThemeComponentContractError extends Error {
   readonly code: ThemeComponentErrorCode;
@@ -113,7 +116,7 @@ export const THEME_COMPONENT_REGISTRY = {
       "--m3-control-radius",
       "--m3-weight-label",
     ],
-    uiContractVars: ["--ui-btn-min-height", "--ui-btn-sm-min-height", "--ui-btn-sm-padding-x", "--ui-btn-radius", "--ui-btn-weight", "--ui-btn-filled-border", "--ui-btn-filled-border-bottom", "--ui-btn-filled-weight", "--ui-btn-tonal-bg", "--ui-btn-tonal-color", "--ui-btn-tonal-border", "--ui-btn-tonal-border-bottom", "--ui-btn-outlined-bg", "--ui-btn-outlined-border", "--ui-btn-outlined-border-bottom"],
+    uiContractVars: ["--ui-btn-min-height", "--ui-btn-sm-min-height", "--ui-dock-btn-height", "--ui-btn-sm-padding-x", "--ui-btn-radius", "--ui-btn-weight", "--ui-btn-filled-border", "--ui-btn-filled-border-bottom", "--ui-btn-filled-weight", "--ui-btn-tonal-bg", "--ui-btn-tonal-color", "--ui-btn-tonal-border", "--ui-btn-tonal-border-bottom", "--ui-btn-outlined-bg", "--ui-btn-outlined-border", "--ui-btn-outlined-border-bottom"],
   },
   "icon-button": {
     id: "icon-button",

@@ -328,7 +328,80 @@ export function collectVueTemplateViolations(
     }
   }
 
+  // 10. 悬浮底栏 (.reader-floating-dock) 操作层级门禁：全栏最多 1 个主实体按钮，次要非危险动作严禁套 tonal/outlined 描边底纹盒子
+  const dockIdx = template.indexOf("reader-floating-dock");
+  if (dockIdx >= 0) {
+    const dockSlice = template.slice(dockIdx);
+    let primaryCtaCount = 0;
+    for (const btnMatch of dockSlice.matchAll(/<UiButton\b([\s\S]*?)(?:\/>|>)/g)) {
+      const btnAttrs = btnMatch[1] ?? "";
+      const btnLine = lineNumberAt(vueSource, offset + dockIdx + (btnMatch.index ?? 0));
+      const variantMatch = /(?:^|\s)variant\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(btnAttrs);
+      const toneMatch = /(?:^|\s)tone\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(btnAttrs);
+      const variant = variantMatch?.[1] ?? variantMatch?.[2] ?? "filled";
+      const tone = toneMatch?.[1] ?? toneMatch?.[2] ?? "neutral";
+      if (variant === "fab" || variant === "filled") {
+        primaryCtaCount += 1;
+        if (primaryCtaCount > 1) {
+          violations.push(
+            new ThemeComponentContractError(
+              "DUPLICATE_DOCK_PRIMARY_CTA",
+              `${normalizedPath}:${btnLine} 悬浮底栏 (.reader-floating-dock) 内出现多个实体主按钮 (variant="${variant}")，全栏仅允许保留唯一主操作`,
+            ),
+          );
+        }
+      } else if (variant === "outlined" || (variant === "tonal" && tone !== "danger")) {
+        violations.push(
+          new ThemeComponentContractError(
+            "FORBIDDEN_DOCK_BORDERED_SECONDARY",
+            `${normalizedPath}:${btnLine} 悬浮底栏次要非警示动作禁止使用带描边底纹的 variant="${variant}"，请统一使用无边框 variant="text"`,
+          ),
+        );
+      }
+    }
+  }
+
   return violations;
+}
+
+export function validateDockCssHeightConsistency(
+  cssFilesByName: Readonly<Record<string, string>>,
+): void {
+  let hasUnifiedDockHeightRule = false;
+  for (const [fileName, rawCss] of Object.entries(cssFilesByName)) {
+    const clean = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const ruleMatch of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = (ruleMatch[1] ?? "").trim();
+      const body = ruleMatch[2] ?? "";
+      if (
+        selector.includes(".reader-floating-dock") &&
+        /height\s*:\s*var\(\s*--ui-dock-btn-height\s*\)/.test(body)
+      ) {
+        hasUnifiedDockHeightRule = true;
+      }
+      const targetsDockButton =
+        selector.includes(".reader-floating-fab") ||
+        selector.includes(".reader-floating-toolbar") ||
+        selector.includes(".reader-dock-continuation") ||
+        selector.includes(".reader-toolbar-icon-btn");
+      if (!targetsDockButton) continue;
+      for (const hMatch of body.matchAll(/(?:^|;|\s)(?:min-)?height\s*:\s*([^;]+);?/g)) {
+        const val = (hMatch[1] ?? "").trim();
+        if (val !== "var(--ui-dock-btn-height)") {
+          throw new ThemeComponentContractError(
+            "DOCK_HEIGHT_MISMATCH",
+            `${fileName} 中底栏选择器 "${selector}" 设置了偏离统一令牌的高度 "${val}"，必须统一使用 var(--ui-dock-btn-height) 确保同行按钮严格等高`,
+          );
+        }
+      }
+    }
+  }
+  if (!hasUnifiedDockHeightRule) {
+    throw new ThemeComponentContractError(
+      "DOCK_HEIGHT_MISMATCH",
+      "样式表缺少将 .reader-floating-dock 内按钮统一绑定至 var(--ui-dock-btn-height) 的等高规则",
+    );
+  }
 }
 
 export function validateVueTemplateGovernance(

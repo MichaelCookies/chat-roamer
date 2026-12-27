@@ -167,6 +167,13 @@ function handleDanger(item: ContextMail) {
             <UiBadge v-if="tailBadgesFor(item).effortLabel" tone="neutral" shape="soft" tabular>
               {{ tailBadgesFor(item).effortLabel }}
             </UiBadge>
+          </div>
+        </header>
+        <div class="reader-inline-thinking-foot">
+          <p class="reader-inline-thinking-sub">
+            {{ probeSummaries?.[item.id] || "后台正在处理，生成完成后将自动写入当前对话正文" }}
+          </p>
+          <div class="reader-inline-thinking-actions">
             <UiButton variant="ghost" @click="emit('preview', item)">
               查看指令
             </UiButton>
@@ -181,16 +188,14 @@ function handleDanger(item: ContextMail) {
               v-if="item.canAbort !== false"
               variant="ghost"
               tone="danger"
+              data-reader-inline-stop="true"
               :disabled="busy"
               @click="emit('requestStop', item)"
             >
               停止运行
             </UiButton>
           </div>
-        </header>
-        <p class="reader-inline-thinking-sub">
-          {{ probeSummaries?.[item.id] || "后台正在处理，生成完成后将自动写入当前对话正文" }}
-        </p>
+        </div>
       </UiCard>
 
       <article

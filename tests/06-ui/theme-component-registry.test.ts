@@ -9,6 +9,7 @@ import {
   extractDefinedCssClasses,
   resolveUiComponentAttrs,
   validateComponentRegistryTokens,
+  validateDockCssHeightConsistency,
   validateUiComponentCssClasses,
   validateUiDirectoryRegistry,
   validateVueTemplateGovernance,
@@ -69,6 +70,15 @@ test("主题引擎组件管理模块：32 个标准 Ui* 组件令牌与 CSS 类�
 });
 
 test("全站业务层组件治理逐文件扫描（任何手搓野生组件或退回硬编码 H5+CSS 均独立失败）", async (t) => {
+  const stylesDir = path.join(ROOT, "src/styles");
+  const cssMap = Object.fromEntries(
+    fs
+      .readdirSync(stylesDir)
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => [name, fs.readFileSync(path.join(stylesDir, name), "utf8")]),
+  );
+  validateDockCssHeightConsistency(cssMap);
+
   const businessVueFiles = [
     path.join(ROOT, "src/App.vue"),
     ...listVueFiles("src/pages"),
@@ -271,5 +281,50 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
       ),
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_INLINE_HARDCODED_STYLE",
+  );
+
+  // 12. 悬浮底栏 (.reader-floating-dock) 次要动作加边框、多主按钮与控件高度失配负向破坏校验
+  assert.throws(
+    () =>
+      validateVueTemplateGovernance(
+        "src/components/reader/ReaderFloatingDock.vue",
+        '<template><div class="reader-floating-dock"><UiButton variant="tonal" tone="neutral">引用并新建对话</UiButton><UiButton variant="fab">继续提问</UiButton></div></template>',
+      ),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_DOCK_BORDERED_SECONDARY",
+  );
+  assert.throws(
+    () =>
+      validateVueTemplateGovernance(
+        "src/components/reader/ReaderFloatingDock.vue",
+        '<template><div class="reader-floating-dock"><UiButton variant="outlined">引用并新建对话</UiButton><UiButton variant="fab">继续提问</UiButton></div></template>',
+      ),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_DOCK_BORDERED_SECONDARY",
+  );
+  assert.throws(
+    () =>
+      validateVueTemplateGovernance(
+        "src/components/reader/ReaderFloatingDock.vue",
+        '<template><div class="reader-floating-dock"><UiButton variant="filled">主按钮一</UiButton><UiButton variant="fab">主按钮二</UiButton></div></template>',
+      ),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "DUPLICATE_DOCK_PRIMARY_CTA",
+  );
+  assert.throws(
+    () =>
+      validateDockCssHeightConsistency({
+        "chat.css": ".reader-floating-dock .md3e-btn { height: var(--ui-dock-btn-height); } .reader-floating-fab { height: 38px; }",
+      }),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "DOCK_HEIGHT_MISMATCH",
+  );
+  assert.throws(
+    () =>
+      validateDockCssHeightConsistency({
+        "fluent2.css": "html[data-control-chrome=\"fluent\"] .reader-floating-toolbar .md3e-btn--sm { height: var(--ui-btn-sm-min-height); }",
+      }),
+    (err: unknown) =>
+      err instanceof ThemeComponentContractError && err.code === "DOCK_HEIGHT_MISMATCH",
   );
 });

@@ -592,6 +592,13 @@ watch(
     }
   },
 );
+watch(
+  [activeRunningTailTask, () => collab.tailPendingItems.value.length, forceToolsExpanded, forceThoughtExpanded],
+  async () => {
+    await nextTick();
+    viewport.syncInlineStopState();
+  },
+);
 watch(() => [route.query.msg, route.query.turn], async () => {
   if (detail.value) await viewport.scrollToQueryTarget();
 });
@@ -645,14 +652,12 @@ onBeforeUnmount(() => {
             :source-id="sourceId"
             :active-plugin="activePlugin"
             :is-local-assistant="isLocalAssistant"
-            :can-create-any="canCreateAny"
             :is-conversation-running="collab.isConversationRunning.value"
             :is-current-standby="collab.isCurrentStandby.value"
             :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
             :status-label="collab.statusLabel.value"
             :composer-busy="collab.composerBusy.value"
             :pdf-exporting="pdfExporting"
-            @open-create-from-ref="openQuoteCreateDialog"
             @open-rename="openConversationRename"
             @open-rename-workspace="openWorkspaceRename"
             @open-settings="settingsOpen = true"
@@ -662,7 +667,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="reader-stream">
+        <div :ref="(el) => (viewport.streamContainerRef.value = el as HTMLElement | null)" class="reader-stream">
           <div v-if="viewport.hiddenEarlierCount.value > 0" class="window-boundary-bar">
             <span class="md3e-tabular">上方还有 {{ viewport.hiddenEarlierCount.value }} 条消息未展开</span>
             <div style="display: inline-flex; gap: 8px; flex-wrap: wrap">
@@ -721,7 +726,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          ref="floatingRef"
+          :ref="(el) => { floatingRef = el as HTMLElement | null; viewport.floatingWrapRef.value = el as HTMLElement | null; }"
           class="reader-floating-wrap"
           :class="{ 'is-composer-open': composerOpen }"
           @mouseenter="viewport.dockHovered.value = true"
@@ -773,6 +778,7 @@ onBeforeUnmount(() => {
             :can-create-any="canCreateAny"
             :external-open-action="externalOpenAction"
             :is-current-standby="collab.isCurrentStandby.value"
+            :has-queued-standby="Boolean(collab.queuedStandbyItem.value)"
             :client-connected="collab.clientConnected.value"
             :supports-direct-wake="collab.supportsDirectWake.value"
             :can-cli-run-now="collab.canCliRunNow.value"
@@ -802,6 +808,7 @@ onBeforeUnmount(() => {
             @update:service-tier="collab.updateModelSelection({ serviceTier: $event })"
             @submit="collab.submitComposer"
             @open-auto-collab="autoCollabOpen = true"
+            @stop-standby="collab.stopCurrentStandby"
             @open-ref-picker="refPickerOpen = true"
             @open-create-from-ref="openQuoteCreateDialog"
             @open-external="openExternalClient"
@@ -841,7 +848,7 @@ onBeforeUnmount(() => {
             :has-running-task="Boolean(activeRunningTailTask)"
             :can-stop-running-task="
               activeRunningTailTask
-                ? activeRunningTailTask.canAbort !== false && !viewport.isNearBottom.value
+                ? activeRunningTailTask.canAbort !== false && !composerOpen && !viewport.inlineStopUnobstructed.value
                 : false
             "
             @update:toc-open="(v) => { viewport.tocOpen.value = v; if (v) composerOpen = false; }"

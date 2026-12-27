@@ -196,6 +196,7 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-card-selected-shadow",
   "--ui-btn-min-height",
   "--ui-btn-sm-min-height",
+  "--ui-dock-btn-height",
   "--ui-btn-sm-padding-x",
   "--ui-btn-radius",
   "--ui-btn-weight",

@@ -20,6 +20,7 @@ import PendingMailCard from "../../src/components/PendingMailCard.vue";
 import QueueDialog from "../../src/components/QueueDialog.vue";
 import ReaderStreamTailTasks from "../../src/components/reader/ReaderStreamTailTasks.vue";
 import ReaderFloatingDock from "../../src/components/reader/ReaderFloatingDock.vue";
+import { isInlineStopUnobstructed } from "../../src/lib/reader-stop-handoff";
 
 function makeSyntheticPlugins(): SourcePluginSummary[] {
   return [
@@ -785,7 +786,9 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
   });
 
   const composerOpen = ref(false);
-  const isNearBottom = ref(false);
+  const inlineStopBox = ref<{ top: number; bottom: number; width: number; height: number } | null>(null);
+  const viewportBox = { top: 56, bottom: 720 };
+  const dockBox = { top: 660, bottom: 720 };
   const stopEvents: string[] = [];
   let collabApi!: ReturnType<typeof useReaderCollaboration>;
 
@@ -798,12 +801,13 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
         conversationId: computed(() => "conv-alpha-001"),
         isLocalAssistant: computed(() => true),
         hiddenLaterCount: computed(() => 0),
-        isScrolledNearTail: () => isNearBottom.value,
+        isScrolledNearTail: () => Boolean(inlineStopBox.value),
         onLivePatch: async () => {},
       });
-      return () =>
-        h("div", { class: "reader-bottom-harness", "data-status": collabApi.statusLabel.value }, [
-          isNearBottom.value
+      return () => {
+        const inlineUnobstructed = isInlineStopUnobstructed(inlineStopBox.value, viewportBox, dockBox);
+        return h("div", { class: "reader-bottom-harness", "data-status": collabApi.statusLabel.value }, [
+          inlineStopBox.value
             ? h(ReaderStreamTailTasks, {
                 items: collabApi.tailPendingItems.value,
                 totalTurns: 1,
@@ -826,7 +830,7 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
             allToolsOpen: false,
             allThoughtsOpen: false,
             canScrollVertically: true,
-            isAtTop: !isNearBottom.value,
+            isAtTop: !inlineUnobstructed,
             hasUpdates: false,
             isLocalAssistant: true,
             canCreateAny: true,
@@ -837,10 +841,11 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
             hasRunningTask: collabApi.isConversationRunning.value,
             canStopRunningTask:
               collabApi.isConversationRunning.value &&
-              !isNearBottom.value,
+              !inlineUnobstructed,
             onStopRunningTask: () => stopEvents.push("dock:tail-run"),
           }),
         ]);
+      };
     },
   });
 
@@ -902,7 +907,7 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
   assert.equal(collabApi.statusLabel.value, "后台思考生成中");
   assert.equal(collabApi.tailPendingItems.value[0].id, "tail-run");
 
-  // 2a. 远离底部（isNearBottom = false）：流尾卡片不在视口内，停靠底栏提供唯一「停止运行」+「排队继续提问」
+  // 2a. 远离底部（inlineStopBox = null）：流尾卡片不在视口内，停靠底栏提供唯一「停止运行」+「排队继续提问」
   const stopButtonsAtTop = bottomWrapper
     .findAll("button")
     .filter((b) => b.text().trim() === "停止运行");
@@ -911,8 +916,16 @@ test("前端运行时契约 5：useReaderCollaboration 状态优先级与阅读�
   await stopButtonsAtTop[0].trigger("click");
   assert.deepEqual(stopEvents, ["dock:tail-run"]);
 
-  // 2b. 滚动到底部（isNearBottom = true）：流尾正在运行卡片直接可见，底栏自动隐去重复的「停止运行」（全屏恒唯一 1 个），且主按钮严禁退化回「继续提问」
-  isNearBottom.value = true;
+  // 2b. 流尾卡片已渲染但被悬浮底栏遮挡（短页面或折叠工具块场景）：底栏『停止运行』绝不消失
+  inlineStopBox.value = { top: 652, bottom: 684, width: 64, height: 32 };
+  await nextTick();
+  const dockStopWhenOccluded = bottomWrapper
+    .findAll(".reader-dock-continuation button")
+    .filter((b) => b.text().trim() === "停止运行");
+  assert.equal(dockStopWhenOccluded.length, 1, "末尾停止按钮被底栏遮挡时，底栏必须继续保留『停止运行』");
+
+  // 2c. 滚动到底部且末尾运行卡片停止按钮完整露出于底栏上方：底栏自动隐去重复的「停止运行」，保持全屏唯一无遮挡停止入口
+  inlineStopBox.value = { top: 580, bottom: 612, width: 64, height: 32 };
   await nextTick();
   const stopButtonsAtBottom = bottomWrapper
     .findAll("button")

@@ -24,6 +24,7 @@ const props = defineProps<{
   canCreateAny?: boolean;
   externalOpenAction?: ResolvedExternalOpenAction | null;
   isCurrentStandby: boolean;
+  hasQueuedStandby?: boolean;
   clientConnected: boolean;
   supportsDirectWake: boolean;
   canCliRunNow: boolean;
@@ -56,6 +57,7 @@ const emit = defineEmits<{
   "update:serviceTier": [val: string];
   submit: [launchParams?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string }];
   openAutoCollab: [];
+  stopStandby: [];
   openRefPicker: [];
   openCreateFromRef: [];
   openExternal: [];
@@ -84,8 +86,20 @@ const leaveNoteHint = computed(
     sources.getCannotWakeHint(props.sourceId, props.clientChannel) ||
     `该会话运行于 ${pluginTitle.value} 窗口内，存入留言后切回原窗口发任意消息即可自动带入`,
 );
+const nonStandbyTailItems = computed(() =>
+  props.tailPendingItems.filter((item) => item.collabKind !== "standby"),
+);
+const nonStandbyVisibleTailItems = computed(() =>
+  props.visibleTailPendingItems.filter((item) => item.collabKind !== "standby"),
+);
+const hasStandbyState = computed(
+  () =>
+    props.isCurrentStandby ||
+    Boolean(props.hasQueuedStandby) ||
+    props.tailPendingItems.some((item) => item.collabKind === "standby"),
+);
 const runningTailItem = computed(
-  () => props.tailPendingItems.find((item) => props.isTailItemRunning(item)) ?? null,
+  () => nonStandbyTailItems.value.find((item) => props.isTailItemRunning(item)) ?? null,
 );
 const submitLabel = computed(() => {
   if (!props.canCliRunNow) return "存入留言";
@@ -93,12 +107,21 @@ const submitLabel = computed(() => {
   return props.activeSendOption.label;
 });
 const isInputVisible = computed(() => !props.supportsDirectWake || modeTab.value === "direct");
+
+// 仅统计当前会话真实的活跃协作任务与有效待命状态，绝不把直接对话的草稿参考算入角标，也不重复统计待命种子
 const collabActiveCount = computed(
-  () =>
-    (props.isCurrentStandby ? 1 : 0) +
-    props.tailPendingItems.length +
-    props.composerRefs.length,
+  () => nonStandbyTailItems.value.length + (hasStandbyState.value ? 1 : 0),
 );
+const hasActiveCollabTasks = computed(() => nonStandbyTailItems.value.length > 0);
+
+const standbyModeState = computed<"standby" | "claiming" | "single_task" | "idle">(() => {
+  if (props.isCurrentStandby) return "standby";
+  if (props.hasQueuedStandby || props.tailPendingItems.some((i) => i.collabKind === "standby")) {
+    return "claiming";
+  }
+  if (runningTailItem.value || hasActiveCollabTasks.value) return "single_task";
+  return "idle";
+});
 
 function syncComposerTextareaHeight() {
   const el = composerTextareaRef.value?.textareaEl;
@@ -233,15 +256,26 @@ watch(
             <UiAlert v-else-if="composerNotice" tone="info">{{ composerNotice }}</UiAlert>
             <UiAlert v-if="runningTailItem" tone="warning">
               <span>当前对话正由后台命令行进程执行中，新发送的内容将在本轮结束后按序发送</span>
-              <template v-if="runningTailItem.canAbort !== false" #action>
-                <UiButton
-                  variant="ghost"
-                  tone="danger"
-                  :disabled="composerBusy"
-                  @click="emit('requestStopItem', runningTailItem)"
-                >
-                  停止当前任务
-                </UiButton>
+              <template #action>
+                <div class="reader-collab-inline-actions">
+                  <UiButton
+                    v-if="supportsDirectWake"
+                    variant="ghost"
+                    tone="primary"
+                    @click="modeTab = 'collab'"
+                  >
+                    查看任务
+                  </UiButton>
+                  <UiButton
+                    v-if="runningTailItem.canAbort !== false"
+                    variant="ghost"
+                    tone="danger"
+                    :disabled="composerBusy"
+                    @click="emit('requestStopItem', runningTailItem)"
+                  >
+                    停止当前任务
+                  </UiButton>
+                </div>
               </template>
             </UiAlert>
             <UiAlert v-else-if="!canCliRunNow && !clientConnected" tone="info">
@@ -346,21 +380,12 @@ watch(
                   <UiButton
                     variant="ghost"
                     size="sm"
-                    :tone="isCurrentStandby ? 'primary' : 'neutral'"
+                    :tone="hasStandbyState ? 'primary' : 'neutral'"
                     :disabled="composerBusy"
                     @click="emit('openAutoCollab')"
                   >
                     <UiIcon name="sparkles" :size="15" />
-                    <span>{{ isCurrentStandby ? "管理待命 / 结对" : "待命 / 结对" }}</span>
-                  </UiButton>
-                  <UiButton
-                    v-if="canCreateAny"
-                    variant="ghost"
-                    size="sm"
-                    :disabled="composerBusy"
-                    @click="emit('openCreateFromRef')"
-                  >
-                    <span>引用新建</span>
+                    <span>{{ isCurrentStandby ? "管理待命 / 结对" : hasQueuedStandby ? "查看待命口令" : "待命 / 结对" }}</span>
                   </UiButton>
                 </template>
               </div>
@@ -393,18 +418,18 @@ watch(
             </div>
 
             <div
-              v-if="!supportsDirectWake && visibleTailPendingItems.length > 0"
+              v-if="!supportsDirectWake && nonStandbyVisibleTailItems.length > 0"
               class="reader-collab-queue-block reader-composer-inline-queue"
             >
               <div class="reader-collab-queue-head">
                 <strong class="md3e-tabular">
-                  当前会话任务 ({{ tailPendingItems.length }})
+                  当前会话任务 ({{ nonStandbyTailItems.length }})
                   <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
                 </strong>
               </div>
               <div class="reader-collab-queue-items">
                 <PendingMailCard
-                  v-for="item in visibleTailPendingItems"
+                  v-for="item in nonStandbyVisibleTailItems"
                   :key="item.id"
                   :item="item"
                   scope="current"
@@ -443,78 +468,11 @@ watch(
           </div>
 
           <div v-else key="collab" class="reader-collab-panel">
-            <UiAlert v-if="!clientConnected" tone="info">
-              <span>开启跨助手待命与自动接收需先连接当前助手</span>
-              <template #action>
-                <UiButton
-                  variant="ghost"
-                  tone="primary"
-                  style="flex-shrink: 0"
-                  :disabled="composerBusy"
-                  @click="emit('connectClient')"
-                >
-                  一键连接
-                </UiButton>
-              </template>
-            </UiAlert>
-
-            <div class="reader-collab-card-list">
-              <div class="reader-collab-row">
-                <div class="reader-collab-row-info">
-                  <strong>引用其他对话上下文</strong>
-                  <span>挑选任意数据源轮次带入当前追问，或引用本文发起跨助手新会话</span>
-                </div>
-                <div class="reader-collab-row-actions">
-                  <UiButton
-                    variant="tonal"
-                    size="sm"
-                    :disabled="composerBusy"
-                    @click="emit('openRefPicker')"
-                  >
-                    <UiIcon name="plus" :size="15" />
-                    <span>挑选参考对话</span>
-                  </UiButton>
-                  <UiButton
-                    v-if="canCreateAny"
-                    variant="ghost"
-                    tone="primary"
-                    :disabled="composerBusy"
-                    @click="emit('openCreateFromRef')"
-                  >
-                    <span>引用本文新建对话</span>
-                  </UiButton>
-                </div>
-              </div>
-
-              <div class="reader-collab-row">
-                <div class="reader-collab-row-info">
-                  <strong>{{ isCurrentStandby ? "当前会话正在原地待命接收中" : "自动协作待命与双对话结对" }}</strong>
-                  <span>
-                    {{
-                      isCurrentStandby
-                        ? "其他助手发来的任务将由当前会话自动认领处理"
-                        : "让当前对话原地待命，或绑定另一本地助手对话自动往返协作"
-                    }}
-                  </span>
-                </div>
-                <div class="reader-collab-row-actions">
-                  <UiButton
-                    variant="ghost"
-                    tone="primary"
-                    :disabled="composerBusy"
-                    @click="emit('openAutoCollab')"
-                  >
-                    <UiIcon name="sparkles" :size="15" />
-                    <span>{{ isCurrentStandby ? "管理待命与结对" : "配置待命 / 结对" }}</span>
-                  </UiButton>
-                </div>
-              </div>
-            </div>
-
-            <div class="reader-collab-queue-block">
+            <!-- 1. 存在活跃会话任务时：任务卡片始终置顶为第一主视觉 -->
+            <div v-if="hasActiveCollabTasks" class="reader-collab-queue-block">
               <div class="reader-collab-queue-head">
                 <strong class="md3e-tabular">
-                  当前会话任务 ({{ tailPendingItems.length }})
+                  当前会话任务 ({{ nonStandbyTailItems.length }})
                   <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
                 </strong>
                 <UiButton
@@ -528,9 +486,9 @@ watch(
                 </UiButton>
               </div>
 
-              <div v-if="visibleTailPendingItems.length > 0" class="reader-collab-queue-items">
+              <div class="reader-collab-queue-items">
                 <PendingMailCard
-                  v-for="item in visibleTailPendingItems"
+                  v-for="item in nonStandbyVisibleTailItems"
                   :key="item.id"
                   :item="item"
                   scope="current"
@@ -565,9 +523,107 @@ watch(
                   @copy-pull="emit('copyPull', item)"
                 />
               </div>
-              <div v-else class="reader-collab-queue-empty">
-                当前会话暂无排队或待处理的跨助手任务
-              </div>
+            </div>
+
+            <UiAlert v-if="!clientConnected" tone="info">
+              <span>开启跨助手待命与自动接收需先连接当前助手</span>
+              <template #action>
+                <UiButton
+                  variant="ghost"
+                  tone="primary"
+                  style="flex-shrink: 0"
+                  :disabled="composerBusy"
+                  @click="emit('connectClient')"
+                >
+                  一键连接
+                </UiButton>
+              </template>
+            </UiAlert>
+
+            <!-- 2. 四态实时感知的待命 / 结对紧凑状态条 -->
+            <div
+              data-collab-standby-strip="true"
+              :class="[
+                standbyModeState === 'idle' ? 'reader-collab-row' : 'reader-collab-standby-strip',
+                { 'is-standby-active': standbyModeState === 'standby' },
+              ]"
+            >
+              <template v-if="standbyModeState === 'standby'">
+                <div class="reader-collab-strip-main">
+                  <span class="reader-collab-status-dot is-success" aria-hidden="true" />
+                  <strong class="reader-collab-strip-title">正在原地待命接收中</strong>
+                  <span class="reader-collab-strip-note">外部助手发来的新任务将由当前会话自动认领执行</span>
+                </div>
+                <div class="reader-collab-row-actions">
+                  <UiButton variant="ghost" tone="primary" :disabled="composerBusy" @click="emit('openAutoCollab')">
+                    查看状态
+                  </UiButton>
+                  <UiButton variant="ghost" tone="danger" :disabled="composerBusy" @click="emit('stopStandby')">
+                    结束待命
+                  </UiButton>
+                </div>
+              </template>
+
+              <template v-else-if="standbyModeState === 'claiming'">
+                <div class="reader-collab-strip-main">
+                  <span class="reader-collab-status-dot is-warning" aria-hidden="true" />
+                  <strong class="reader-collab-strip-title">已下发自动待命口令</strong>
+                  <span class="reader-collab-strip-note">等待目标窗口认领启动</span>
+                </div>
+                <div class="reader-collab-row-actions">
+                  <UiButton variant="ghost" tone="primary" :disabled="composerBusy" @click="emit('openAutoCollab')">
+                    查看口令
+                  </UiButton>
+                  <UiButton variant="ghost" tone="danger" :disabled="composerBusy" @click="emit('stopStandby')">
+                    取消
+                  </UiButton>
+                </div>
+              </template>
+
+              <template v-else-if="standbyModeState === 'single_task'">
+                <div class="reader-collab-strip-main">
+                  <span class="reader-collab-status-dot is-primary" aria-hidden="true" />
+                  <strong class="reader-collab-strip-title">单次跨助手任务执行中</strong>
+                  <span class="reader-collab-strip-note">未开启常驻自动待命，本轮完成后恢复空闲</span>
+                </div>
+                <div class="reader-collab-row-actions">
+                  <UiButton variant="ghost" tone="primary" :disabled="composerBusy" @click="emit('openAutoCollab')">
+                    开启自动待命 / 结对
+                  </UiButton>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="reader-collab-row-info">
+                  <strong>自动协作待命与双对话结对</strong>
+                  <span>让当前对话原地待命，或绑定另一本地助手对话自动往返协作</span>
+                </div>
+                <div class="reader-collab-row-actions">
+                  <UiButton
+                    variant="tonal"
+                    size="sm"
+                    :disabled="composerBusy"
+                    @click="emit('openAutoCollab')"
+                  >
+                    <UiIcon name="sparkles" :size="15" />
+                    <span>配置待命 / 结对</span>
+                  </UiButton>
+                </div>
+              </template>
+            </div>
+
+            <!-- 3. 无活跃会话任务时的底部轻量队列栏 -->
+            <div v-if="!hasActiveCollabTasks" class="reader-collab-empty-bar">
+              <span>当前会话暂无排队或执行中的跨助手任务</span>
+              <UiButton
+                variant="ghost"
+                tone="primary"
+                class="md3e-tabular"
+                @click="emit('openGlobalQueue')"
+              >
+                <UiIcon name="tasks" :size="15" />
+                <span>全局协作队列 ({{ sources.activeCollabCount.value }})</span>
+              </UiButton>
             </div>
           </div>
         </Transition>

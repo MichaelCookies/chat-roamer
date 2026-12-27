@@ -38,7 +38,6 @@ const props = defineProps<{
   sourceId: string;
   activePlugin?: SourcePluginSummary;
   isLocalAssistant: boolean;
-  canCreateAny?: boolean;
   isConversationRunning: boolean;
   isCurrentStandby: boolean;
   hasQueuedStandby: boolean;
@@ -48,7 +47,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  openCreateFromRef: [];
   openRename: [];
   openRenameWorkspace: [];
   openSettings: [];

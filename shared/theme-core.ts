@@ -84,6 +84,7 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
       : "none",
     "--ui-btn-min-height": isFluent ? "32px" : "44px",
     "--ui-btn-sm-min-height": isFluent ? "30px" : "36px",
+    "--ui-dock-btn-height": isFluent ? "34px" : "36px",
     "--ui-btn-sm-padding-x": isFluent ? "12px" : "14px",
     "--ui-btn-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-pill-btn)",
     "--ui-btn-weight": isFluent ? "500" : "var(--m3-weight-label)",

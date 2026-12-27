@@ -2,6 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Comput
 import type { LocationQuery } from "vue-router";
 import type { ConversationDetail } from "../../shared/types";
 import { getReadingProgressForSource, saveReadingProgress, type ReadingProgressEntry } from "../lib/progress";
+import { measureReaderInlineStopUnobstructed } from "../lib/reader-stop-handoff";
 import { getAppScrollEl, getAppScrollHeight, getAppScrollTop, getAppViewportHeight, scrollAppBy, scrollAppTo } from "../lib/scroll-viewport";
 
 export const INITIAL_WINDOW = 12;
@@ -31,7 +32,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   const resumePrompt = ref<ReadingProgressEntry | null>(null);
   const hasUpdates = ref(false);
   const isAtTop = ref(true);
-  const isNearBottom = ref(true);
+  const inlineStopUnobstructed = ref(false);
   const canScrollVertically = ref(false);
   const dockHidden = ref(false);
   const dockHovered = ref(false);
@@ -40,6 +41,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   const windowStart = ref(0);
   const windowEnd = ref(INITIAL_WINDOW);
   const bottomSentinelRef = ref<HTMLElement | null>(null);
+  const streamContainerRef = ref<HTMLElement | null>(null);
+  const floatingWrapRef = ref<HTMLElement | null>(null);
 
   const totalMessages = computed(() => detail.value?.messages.length ?? 0);
   const visibleMessages = computed(() => (detail.value ? detail.value.messages.slice(windowStart.value, windowEnd.value) : []));
@@ -59,6 +62,7 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   const isDockHidden = computed(() => dockHidden.value && !dockPinnedVisible.value);
 
   let bottomObserver: IntersectionObserver | null = null;
+  let inlineStopResizeObserver: ResizeObserver | null = null;
   let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   let progressTimer: ReturnType<typeof setTimeout> | null = null;
   let programmaticScrollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -161,13 +165,21 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     if (currentTurn > 0) activeTurn.value = currentTurn;
   }
 
+  function syncInlineStopState() {
+    inlineStopUnobstructed.value = measureReaderInlineStopUnobstructed(
+      streamContainerRef.value,
+      getAppScrollEl(),
+      floatingWrapRef.value,
+    );
+  }
+
   function syncScrollEdgeState() {
     const top = getAppScrollTop();
     const vh = getAppViewportHeight();
     const sh = getAppScrollHeight();
     isAtTop.value = windowStart.value === 0 && top <= 120;
-    isNearBottom.value = hiddenLaterCount.value === 0 && sh - top - vh <= 160;
     canScrollVertically.value = windowStart.value > 0 || hiddenLaterCount.value > 0 || sh > vh + 32;
+    syncInlineStopState();
   }
 
   function resetDockVisibility() {
@@ -238,6 +250,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
   function observeBottomSentinel() {
     bottomObserver?.disconnect();
     bottomObserver = null;
+    inlineStopResizeObserver?.disconnect();
+    inlineStopResizeObserver = null;
     if (typeof IntersectionObserver === "undefined") return;
     if (!bottomSentinelRef.value || hiddenLaterCount.value === 0) return;
     bottomObserver = new IntersectionObserver(
@@ -249,13 +263,32 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
     bottomObserver.observe(bottomSentinelRef.value);
   }
 
+  function observeInlineStopGeometry() {
+    inlineStopResizeObserver?.disconnect();
+    inlineStopResizeObserver = null;
+    if (typeof ResizeObserver === "undefined") return;
+    if (!streamContainerRef.value && !floatingWrapRef.value) return;
+    inlineStopResizeObserver = new ResizeObserver(() => {
+      syncInlineStopState();
+    });
+    if (streamContainerRef.value) inlineStopResizeObserver.observe(streamContainerRef.value);
+    if (floatingWrapRef.value) inlineStopResizeObserver.observe(floatingWrapRef.value);
+  }
+
   async function refreshObservers() {
     await nextTick();
     if (unmounted) return;
     observeBottomSentinel();
+    observeInlineStopGeometry();
     syncScrollEdgeState();
     scheduleRaf(syncScrollEdgeState);
   }
+
+  watch([streamContainerRef, floatingWrapRef, isDockHidden], () => {
+    observeInlineStopGeometry();
+    syncInlineStopState();
+    scheduleRaf(syncInlineStopState);
+  });
 
   async function loadEarlier() {
     if (!detail.value || windowStart.value <= 0 || isWindowUpdating) return;
@@ -604,7 +637,8 @@ export function useReaderViewport(opts: ReaderViewportOptions) {
 
   return {
     tocOpen, viewMenuOpen, activeTurn, highlightedMessageId, resumePrompt, hasUpdates,
-    isAtTop, isNearBottom, canScrollVertically, isDockHidden, dockHovered, dockFocused,
+    isAtTop, inlineStopUnobstructed, syncInlineStopState, streamContainerRef, floatingWrapRef,
+    canScrollVertically, isDockHidden, dockHovered, dockFocused,
     windowStart, windowEnd, bottomSentinelRef, totalMessages, visibleMessages,
     hiddenEarlierCount, hiddenLaterCount, onDockFocusOut, unlockManualScroll,
     resetDockVisibility, loadEarlier, loadLater, jumpToStart, jumpToEnd,
