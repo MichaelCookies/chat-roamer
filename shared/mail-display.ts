@@ -7,7 +7,7 @@ export function isBoilerplatePullTitle(title?: string): boolean {
   const raw = title?.trim() || "";
   if (!raw) return true;
   return (
-    /archive_(?:pull|wait_for|enqueue)_context/i.test(raw) ||
+    /(?:roamer_(?:standby|ask|read|search)|archive_(?:pull|wait_for|enqueue)_context)/i.test(raw) ||
     /^请调用\s+\S+\s+MCP/i.test(raw) ||
     /chat-roamer\s+MCP/i.test(raw)
   );

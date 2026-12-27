@@ -82,7 +82,7 @@ test("MCP 工具 Schema 守卫：禁用 Gemini/Antigravity 不兼容关键字与
     createSources: [],
     renameSources: [],
   });
-  const listConv = aiOnlyTools.find((t) => t.name === "archive_list_conversations");
+  const listConv = aiOnlyTools.find((t) => t.name === "roamer_search");
   const props = listConv?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined;
   assert.deepEqual(props?.source?.enum, ["aistudio"]);
 });
@@ -257,7 +257,7 @@ test("stdio-bridge 全生命周期：先于主程序启动 -> 自动发现端口
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} })}\n`);
     await waitFor(() => messages.some((m) => m.id === 3), "online tools/list");
     const onlineTools = messages.find((m) => m.id === 3) as { result: { tools: Array<{ name: string }> } };
-    assert.ok(onlineTools.result.tools.some((t) => t.name === "archive_list_sources"));
+    assert.ok(onlineTools.result.tools.some((t) => t.name === "roamer_sources"));
 
     // 阶段 3：主程序 #1 退出并换新随机端口重启为 #2 -> 同一桥接进程无需重启即透明续接并完成 tools/call
     const prevPort = srv1.port;
@@ -282,7 +282,7 @@ test("stdio-bridge 全生命周期：先于主程序启动 -> 自动发现端口
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "archive_list_sources", arguments: { includeModels: false } },
+        params: { name: "roamer_sources", arguments: { includeModels: false } },
       })}\n`,
     );
     await waitFor(() => messages.some((m) => m.id === 4), "post-restart tools/call");
@@ -306,7 +306,7 @@ test("stdio-bridge 全生命周期：先于主程序启动 -> 自动发现端口
         jsonrpc: "2.0",
         id: 5,
         method: "tools/call",
-        params: { name: "archive_list_sources", arguments: { includeModels: false } },
+        params: { name: "roamer_sources", arguments: { includeModels: false } },
       })}\n`,
     );
     await waitFor(() => messages.some((m) => m.id === 5), "404 recovery tools/call");

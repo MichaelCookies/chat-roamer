@@ -285,19 +285,13 @@ export interface ExporterPluginSummary extends PluginPackageSummary, Omit<Export
 }
 
 export type McpToolName =
-  | "archive_list_sources"
-  | "archive_list_conversations"
-  | "archive_read_conversation"
-  | "archive_search"
-  | "archive_project_progress"
-  | "archive_create_conversation"
-  | "archive_rename_conversation"
-  | "archive_rename_project"
-  | "archive_enqueue_context"
-  | "archive_pull_context"
-  | "archive_wait_for_context"
-  | "archive_task_status"
-  | "archive_cancel_task";
+  | "roamer_sources"
+  | "roamer_search"
+  | "roamer_read"
+  | "roamer_ask"
+  | "roamer_task"
+  | "roamer_standby"
+  | "roamer_rename";
 
 export interface McpToolSpec {
   name: McpToolName;

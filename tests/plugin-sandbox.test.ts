@@ -339,9 +339,9 @@ test("真实回环 HTTP 与 MCP 沿用原 ID、旧批注和隐私范围，目录
       const json = await response.json() as { result: { content: { text: string }[] } };
       return JSON.parse(json.result.content[0].text);
     };
-    assert.equal((await mcp("archive_search", { query: "secret", includeThoughts: true })).totalMatched, 0);
-    assert.equal((await mcp("archive_search", { query: "needle" })).totalMatched, 1);
-    const read = await mcp("archive_read_conversation", { idOrUri: id, includeThoughts: true });
+    assert.equal((await mcp("roamer_search", { query: "secret", includeThoughts: true })).totalMatched, 0);
+    assert.equal((await mcp("roamer_search", { query: "needle" })).totalMatched, 1);
+    const read = await mcp("roamer_read", { conversationId: id, includeThoughts: true });
     assert.match(JSON.stringify(read), /一个中文答案/);
     assert.doesNotMatch(JSON.stringify(read), /私密分析secret/);
     const next = path.join(dataDir, "next");
@@ -589,9 +589,9 @@ test("新插件 ID 的协作目标、深链、MCP 工具及唤醒规则来自清
   const mailbox = new ContextMailbox(dataDir, host);
   const item = await mailbox.enqueue({ ...target, content: "sample" }, "web");
   assert.equal(item.targetConversationId, "example");
-  const tools = () => buildEffectiveMcpTools(["archive_pull_context"], [id], registry.collaborationIds());
-  const properties = tools()[0].inputSchema.properties as { targetSource: { enum: string[] } };
-  assert.deepEqual(properties.targetSource.enum, [id]);
+  const tools = () => buildEffectiveMcpTools(["roamer_standby"], [id], registry.collaborationIds());
+  const properties = tools()[0].inputSchema.properties as { source: { enum: string[] } };
+  assert.deepEqual(properties.source.enum, [id]);
   assert.equal(registry.canWake(id, "desktop"), false);
   assert.equal(registry.canWake(id, "cli"), true);
   assert.deepEqual(await buildCliLaunchArgs(id, "example", "sample", host), { commandKey: "demo", args: ["example"], stdinText: "sample" });

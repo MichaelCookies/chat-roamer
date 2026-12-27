@@ -350,19 +350,13 @@ function formatTimeoutOptionList(
 }
 
 const TOOL_LABELS: Record<McpToolName, { title: string; desc: string }> = {
-  archive_list_sources: { title: "查看可用对话来源", desc: "列出当前已授权访问的对话数据源与目录状态" },
-  archive_list_conversations: { title: "检索历史对话列表", desc: "按来源、关键字或工作区筛选近期对话记录" },
-  archive_read_conversation: { title: "读取对话正文与状态", desc: "按轮次或游标读取完整正文及本地助手实时动态" },
-  archive_search: { title: "跨源全文检索", desc: "跨已授权来源搜索标题、正文与思考过程片段" },
-  archive_project_progress: { title: "汇总项目目录进展", desc: "聚合同一工作区下的历史会话进展摘要" },
-  archive_create_conversation: { title: "跨助手新建对话", desc: "在指定项目目录或临时空间直接拉起助手开启新对话" },
-  archive_rename_conversation: { title: "重命名对话标题", desc: "修改支持底层改名的助手会话标题" },
-  archive_rename_project: { title: "设置项目显示名称", desc: "为指定工作区设置应用内显示别名（不改动磁盘文件夹）" },
-  archive_enqueue_context: { title: "发送跨助手后续消息", desc: "向目标对话排队派发追问任务或唤醒空闲会话" },
-  archive_pull_context: { title: "拉取待处理消息", desc: "供外部助手主动检查并认领发往该会话的任务" },
-  archive_wait_for_context: { title: "原地待命实时接收", desc: "挂起等待新任务到来后立即唤醒继续协作" },
-  archive_task_status: { title: "查询异步任务与队列状态", desc: "查看新建对话、后台运行或排队任务的最新状态、已绑定会话 ID 与报错信息" },
-  archive_cancel_task: { title: "取消或终止异步任务", desc: "取消待发送队列项或主动终止正在后台运行的命令行助手任务进程树" },
+  roamer_sources: { title: "查看可用对话来源与模型目录", desc: "列出当前已授权访问的对话数据源、命令行就绪状态与可选模型/强度清单" },
+  roamer_search: { title: "跨源检索与项目进展汇总", desc: "统一支持近期对话列表、全文关键字检索与按工作区目录聚合进展摘要" },
+  roamer_read: { title: "读取对话正文与实时状态", desc: "自动跨源定位对话，按轮次或游标读取正文及当前助手活跃动态" },
+  roamer_ask: { title: "跨助手新建或追问提问", desc: "向目标助手新建对话或追问已有对话，并在等待窗口内直接一步返回回答正文" },
+  roamer_task: { title: "管理与续等后台协作任务", desc: "按任务 ID 续等长耗时回答、主动探测对方存活进展、重置轮次上限或终止运行进程树" },
+  roamer_standby: { title: "原地待命与查收消息", desc: "供当前窗口对话原地挂起实时接收外部协作任务，或主动查收一条待处理留言" },
+  roamer_rename: { title: "对话标题与项目显示改名", desc: "修改支持原生改名的助手对话标题，或设置工作区文件夹的应用内显示别名" },
 };
 
 function formatDurationMs(ms: number): string {

@@ -231,7 +231,7 @@ test("GET /api/mailbox enriches blocked wait reasons & progress, and POST /api/m
     rollout,
     [
       JSON.stringify({ ordinal: 0, timestamp: "2026-12-21T06:00:00.000Z", type: "session_meta", payload: { id: convId, cwd: wsDir, originator: "Codex Desktop" } }),
-      JSON.stringify({ ordinal: 1, timestamp: "2026-12-21T06:00:01.000Z", type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", id: "u0", content: [{ type: "text", text: '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")' }] } } }),
+      JSON.stringify({ ordinal: 1, timestamp: "2026-12-21T06:00:01.000Z", type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", id: "u0", content: [{ type: "text", text: '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")' }] } } }),
       JSON.stringify({ ordinal: 2, timestamp: "2026-12-21T06:00:05.000Z", type: "event_msg", payload: { type: "item_completed", item: { type: "AgentMessage", id: "a0", content: [{ type: "text", text: "收到，准备开始。" }] } } }),
     ].join("\n") + "\n",
     "utf8",
@@ -244,9 +244,9 @@ test("GET /api/mailbox enriches blocked wait reasons & progress, and POST /api/m
     1766296800,
     1766297100,
     wsDir,
-    '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
-    '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
-    '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
+    '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
+    '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
+    '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
   );
   db.close();
 
@@ -290,7 +290,7 @@ test("GET /api/mailbox enriches blocked wait reasons & progress, and POST /api/m
     const firstEnqResp = await postJson("/api/mailbox/enqueue", {
       targetSource: "codex",
       targetConversationId: convId,
-      targetTitle: '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
+      targetTitle: '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
       deliveryMode: "wake_on_stop",
       content: "工作区基线已清理干净，请正式开工 Wave A。",
     });
@@ -396,7 +396,7 @@ test("mail-display helpers strip raw Markdown, detect pull boilerplate titles, a
     "Wave A 拍板",
   );
   assert.equal(
-    isBoilerplatePullTitle('请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")'),
+    isBoilerplatePullTitle('请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")'),
     true,
   );
   assert.equal(isBoilerplatePullTitle("排查芯片接口不匹配"), false);
@@ -405,10 +405,10 @@ test("mail-display helpers strip raw Markdown, detect pull boilerplate titles, a
     {
       targetSource: "codex",
       targetConversationId: "conv-1",
-      targetTitle: '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
+      targetTitle: '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
       targetProgress: {
         workspaceName: "ZhiyuanRK3568TrailblazerCodes",
-        conversationTitle: '请调用 chat-roamer MCP 的 archive_pull_context (targetSource="codex")',
+        conversationTitle: '请调用 chat-roamer MCP 的 roamer_standby (source="codex", mode="check")',
       },
     },
     () => [],

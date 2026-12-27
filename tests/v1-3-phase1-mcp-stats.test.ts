@@ -139,7 +139,7 @@ test("Phase 1: stdio bridge handles offline initialize, auto-reconnects when ser
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "archive_list_sources", arguments: {} },
+        params: { name: "roamer_sources", arguments: {} },
       })}\n`,
     );
     const call1 = await waitFor(() => messages.find((m) => m.id === 4), 5000, "server1 tools/call");
@@ -170,7 +170,7 @@ test("Phase 1: stdio bridge handles offline initialize, auto-reconnects when ser
         jsonrpc: "2.0",
         id: 5,
         method: "tools/call",
-        params: { name: "archive_list_sources", arguments: {} },
+        params: { name: "roamer_sources", arguments: {} },
       })}\n`,
     );
     const call2 = await waitFor(() => messages.find((m) => m.id === 5), 6000, "server2 tools/call");

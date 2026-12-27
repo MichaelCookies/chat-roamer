@@ -1,4 +1,10 @@
 import { dispatchTool } from "./dispatch";
+import {
+  buildMcpInitializeInstructions,
+  buildModelCatalogSummaryGetter,
+  collectDefaultModelsBySource,
+  summarizeMcpArgs,
+} from "./instructions";
 import { ContextMailbox } from "../services/context-mailbox";
 import crypto from "node:crypto";
 import type http from "node:http";
@@ -49,24 +55,6 @@ const SESSION_IDLE_TTL_MS = 30 * 60_000;
 const MAX_CALL_LOG = 30;
 const IDEMPOTENT_CACHE_TTL_MS = 90_000;
 const MAX_IDEMPOTENT_ENTRIES = 200;
-
-function summarizeArgs(args: Record<string, unknown>): string {
-  const keys = Object.keys(args);
-  if (keys.length === 0) return "{}";
-  const parts: string[] = [];
-  for (const key of keys.slice(0, 4)) {
-    const raw = args[key];
-    const str =
-      typeof raw === "string"
-        ? raw.length > 36
-          ? `${raw.slice(0, 36)}…`
-          : raw
-        : JSON.stringify(raw);
-    parts.push(`${key}=${str}`);
-  }
-  if (keys.length > 4) parts.push(`+${keys.length - 4}`);
-  return parts.join(", ");
-}
 
 export interface McpGatewayOptions {
   collabService?: CollabTaskService;
@@ -215,6 +203,8 @@ export class McpGateway implements McpSessionControlPort {
       .update(
         JSON.stringify({
           version: formatProductDisplayVersion(),
+          sources: effectiveSources.map((s) => s.id),
+          allowInjection: config.allowInjection,
           tools: tools.map((t) => ({ name: t.name, inputSchema: t.inputSchema })),
         }),
       )
@@ -685,6 +675,11 @@ export class McpGateway implements McpSessionControlPort {
         ok: true,
       });
 
+      const defaultModelsBySource = collectDefaultModelsBySource(
+        this.modelCatalog,
+        effectiveSources,
+      );
+
       return {
         jsonrpc: "2.0",
         id,
@@ -695,6 +690,12 @@ export class McpGateway implements McpSessionControlPort {
             name: "chat-roamer-mcp",
             version: formatProductDisplayVersion(),
           },
+          instructions: buildMcpInitializeInstructions({
+            config,
+            effectiveSources,
+            clientName: session.clientName,
+            defaultModelsBySource,
+          }),
         },
       };
     }
@@ -741,11 +742,8 @@ export class McpGateway implements McpSessionControlPort {
           : {};
       this.touchSession(sessionId, transport, { incrementCall: true });
 
-      const isMail =
-        needsInjection(toolName) ||
-        toolName === "archive_pull_context" ||
-        toolName === "archive_wait_for_context";
-      const argsSummary = isMail ? "消息内容已隐藏" : summarizeArgs(args);
+      const isMail = needsInjection(toolName);
+      const argsSummary = isMail ? "消息内容已隐藏" : summarizeMcpArgs(args);
       const denied = needsInjection(toolName) && !config.allowInjection;
       if (!config.enabled || denied || !config.enabledTools.includes(toolName as McpToolName)) {
         const msg = !config.enabled ? "MCP 服务已关闭" : denied
@@ -770,7 +768,7 @@ export class McpGateway implements McpSessionControlPort {
         };
       }
 
-      if (effectiveSources.length === 0 && toolName !== "archive_list_sources") {
+      if (effectiveSources.length === 0 && toolName !== "roamer_sources") {
         const msg =
           "主程序 MCP 尚未勾选任何授权数据源，请先在档案馆「MCP 控制台」勾选至少一个数据源。";
         this.recordCall({
@@ -814,25 +812,19 @@ export class McpGateway implements McpSessionControlPort {
             this.registry.pluginHost.hasPermission(source, "spawn_cli"),
           isTaskRunning: (mailId) => this.cli.isRunning(mailId) || this.createCli.isRunning(mailId),
           cancelTask: (mailId) => this.mailbox.cancel(mailId, (id) => this.abortRunningTask(id)),
-          getModelCatalogSummary: this.modelCatalog
-            ? async (source) => {
-                const res = await this.modelCatalog!.getCatalog(source);
-                const cat = res.catalog;
-                return {
-                  ...(cat.defaultModel ? { defaultModel: cat.defaultModel } : {}),
-                  models: cat.models.map((m) => ({
-                    id: m.id,
-                    label: m.name,
-                    ...(m.supportedEfforts?.length
-                      ? { efforts: m.supportedEfforts.map((e) => e.value) }
-                      : {}),
-                  })),
-                  ...(cat.serviceTiers?.length
-                    ? { serviceTiers: cat.serviceTiers.map((t) => t.value) }
-                    : {}),
-                };
-              }
-            : undefined,
+          resetTaskHops: async (mailId, triggerNow) => {
+            let updated = await this.mailbox.resetTaskHops(mailId);
+            if (!triggerNow) return { item: updated, triggered: false, handedToStandby: false };
+            if (this.mailbox.isTargetStandby(updated)) {
+              return { item: updated, triggered: true, handedToStandby: true };
+            }
+            if (updated.targetConversationId && this.canWakeSource(updated.targetSource)) {
+              updated = await this.mailbox.startResume(mailId, this.wakeRunner);
+              return { item: updated, triggered: true, handedToStandby: false };
+            }
+            return { item: updated, triggered: false, handedToStandby: false };
+          },
+          getModelCatalogSummary: buildModelCatalogSummaryGetter(this.modelCatalog),
         }, scope, config, toolName, args, session.clientName, isMail, signal);
 
         this.sessionTracker.touch(sessionId, transport, { toolCallSucceeded: true });

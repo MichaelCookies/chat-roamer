@@ -11,7 +11,7 @@ import CollabPartnerPicker from "./collab/CollabPartnerPicker.vue";
 import type { CollabSide } from "./collab/types";
 import RestartConfirmDialog from "./RestartConfirmDialog.vue";
 
-const REQUIRED_MCP_TOOLS: McpToolName[] = ["archive_wait_for_context", "archive_pull_context", "archive_enqueue_context"];
+const REQUIRED_MCP_TOOLS: McpToolName[] = ["roamer_standby", "roamer_ask"];
 
 const props = defineProps<{
   open: boolean;

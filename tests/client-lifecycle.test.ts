@@ -414,16 +414,13 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
       headers: { "Content-Type": "application/json", Origin: srv.url },
       body: JSON.stringify({
         enabledTools: [
-          "archive_list_sources",
-          "archive_list_conversations",
-          "archive_read_conversation",
-          "archive_search",
-          "archive_project_progress",
-          "archive_enqueue_context",
-          "archive_pull_context",
-          "archive_wait_for_context",
-          "archive_task_status",
-          "archive_create_conversation",
+          "roamer_sources",
+          "roamer_search",
+          "roamer_read",
+          "roamer_ask",
+          "roamer_task",
+          "roamer_standby",
+          "roamer_rename",
         ],
       }),
     });
@@ -431,17 +428,15 @@ test("startup auto-sync repairs drifted configs, flags running client as needs_r
     const unchangedStatus = (await (await fetch(`${srv.url}/api/clients/status`)).json()) as ClientConnectionsResponse;
     assert.equal(unchangedStatus.clients.codex.viewStatus, "ready");
 
-    // 真正改变生效工具表（关闭只读工具 archive_search）-> 客户端未重拉 tools/list 时进入 tools_stale
+    // 真正改变生效工具表（关闭只读工具 roamer_search）-> 客户端未重拉 tools/list 时进入 tools_stale
     const patchResp = await fetch(`${srv.url}/api/mcp/config`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Origin: srv.url },
       body: JSON.stringify({
         enabledTools: [
-          "archive_list_sources",
-          "archive_list_conversations",
-          "archive_read_conversation",
-          "archive_project_progress",
-          "archive_task_status",
+          "roamer_sources",
+          "roamer_read",
+          "roamer_task",
         ],
       }),
     });

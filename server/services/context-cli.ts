@@ -123,7 +123,7 @@ export async function createCliConversation(
 /**
  * 后台无头 CLI 任务完成后的宿主自动回执：
  * 当发起方显式声明了 replyToSource + replyToConversationId（或同协作链存在唯一原地待命会话），
- * 且无头子进程因缺乏交互审批未能自行调用 archive_enqueue_context 回传时，由宿主自动补投完成引用通知。
+ * 且无头子进程因缺乏交互审批未能自行调用 roamer_ask 回传时，由宿主自动补投完成引用通知。
  */
 export async function emitAutoCallbackOnDelivered(params: {
   settled: ContextMail;

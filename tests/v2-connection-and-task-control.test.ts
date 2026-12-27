@@ -349,7 +349,7 @@ test("v2.0 进程探测异常保真（unknown）、僵尸桥接 410 吊销、锁
               command: "old-node",
               args: ["old.mjs"],
               timeoutSeconds: 45,
-              disabledTools: ["archive_rename_project"],
+              disabledTools: ["roamer_rename"],
               env: { MY_USER_FLAG: "keep-me" },
             },
           },
@@ -398,7 +398,7 @@ test("v2.0 进程探测异常保真（unknown）、僵尸桥接 410 吊销、锁
     // 验证用户自定义字段完整保留（P0-5）
     const claudeSaved = JSON.parse(fs.readFileSync(path.join(fx.homeDir, ".claude.json"), "utf8"));
     assert.equal(claudeSaved.mcpServers["chat-roamer"].timeoutSeconds, 45);
-    assert.deepEqual(claudeSaved.mcpServers["chat-roamer"].disabledTools, ["archive_rename_project"]);
+    assert.deepEqual(claudeSaved.mcpServers["chat-roamer"].disabledTools, ["roamer_rename"]);
     assert.equal(claudeSaved.mcpServers["chat-roamer"].env.MY_USER_FLAG, "keep-me");
     const codexTomlSaved = fs.readFileSync(path.join(fx.homeDir, ".codex", "config.toml"), "utf8");
     assert.match(codexTomlSaved, /startup_timeout_sec\s*=\s*30/);
@@ -478,7 +478,7 @@ test("v2.0 进程探测异常保真（unknown）、僵尸桥接 410 吊销、锁
     assert.equal(brokenStatus.clients.claude.viewStatus, "config_invalid");
     assert.equal(brokenStatus.clients.claude.diagnostic?.configState, "invalid");
 
-    // 4. 负向 P0-6 防回归：同一个 X-Mcp-Request-Id 重试副作用工具 archive_enqueue_context 只入队一次
+    // 4. 负向 P0-6 防回归：同一个 X-Mcp-Request-Id 重试副作用工具 roamer_ask 只入队一次
     const idempotentHeaders = {
       "Content-Type": "application/json",
       "X-Mcp-Transport": "stdio-bridge",
@@ -512,12 +512,12 @@ test("v2.0 进程探测异常保真（unknown）、僵尸桥接 410 吊销、锁
       id: 10,
       method: "tools/call",
       params: {
-        name: "archive_enqueue_context",
+        name: "roamer_ask",
         arguments: {
-          targetSource: "codex",
-          targetConversationId: targetConv,
-          deliveryMode: "next_prompt",
-          content: "测试桥接断线重放幂等去重",
+          source: "codex",
+          conversationId: targetConv,
+          prompt: "测试桥接断线重放幂等去重",
+          waitSec: 0,
         },
       },
     });
@@ -705,7 +705,7 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
     assert.equal(afterDrain.status, "cancelled");
     assert.equal(afterDrain.interruptedAt, undefined);
 
-    // 3. 验证 MCP 工具 archive_cancel_task 可正常取消任务
+    // 3. 验证 MCP 工具 roamer_task (action="cancel") 可正常取消任务
     const queuedForMcpCancel = await mailbox.enqueue(
       {
         targetSource: "codex",
@@ -738,8 +738,8 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
         id: 2,
         method: "tools/call",
         params: {
-          name: "archive_cancel_task",
-          arguments: { taskId: queuedForMcpCancel.id },
+          name: "roamer_task",
+          arguments: { action: "cancel", taskId: queuedForMcpCancel.id },
         },
       }),
     });

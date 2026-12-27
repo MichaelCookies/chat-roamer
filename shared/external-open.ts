@@ -65,7 +65,7 @@ export function formatExternalPromptWithRefs(
     return `- [${ref.source}]《${ref.title}》(${turnsText}，ID: ${ref.conversationId})${summaryPart}`;
   });
   return [
-    "参考历史对话上下文（可通过 chat-roamer MCP 的 archive_read_conversation 读取对应轮次原文）：",
+    "参考历史对话上下文（可通过 chat-roamer MCP 的 roamer_read 读取对应轮次原文）：",
     ...refLines,
     "",
     cleanPrompt || "请结合上方参考对话展开分析并推进后续步骤。",

@@ -12,22 +12,32 @@ import { AtomicJsonStore } from "../../core/atomic-json-store";
 import { resolveAppDataDir } from "../env";
 
 export const ALL_MCP_TOOL_NAMES: McpToolName[] = [
-  "archive_list_sources",
-  "archive_list_conversations",
-  "archive_read_conversation",
-  "archive_search",
-  "archive_project_progress",
-  "archive_create_conversation",
-  "archive_rename_conversation",
-  "archive_rename_project",
-  "archive_enqueue_context",
-  "archive_pull_context",
-  "archive_wait_for_context",
-  "archive_task_status",
-  "archive_cancel_task",
+  "roamer_sources",
+  "roamer_search",
+  "roamer_read",
+  "roamer_ask",
+  "roamer_task",
+  "roamer_standby",
+  "roamer_rename",
 ];
 
 const TOOL_NAME_SET = new Set<string>(ALL_MCP_TOOL_NAMES);
+
+const LEGACY_ARCHIVE_TOOL_MAP: Readonly<Record<string, readonly McpToolName[]>> = {
+  archive_list_sources: ["roamer_sources"],
+  archive_list_conversations: ["roamer_search"],
+  archive_search: ["roamer_search"],
+  archive_project_progress: ["roamer_search"],
+  archive_read_conversation: ["roamer_read"],
+  archive_create_conversation: ["roamer_ask", "roamer_task"],
+  archive_enqueue_context: ["roamer_ask", "roamer_task", "roamer_rename"],
+  archive_task_status: ["roamer_task"],
+  archive_cancel_task: ["roamer_task"],
+  archive_pull_context: ["roamer_standby"],
+  archive_wait_for_context: ["roamer_standby"],
+  archive_rename_conversation: ["roamer_rename"],
+  archive_rename_project: ["roamer_rename"],
+};
 
 const DEFAULT_PRIVACY: McpPrivacyPolicy = {
   allowThoughts: false,
@@ -114,12 +124,22 @@ function normalizeToolNames(
   if (!Array.isArray(raw)) return [...fallback];
   const seen = new Set<McpToolName>();
   const out: McpToolName[] = [];
+  const pushValid = (candidate: McpToolName) => {
+    if (!TOOL_NAME_SET.has(candidate) || seen.has(candidate)) return;
+    seen.add(candidate);
+    out.push(candidate);
+  };
   for (const item of raw) {
     if (typeof item !== "string") continue;
-    const trimmed = item.trim() as McpToolName;
-    if (!TOOL_NAME_SET.has(trimmed) || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
+    const trimmed = item.trim();
+    if (TOOL_NAME_SET.has(trimmed)) {
+      pushValid(trimmed as McpToolName);
+      continue;
+    }
+    const mapped = LEGACY_ARCHIVE_TOOL_MAP[trimmed];
+    if (mapped) {
+      for (const target of mapped) pushValid(target);
+    }
   }
   return out;
 }
@@ -151,7 +171,7 @@ interface McpConfigFile extends McpConfig {
   schemaRevision?: number;
 }
 
-const CURRENT_SCHEMA_REVISION = 5;
+const CURRENT_SCHEMA_REVISION = 6;
 
 function createDefaultMcpConfigFile(): McpConfigFile {
   return { version: 1, schemaRevision: CURRENT_SCHEMA_REVISION, ...createDefaultMcpConfig() };
@@ -169,36 +189,8 @@ function parseMcpConfigFile(
       ? normalizeToolNames(parsed.enabledTools, defaultsFile.enabledTools)
       : defaultsFile.enabledTools;
   const rev = typeof parsed.schemaRevision === "number" ? parsed.schemaRevision : 1;
-  if (
-    rev < 2 &&
-    enabledTools.includes("archive_pull_context") &&
-    !enabledTools.includes("archive_wait_for_context")
-  ) {
-    enabledTools = [...enabledTools, "archive_wait_for_context"];
-  }
-  if (
-    rev < 3 &&
-    (enabledTools.includes("archive_enqueue_context") ||
-      enabledTools.includes("archive_pull_context") ||
-      enabledTools.includes("archive_list_sources")) &&
-    !enabledTools.includes("archive_task_status")
-  ) {
-    enabledTools = [...enabledTools, "archive_task_status"];
-  }
-  if (
-    rev < 4 &&
-    (enabledTools.includes("archive_enqueue_context") ||
-      enabledTools.includes("archive_task_status")) &&
-    !enabledTools.includes("archive_cancel_task")
-  ) {
-    enabledTools = [...enabledTools, "archive_cancel_task"];
-  }
-  if (rev < 5 && enabledTools.includes("archive_enqueue_context")) {
-    for (const tool of [
-      "archive_create_conversation",
-      "archive_rename_conversation",
-      "archive_rename_project",
-    ] as const) {
+  if (rev < 6 && (enabledTools.includes("roamer_ask") || enabledTools.includes("roamer_standby"))) {
+    for (const tool of ["roamer_ask", "roamer_task", "roamer_standby", "roamer_rename"] as const) {
       if (!enabledTools.includes(tool)) {
         enabledTools = [...enabledTools, tool];
       }

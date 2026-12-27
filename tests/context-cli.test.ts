@@ -411,13 +411,14 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
 
   // 1. allowAutoWake = false 时仅入队
   await store.updateConfig({ allowAutoWake: false });
-  const queuedRes = await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: "01a26daa-c495-7c61-9ac2-d790ad8c089c",
-    content: "仅排队消息",
+  const queuedRes = await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: "01a26daa-c495-7c61-9ac2-d790ad8c089c",
+    prompt: "仅排队消息",
+    waitSec: 0,
   });
   const queuedData = JSON.parse(queuedRes.content[0].text) as {
-    id: string;
+    taskId: string;
     status: string;
     autoWoke: boolean;
   };
@@ -427,10 +428,11 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
 
   // 2. 活动探测未知（会话不存在）时绝不能误判为空闲并唤醒
   await store.updateConfig({ allowAutoWake: true });
-  const unknownRes = await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: missingConvId,
-    content: "未知状态禁止唤醒",
+  const unknownRes = await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: missingConvId,
+    prompt: "未知状态禁止唤醒",
+    waitSec: 0,
   });
   const unknownData = JSON.parse(unknownRes.content[0].text) as {
     status: string;
@@ -441,52 +443,55 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
   assert.equal(wokeIds.length, 0);
 
   // 3. 明确空闲会话在 allowAutoWake = true 时直接后台唤醒返回 running，结束后转为 delivered
-  const wokeRes = await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: idleConvId,
-    content: "自动唤醒消息",
+  const wokeRes = await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: idleConvId,
+    prompt: "自动唤醒消息",
     maxHops: 3,
+    waitSec: 0,
   });
   const wokeData = JSON.parse(wokeRes.content[0].text) as {
-    id: string;
+    taskId: string;
     status: string;
     autoWoke: boolean;
   };
   assert.equal(wokeData.status, "running");
   assert.equal(wokeData.autoWoke, true);
-  assert.deepEqual(wokeIds, [wokeData.id]);
+  assert.deepEqual(wokeIds, [wokeData.taskId]);
 
   releaseWake();
   await new Promise((r) => setTimeout(r, 40));
-  const afterWake = (await mailbox.list()).find((m) => m.id === wokeData.id);
+  const afterWake = (await mailbox.list()).find((m) => m.id === wokeData.taskId);
   assert.equal(afterWake?.status, "delivered");
 
-  // 4. C6 防回归：达到 maxHops 的 run_now 请求不抛错丢消息，而是平滑暂存为 paused_hop_limit
-  const maxHopRes = await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: idleConvId,
-    deliveryMode: "run_now",
+  // 4. C6 防回归：达到 maxHops 的 roamer_ask 请求不抛错丢消息，而是平滑暂存为 paused_hop_limit
+  const maxHopRes = await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: idleConvId,
     hopCount: 3,
     maxHops: 3,
-    content: "超限消息",
+    prompt: "超限消息",
+    waitSec: 0,
   });
   assert.equal(Boolean(maxHopRes.isError), false);
   const maxHopData = JSON.parse(maxHopRes.content[0].text) as {
-    id: string;
+    taskId: string;
     status: string;
-    autoWoke: boolean;
-    wakeSkippedReason?: string;
+    hopCount: number;
+    maxHops: number;
+    hint?: string;
   };
   assert.equal(maxHopData.status, "paused_hop_limit");
-  assert.equal(maxHopData.autoWoke, false);
-  assert.equal(maxHopData.wakeSkippedReason, "hop_limit_reached");
-  await mailbox.cancel(maxHopData.id);
+  assert.equal(maxHopData.hopCount, 3);
+  assert.equal(maxHopData.maxHops, 3);
+  await mailbox.cancel(maxHopData.taskId);
 
-  // 5. archive_wait_for_context 超时与实时入队唤醒（先清理步骤 1 仅排队条目）
-  await mailbox.cancel(queuedData.id);
-  const waitTimeoutRes = await callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: idleConvId,
+  // 5. roamer_standby 超时与实时入队唤醒（先清理步骤 1 仅排队条目）
+  await mailbox.cancel(queuedData.taskId);
+  const waitTimeoutRes = await callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: idleConvId,
     timeoutSec: 0.08,
   });
   const waitTimeoutData = JSON.parse(waitTimeoutRes.content[0].text) as {
@@ -497,16 +502,18 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
   assert.equal(waitTimeoutData.timedOut, true);
 
   await store.updateConfig({ allowAutoWake: false });
-  const pendingWaitPromise = callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: idleConvId,
+  const pendingWaitPromise = callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: idleConvId,
     timeoutSec: 5,
   });
   await new Promise((r) => setTimeout(r, 50));
-  await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: idleConvId,
-    content: "原地等信测试正文",
+  await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: idleConvId,
+    prompt: "原地等信测试正文",
+    waitSec: 0,
   });
   const arrivedRes = await pendingWaitPromise;
   const arrivedData = JSON.parse(arrivedRes.content[0].text) as {
@@ -646,10 +653,9 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
     allowAutoWake: false,
     exposedSources: ["codex"],
     enabledTools: [
-      "archive_read_conversation",
-      "archive_enqueue_context",
-      "archive_pull_context",
-      "archive_wait_for_context",
+      "roamer_read",
+      "roamer_ask",
+      "roamer_standby",
     ],
   });
   const mailbox = new ContextMailbox(dir);
@@ -726,10 +732,11 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
   assert.equal((await mailbox.claim({ targetSource: "codex", targetConversationId: standbyId }, "mcp"))?.content, "待命协议正文");
   assert.equal((await mailbox.claim({ targetSource: "codex", targetConversationId: standbyId }, "mcp"))?.content, "普通手动消息");
 
-  // 2. 启动 archive_wait_for_context 后，实时状态接口与 MCP 双方可读状态均体现 standbyWaiting = true
-  const waitPromise = callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
+  // 2. 启动 roamer_standby 后，实时状态接口与 MCP 双方可读状态均体现 standbyWaiting = true
+  const waitPromise = callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: standbyId,
     timeoutSec: 5,
   });
   await new Promise((r) => setTimeout(r, 50));
@@ -749,9 +756,9 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
   const liveData = (await liveRes.json()) as { standbyWaiting?: boolean };
   assert.equal(liveData.standbyWaiting, true);
 
-  const readData = (await callTool("archive_read_conversation", {
+  const readData = (await callTool("roamer_read", {
     source: "codex",
-    idOrUri: standbyId,
+    conversationId: standbyId,
   })) as {
     collaborationStatus?: {
       activityState: string;
@@ -782,18 +789,20 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
   assert.equal((claimedDuringWait.item as { content: string }).content, "待取消待命配置");
 
   // 4. 验证超时后进入 20s 宽限期（grace）避免轮询闪烁
-  const shortTimeout = await callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
+  const shortTimeout = await callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: standbyId,
     timeoutSec: 0.08,
   });
   assert.equal(shortTimeout.timedOut, true);
   assert.equal(mailbox.listStandbySessions()[0]?.state, "grace");
 
-  // 5. 再挂一次长时间等待，验证发信方 enqueue 看到 standbyWaiting=true，随后调用 stop-standby 立即释放阻塞等待
-  const blockedWait = callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
+  // 5. 再挂一次长时间等待，验证发信方 roamer_ask 看到 handedToStandby=true，随后调用 stop-standby 立即释放阻塞等待
+  const blockedWait = callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: standbyId,
     timeoutSec: 20,
   });
   await new Promise((r) => setTimeout(r, 50));
@@ -836,9 +845,10 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
   assert.equal(stoppedWaitData.stopped, true);
 
   // 紧随其后的下一次等待立即收到停止信号拦截（防止客户端缝隙重连）
-  const secondStopCatch = await callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
+  const secondStopCatch = await callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: standbyId,
     timeoutSec: 5,
   });
   assert.equal(secondStopCatch.stopped, true);
@@ -850,7 +860,7 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
     "queued",
   );
 
-  // 用户主动重新入队新的 standby 协议会清除停止拦截标记，并可正常被主控发信感知到 standbyWaiting=true
+  // 用户主动重新入队新的 standby 协议会清除停止拦截标记，并可正常被主控发信感知到 handedToStandby=true
   await mailbox.enqueue(
     {
       targetSource: "codex",
@@ -865,22 +875,22 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
     (await mailbox.claim({ targetSource: "codex", targetConversationId: standbyId }, "mcp"))?.content,
     "重新开启待命",
   );
-  const freshWait = callTool("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
+  const freshWait = callTool("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: standbyId,
     timeoutSec: 5,
   });
   await new Promise((r) => setTimeout(r, 50));
-  const enqueuedFromMaster = await callTool("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: standbyId,
-    deliveryMode: "wake_on_stop",
+  const enqueuedFromMaster = await callTool("roamer_ask", {
+    source: "codex",
+    conversationId: standbyId,
     chainId: sharedChainId,
     maxHops: 6,
-    content: "正式派活任务",
+    prompt: "正式派活任务",
+    waitSec: 0,
   });
-  assert.equal(enqueuedFromMaster.standbyWaiting, true);
-  assert.equal(enqueuedFromMaster.targetActivityStatus, "idle");
+  assert.equal(enqueuedFromMaster.handedToStandby, true);
   const receivedTask = await freshWait;
   assert.equal((receivedTask.item as { content: string }).content, "正式派活任务");
 });
@@ -1121,16 +1131,15 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
     };
   }
 
-  const enqueueResp = await callMcp("archive_enqueue_context", {
-    targetSource: "codex",
-    targetConversationId: targetId,
-    deliveryMode: "wake_on_stop",
-    content: "待命优先直达消息",
+  const enqueueResp = await callMcp("roamer_ask", {
+    source: "codex",
+    conversationId: targetId,
+    prompt: "待命优先直达消息",
+    waitSec: 0,
   });
   assert.equal(enqueueResp.isError, false);
   const enqueueData = JSON.parse(enqueueResp.text) as Record<string, unknown>;
-  assert.equal(enqueueData.standbyWaiting, true);
-  assert.equal(enqueueData.autoWoke, false);
+  assert.equal(enqueueData.handedToStandby, true);
   assert.equal(autoWakeRuns, 0);
 
   const claimed = await waitTask;
@@ -1160,7 +1169,7 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
     null,
   );
 
-  // 清除停止标记后测试权限撤销即时打断阻塞中的 archive_wait_for_context
+  // 清除停止标记后测试权限撤销即时打断阻塞中的 roamer_standby
   await mailbox.enqueue(
     {
       targetSource: "codex",
@@ -1172,9 +1181,10 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
   );
   await mailbox.claim({ targetSource: "codex", targetConversationId: targetId }, "mcp");
 
-  const waitDuringRevoke = callMcp("archive_wait_for_context", {
-    targetSource: "codex",
-    targetConversationId: targetId,
+  const waitDuringRevoke = callMcp("roamer_standby", {
+    mode: "wait",
+    source: "codex",
+    conversationId: targetId,
     timeoutSec: 25,
   });
   await new Promise((r) => setTimeout(r, 80));

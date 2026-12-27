@@ -93,7 +93,7 @@ async function copy(text: string) {
 
 <template>
   <section class="context-panel">
-    <p>选择单个项目文件夹或全局配置位置，预览变更后再写入；修改前会自动在原目录备份原有文件。</p>
+    <p>选择单个项目文件夹或全局配置位置，预览变更后再写入；修改前会自动在应用数据目录保存原有配置备份。</p>
     <p v-if="activeHookHint">{{ activeHookHint }}</p>
     <div class="context-fields">
       <div class="hook-field">

@@ -277,7 +277,7 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
       body: JSON.stringify({
         enabled: true,
         exposedSources: ["codex"],
-        enabledTools: ["archive_list_sources", "archive_project_progress"],
+        enabledTools: ["roamer_sources", "roamer_search"],
         privacy: { allowThoughts: false },
       }),
     });
@@ -293,7 +293,7 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
     );
     assert.deepEqual(
       cap2.effectiveTools.map((t) => t.name),
-      ["archive_list_sources", "archive_project_progress"],
+      ["roamer_sources", "roamer_search"],
     );
 
     // 4. Streamable HTTP: initialize -> tools/list -> tools/call (允许 vs 拦截)
@@ -326,7 +326,7 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
     ).json()) as { result: { tools: Array<{ name: string }> } };
     assert.deepEqual(
       listRes.result.tools.map((t) => t.name),
-      ["archive_list_sources", "archive_project_progress"],
+      ["roamer_sources", "roamer_search"],
     );
 
     const progressRes = (await (
@@ -341,8 +341,8 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
           id: 12,
           method: "tools/call",
           params: {
-            name: "archive_project_progress",
-            arguments: { cwdOrKeyword: "rk3576" },
+            name: "roamer_search",
+            arguments: { groupBy: "workspace", query: "rk3576" },
           },
         }),
       })
@@ -355,7 +355,7 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
     assert.deepEqual(progressData.sourcesQueried, ["codex"]);
     assert.equal(progressData.conversationCount, 1);
 
-    // 未开启的 archive_search 应被拦截
+    // 未开启的 roamer_read 应被拦截
     const blockedSearchRes = (await (
       await fetch(`${baseUrl}/mcp`, {
         method: "POST",
@@ -368,8 +368,8 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
           id: 13,
           method: "tools/call",
           params: {
-            name: "archive_search",
-            arguments: { query: "随笔" },
+            name: "roamer_read",
+            arguments: { conversationId: "01a26daa-c495-7c61-9ac2-d790ad8c1111" },
           },
         }),
       })
@@ -414,7 +414,7 @@ test("Embedded MCP Gateway enforces default-closed policy, exposes capabilities 
         jsonrpc: "2.0",
         id: 21,
         method: "tools/call",
-        params: { name: "archive_list_sources", arguments: {} },
+        params: { name: "roamer_sources", arguments: {} },
       })}\n`,
     );
 
@@ -510,7 +510,7 @@ test("McpConfigStore 持久化与校验 defaultSendMode、defaultMaxHops、prefe
     assert.equal(fallbackStore.getConfig().defaultMaxHops, 3);
     assert.equal(fallbackStore.getConfig().preferredPort, DEFAULT_PREFERRED_PORT);
 
-    // 旧版无 schemaRevision 的配置在含 archive_pull_context 时应自动补齐 archive_wait_for_context，且尊重后续显式关闭
+    // 旧版无 schemaRevision 的配置在含 archive_pull_context 时应单向迁移到 roamer_* 工具集，且尊重后续显式关闭
     fs.writeFileSync(
       cfgPath,
       JSON.stringify({
@@ -521,18 +521,19 @@ test("McpConfigStore 持久化与校验 defaultSendMode、defaultMaxHops、prefe
       "utf-8",
     );
     const migratedStore = new McpConfigStore(cfgPath);
-    assert.ok(migratedStore.getConfig().enabledTools.includes("archive_wait_for_context"));
+    assert.ok(migratedStore.getConfig().enabledTools.includes("roamer_standby"));
+    assert.ok(migratedStore.getConfig().enabledTools.includes("roamer_ask"));
     const optedOut = await migratedStore.updateConfig({
-      enabledTools: ["archive_list_sources", "archive_pull_context"],
+      enabledTools: ["roamer_sources"],
     });
-    assert.ok(!optedOut.enabledTools.includes("archive_wait_for_context"));
-    assert.ok(!new McpConfigStore(cfgPath).getConfig().enabledTools.includes("archive_wait_for_context"));
+    assert.ok(!optedOut.enabledTools.includes("roamer_standby"));
+    assert.ok(!new McpConfigStore(cfgPath).getConfig().enabledTools.includes("roamer_standby"));
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-test("MCP archive_search 对 Codex 精确线程 UUID 严格执行隐私过滤，零元数据泄露", async () => {
+test("MCP roamer_search 对 Codex 精确线程 UUID 严格执行隐私过滤，零元数据泄露", async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "archive-mcp-privacy-"));
   const codexHome = path.join(tempDir, "codex");
   const archivedDir = path.join(codexHome, "archived_sessions");
@@ -594,7 +595,7 @@ test("MCP archive_search 对 Codex 精确线程 UUID 严格执行隐私过滤，
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "archive_search", arguments: { query, source: "codex", includeArchived } },
+          params: { name: "roamer_search", arguments: { query, source: "codex", includeArchived } },
         }),
       });
       const json = (await res.json()) as { result: { content: Array<{ text: string }> } };

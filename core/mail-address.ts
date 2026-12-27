@@ -92,10 +92,10 @@ export function mailText(item: ContextMail): string {
   ];
   if (item.references && item.references.length > 0) {
     lines.push("");
-    lines.push("【参考对话索引（请按需调用会话漫游机 MCP archive_read_conversation 读取对应轮次完整正文）】");
+    lines.push("【参考对话索引（请按需调用会话漫游机 MCP roamer_read 读取对应轮次完整正文）】");
     for (const ref of item.references) {
       lines.push(
-        `- [${ref.source}] ${ref.title}（source="${ref.source}", id="${ref.conversationId}", turns=${JSON.stringify(ref.turns)}）`,
+        `- [${ref.source}] ${ref.title}（source="${ref.source}", conversationId="${ref.conversationId}", turns=${JSON.stringify(ref.turns)}）`,
       );
       if (ref.summary) {
         lines.push(`  摘要：${ref.summary}`);

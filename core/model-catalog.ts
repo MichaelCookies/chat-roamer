@@ -97,6 +97,15 @@ export class ModelCatalogStore {
     if (!this.host.capabilities(sourceId).supportsModelSelection) throw new Error("当前助手暂不支持模型选择");
   }
 
+  /**
+   * 非阻塞只读缓存中的默认模型 ID（供 MCP initialize 握手毫秒级拼装说明书，绝不触发冷启动外部 CLI 子进程探测）。
+   */
+  peekCachedDefaultModel(sourceId: string): string | undefined {
+    if (!this.host.isEnabled(sourceId)) return undefined;
+    const record = this.store.readSync().data.sources[sourceId];
+    return record?.catalog.defaultModel;
+  }
+
   private async lookup(base: Catalog, modelIds: string[]): Promise<PluginModelOption[]> {
     if (!modelIds.length) return [];
     if (!base.resolvesModelIds) {

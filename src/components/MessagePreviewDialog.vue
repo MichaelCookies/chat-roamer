@@ -29,10 +29,10 @@ const mixedPayload = computed(() => {
   const lines = [props.instructionText.trim() || "请结合以下参考对话继续推进当前任务。"];
   if (props.references.length > 0) {
     lines.push("");
-    lines.push("【参考对话索引（请按需调用档案馆 MCP archive_read_conversation 读取对应轮次完整正文）】");
+    lines.push("【参考对话索引（请按需调用档案馆 MCP roamer_read 读取对应轮次完整正文）】");
     for (const refItem of props.references) {
       lines.push(
-        `- [${refItem.source}] ${refItem.title}（source="${refItem.source}", id="${refItem.conversationId}", turns=${JSON.stringify(refItem.turns)}）`,
+        `- [${refItem.source}] ${refItem.title}（source="${refItem.source}", conversationId="${refItem.conversationId}", turns=${JSON.stringify(refItem.turns)}）`,
       );
       if (refItem.summary) {
         lines.push(`  摘要：${refItem.summary}`);

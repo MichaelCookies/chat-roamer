@@ -205,19 +205,29 @@ test("同源人工入口独立于 MCP，默认拒绝外部写入，授权与审�
     const res = await post("/mcp", { jsonrpc: "2.0", method: "tools/call", id: 15, params: { name, arguments: args } });
     return (await res.json() as { result: { isError?: boolean; content: { text: string }[] } }).result;
   };
-  const enqueue = "archive_enqueue_context";
-  assert.equal((await rpc(enqueue, message)).isError, true);
+  const askTool = "roamer_ask";
+  const askPayload = {
+    source: message.targetSource,
+    conversationId: message.targetConversationId,
+    prompt: message.content,
+    waitSec: 0,
+  };
+  assert.equal((await rpc(askTool, askPayload)).isError, true);
   assert.equal(mcpGateway.getStatus(url).telemetry.blockedCalls, 1);
-  assert.ok(!mcpGateway.getStatus(url).effectiveTools.some((tool) => tool.name === enqueue));
+  assert.ok(!mcpGateway.getStatus(url).effectiveTools.some((tool) => tool.name === askTool));
   await post("/api/mcp/config", { allowInjection: true }).then(async (res) => {
     // 配置使用 PATCH，POST 不生效。
     assert.equal(res.status, 404);
   });
   const res = await fetch(url + "/api/mcp/config", { method: "PATCH", headers: { Origin: url, "Content-Type": "application/json" }, body: JSON.stringify({ allowInjection: true }) });
   assert.equal(res.status, 200);
-  assert.equal((await rpc(enqueue, { ...message, targetSource: "claude" })).isError, true);
-  assert.equal((await rpc(enqueue, message)).isError, undefined);
-  const pulled = await rpc("archive_pull_context", target);
+  assert.equal((await rpc(askTool, { ...askPayload, source: "claude" })).isError, true);
+  assert.equal((await rpc(askTool, askPayload)).isError, undefined);
+  const pulled = await rpc("roamer_standby", {
+    mode: "check",
+    source: target.targetSource,
+    conversationId: target.targetConversationId,
+  });
   assert.equal(JSON.parse(pulled.content[0].text).item.content, message.content);
   assert.equal(await mailbox.claim(target, "stop"), null);
   assert.ok(!JSON.stringify(mcpGateway.getStatus(url).telemetry).includes(message.content));
@@ -469,8 +479,8 @@ test("结构化 references、来源标签与目标标题持久化和 mailText �
   const text = mailText(enriched);
   assert.match(text, /【会话漫游机 \/ 来自 Antigravity】/);
   assert.match(text, /【参考对话索引/);
-  assert.match(text, /archive_read_conversation/);
-  assert.match(text, /source="codex", id="thread-9", turns=\[1,3\]/);
+  assert.match(text, /roamer_read/);
+  assert.match(text, /source="codex", conversationId="thread-9", turns=\[1,3\]/);
   assert.match(text, /摘要：确认改为混合引用传递/);
 });
 

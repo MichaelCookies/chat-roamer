@@ -34,6 +34,11 @@ export class MailboxEngine extends MailboxRuns {
     this.notifyChanged();
   }
 
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
   protected notifyChanged() {
     for (const listener of Array.from(this.changeListeners)) {
       try {
@@ -371,8 +376,8 @@ export class MailboxEngine extends MailboxRuns {
     return updated;
   }
 
-  resolveReview(id: string, action: "done" | "cancel") {
-    return this.transaction(({ items }) => {
+  async resolveReview(id: string, action: "done" | "cancel") {
+    const out = await this.transaction(({ items }) => {
       const i = items.findIndex((m) => m.id === id);
       if (i < 0) throw new Error("该任务不存在或已过期");
       const current = items[i];
@@ -403,6 +408,8 @@ export class MailboxEngine extends MailboxRuns {
         completedAt: nowIso,
       });
     });
+    this.notifyChanged();
+    return out;
   }
 
   async hasUnresolvedReviewForTarget(addr: MailTarget): Promise<boolean> {

@@ -279,7 +279,7 @@ test("独立 CLI 续跑隔离档案时，模拟助手进程收到目标账号的
   assert.deepEqual(observed().slice(0, 4), [profile, root, "--resume", id]);
 });
 
-const createTool = "archive_create_conversation";
+const createTool = "roamer_ask";
 type CreateReply = { item: ContextMail; conversationId?: string };
 
 async function creationServer(t: TestContext, cliCreateRunner?: ArchiveHttpServerOptions["cliCreateRunner"], injectGateway = false) {
@@ -322,17 +322,38 @@ async function creationServer(t: TestContext, cliCreateRunner?: ArchiveHttpServe
   async function listTargets() {
     const response = await rpc("tools/list");
     const { result } = await response.json() as { result: { tools: Array<{
-      name: string; inputSchema: { properties: { targetSource: { enum: string[] } } };
+      name: string; inputSchema: { properties: { source: { enum?: string[] } } };
     }> } };
-    return result.tools.find(tool => tool.name === createTool)?.inputSchema.properties.targetSource.enum;
+    return result.tools.find(tool => tool.name === createTool)?.inputSchema.properties.source.enum;
   }
-  async function mcp(input: unknown) {
-    const response = await rpc("tools/call", { name: createTool, arguments: input });
+  async function mcp(input: Record<string, unknown>) {
+    const askArgs: Record<string, unknown> = {
+      source: input.source ?? input.targetSource,
+      prompt: input.prompt ?? input.content,
+      waitSec: 0,
+      ...(input.cwd !== undefined || input.targetCwd !== undefined ? { cwd: input.cwd ?? input.targetCwd } : {}),
+      ...(input.storageProfileId !== undefined || input.targetStorageProfileId !== undefined
+        ? { storageProfileId: input.storageProfileId ?? input.targetStorageProfileId }
+        : {}),
+      ...(input.model !== undefined || input.targetModel !== undefined ? { model: input.model ?? input.targetModel } : {}),
+      ...(input.effort !== undefined || input.targetEffort !== undefined ? { effort: input.effort ?? input.targetEffort } : {}),
+      ...(input.serviceTier !== undefined || input.targetServiceTier !== undefined
+        ? { serviceTier: input.serviceTier ?? input.targetServiceTier }
+        : {}),
+      ...(input.references !== undefined ? { references: input.references } : {}),
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.chainId !== undefined ? { chainId: input.chainId } : {}),
+      ...(input.maxHops !== undefined ? { maxHops: input.maxHops } : {}),
+    };
+    const response = await rpc("tools/call", { name: createTool, arguments: askArgs });
     assert.equal(response.status, 200);
     const { result } = await response.json() as { result: { isError?: boolean; content: Array<{ text: string }> } };
     const text = result.content[0].text;
     if (result.isError) throw new Error(text);
-    return JSON.parse(text) as CreateReply;
+    const parsed = JSON.parse(text) as { taskId: string; conversationId?: string };
+    const item = (await ctx.mcpGateway.mailbox.list()).find(entry => entry.id === parsed.taskId);
+    assert.ok(item);
+    return { item, ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}) } as CreateReply;
   }
   async function http(input: unknown) {
     const response = await post("/api/mailbox/create-conversation", input);
@@ -348,22 +369,21 @@ test("C2 工具开关收敛：默认放行全部跨助手工具，高级设置�
   const root = tempDir(t);
   const defaults = new McpConfigStore(root).getConfig().enabledTools;
   assert.ok(defaults.includes(createTool));
-  assert.ok(defaults.includes("archive_rename_conversation"));
-  assert.ok(defaults.includes("archive_rename_project"));
+  assert.ok(defaults.includes("roamer_rename"));
   const file = path.join(root, "mcp-config.json");
   fs.writeFileSync(
     file,
     JSON.stringify({
       version: 1,
-      schemaRevision: 5,
+      schemaRevision: 6,
       enabled: true,
       allowInjection: true,
-      enabledTools: ["archive_enqueue_context", "archive_pull_context"],
+      enabledTools: ["roamer_standby", "roamer_task"],
     }),
   );
   const store = new McpConfigStore(file);
   const customized = store.getConfig().enabledTools;
-  assert.ok(customized.includes("archive_enqueue_context") && !customized.includes(createTool));
+  assert.ok(customized.includes("roamer_standby") && !customized.includes(createTool));
   await store.updateConfig({ enabledTools: [...customized, createTool] });
   assert.deepEqual(new McpConfigStore(file).getConfig().enabledTools, [...customized, createTool]);
 });
@@ -414,11 +434,10 @@ test("MCP 新建的工具列表与直接调用同步响应授权、撤权和服�
   assert.deepEqual(await listTargets(), ["claude"]);
   await assert.rejects(mcp(input), /未在主程序 MCP 配置中授权/);
   registry.pluginHost.setPermission("claude", "spawn_cli", false);
-  assert.equal(await listTargets(), undefined);
   await assert.rejects(mcp({ ...input, targetSource: "claude" }), /不支持直接新建/);
   registry.pluginHost.setPermission("claude", "spawn_cli", true);
   assert.deepEqual(await listTargets(), ["claude"]);
-  const status = await mcpGateway.updateConfig({ exposedSources: ["codex"], enabledTools: ["archive_enqueue_context"] }, url);
+  const status = await mcpGateway.updateConfig({ exposedSources: ["codex"], enabledTools: ["roamer_standby"] }, url);
   assert.ok(status.availableTools.some(tool => tool.name === createTool));
   assert.ok(!status.effectiveTools.some(tool => tool.name === createTool));
   assert.equal(await listTargets(), undefined);
@@ -428,7 +447,7 @@ test("MCP 新建的工具列表与直接调用同步响应授权、撤权和服�
   assert.deepEqual(mcpGateway.getCapabilities(url).effectiveTools, []);
   await assert.rejects(mcp(input), /allowInjection/);
   await mcpGateway.updateConfig({ allowInjection: true, enabled: false }, url);
-  const disabled = await rpc("tools/call", { name: createTool, arguments: input });
+  const disabled = await rpc("tools/call", { name: createTool, arguments: { source: "codex", cwd: root, prompt: "保密正文", waitSec: 0 } });
   assert.equal(disabled.status, 503);
   assert.equal(runs, 0);
   assert.deepEqual(await mailbox.list(), []);
@@ -439,14 +458,14 @@ test("HTTP 与 MCP 新建均拒绝无效目录、档案与启动参数", async t
   let runs = 0;
   const { root, http, mcp, mailbox } = await creationServer(t, async () => { runs++; });
   const input = { targetSource: "codex", targetCwd: root, content: "hello" };
+  await assert.rejects(http({ ...input, targetCwd: undefined }), /选择工作目录/);
+  await assert.rejects(http({ ...input, workspaceMode: "other" }), /工作区模式无效/);
   for (const create of [http, mcp]) {
-    await assert.rejects(create({ ...input, targetCwd: undefined }), /选择工作目录/);
     await assert.rejects(create({ ...input, targetCwd: "relative" }), /绝对路径/);
     await assert.rejects(create({ ...input, targetCwd: path.join(root, "missing") }), /工作目录不存在/);
-    await assert.rejects(create({ ...input, workspaceMode: "other" }), /工作区模式无效/);
     await assert.rejects(create({ ...input, targetStorageProfileId: "unknown" }), /存储档案不存在/);
-    await assert.rejects(create({ ...input, targetModel: "--flag" }), /模型 ID/);
-    await assert.rejects(create({ ...input, content: " " }), /上下文/);
+    await assert.rejects(create({ ...input, targetModel: "--flag" }), /模型 ID|未匹配到模型/);
+    await assert.rejects(create({ ...input, content: " " }), /上下文|prompt/);
   }
   assert.equal(runs, 0);
   assert.deepEqual(await mailbox.list(), []);
@@ -516,7 +535,7 @@ test("MCP stdio 新建任务已启动但响应中断时不自动重发", async t
   bridge.stdout.setEncoding("utf8").on("data", data => { stdout += data; });
   const closed = once(bridge, "close");
   bridge.stdin.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-    name: createTool, arguments: { targetSource: "codex", targetCwd: root, content: "只执行一次" },
+    name: createTool, arguments: { source: "codex", cwd: root, prompt: "只执行一次", waitSec: 0 },
   } }) + "\n");
   assert.equal((await closed)[0], 0);
   await mailbox.drainExecutions();
@@ -547,7 +566,7 @@ async function renameServer(t: TestContext) {
     registry.pluginHost.dispose();
   });
   await store.updateConfig({ enabled: true, allowInjection: true,
-    enabledTools: ["archive_rename_conversation", "archive_rename_project", "archive_list_conversations"],
+    enabledTools: ["roamer_rename", "roamer_search"],
     exposedSources: ["codex", "claude"] });
   await new Promise<void>(resolve => ctx.server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(ctx.server.address() as { port: number }).port}`;
@@ -595,8 +614,8 @@ test("Codex 原生改名钩子只通过 app-server thread/name/set RPC，并在�
 test("HTTP 与 MCP 支持 Codex 原生改名和工作区别名，空名称清除别名且不改磁盘目录", async t => {
   const { workspace, registry, url, call, listTools, mcpGateway } = await renameServer(t);
   const initialTools = await listTools();
-  const nativeRenameTool = initialTools.find(tool => tool.name === "archive_rename_conversation");
-  assert.deepEqual(nativeRenameTool?.inputSchema.properties?.source?.enum, ["codex"]);
+  const renameTool = initialTools.find(tool => tool.name === "roamer_rename");
+  assert.deepEqual(renameTool?.inputSchema.properties?.source?.enum?.sort(), ["claude", "codex"]);
   const httpHeaders = { "Content-Type": "application/json", Origin: url };
   const renamed = await fetch(`${url}/api/sources/codex/conversations/thread-001/name`, { method: "PATCH", headers: httpHeaders, body: JSON.stringify({ title: "HTTP 标题" }) });
   assert.equal(renamed.status, 200);
@@ -615,26 +634,26 @@ test("HTTP 与 MCP 支持 Codex 原生改名和工作区别名，空名称清除
   assert.equal(listBody.workspaceAliases?.[aliasBody.key], "演示项目");
   const unsupported = await fetch(`${url}/api/sources/claude/conversations/thread-001/name`, { method: "PATCH", headers: httpHeaders, body: JSON.stringify({ title: "不应写回" }) });
   assert.equal(unsupported.status, 400);
-  const mcpRename = await call("archive_rename_conversation", { source: "codex", conversationId: "thread-002", title: "MCP 标题" });
+  const mcpRename = await call("roamer_rename", { target: "conversation", source: "codex", idOrCwd: "thread-002", name: "MCP 标题" });
   assert.equal(mcpRename.result.isError, undefined);
-  assert.deepEqual(JSON.parse(mcpRename.result.content[0].text), { source: "codex", id: "thread-002", title: "MCP 标题" });
-  const mcpAlias = await call("archive_rename_project", { source: "codex", cwd: workspace, name: "MCP 项目" });
-  assert.deepEqual(JSON.parse(mcpAlias.result.content[0].text), { source: "codex", cwd: aliasBody.cwd, key: aliasBody.key, name: "MCP 项目", scope: "app_alias" });
+  assert.deepEqual(JSON.parse(mcpRename.result.content[0].text), { target: "conversation", source: "codex", conversationId: "thread-002", name: "MCP 标题" });
+  const mcpAlias = await call("roamer_rename", { target: "workspace", source: "codex", idOrCwd: workspace, name: "MCP 项目" });
+  assert.deepEqual(JSON.parse(mcpAlias.result.content[0].text), { target: "workspace", source: "codex", cwd: aliasBody.cwd, key: aliasBody.key, name: "MCP 项目" });
   const cleared = await fetch(`${url}/api/sources/codex/workspaces/name`, { method: "PATCH", headers: httpHeaders, body: JSON.stringify({ cwd: workspace, name: "" }) });
   assert.equal(cleared.status, 200);
   assert.deepEqual((await cleared.json() as { workspaceAliases: Record<string, string> }).workspaceAliases[aliasBody.key], undefined);
   assert.equal(fs.existsSync(workspace), true);
-  assert.ok((await listTools()).some(tool => tool.name === "archive_rename_conversation"));
-  assert.ok((await listTools()).some(tool => tool.name === "archive_rename_project"));
+  assert.ok((await listTools()).some(tool => tool.name === "roamer_rename"));
   await mcpGateway.updateConfig({ allowInjection: false }, url);
-  assert.ok(!(await listTools()).some(tool => tool.name === "archive_rename_project"));
-  const blocked = await call("archive_rename_project", { source: "codex", cwd: workspace, name: "不应写入" });
+  assert.ok(!(await listTools()).some(tool => tool.name === "roamer_rename"));
+  const blocked = await call("roamer_rename", { target: "workspace", source: "codex", idOrCwd: workspace, name: "不应写入" });
   assert.equal(blocked.result.isError, true);
   await mcpGateway.updateConfig({ allowInjection: true }, url);
   registry.pluginHost.setPermission("codex", "spawn_cli", false);
-  const hidden = await listTools();
-  assert.ok(!hidden.some(tool => tool.name === "archive_rename_conversation"));
-  assert.ok(hidden.some(tool => tool.name === "archive_rename_project"));
+  const blockedConvRename = await call("roamer_rename", { target: "conversation", source: "codex", idOrCwd: "thread-003", name: "撤权后禁止底层改名" });
+  assert.equal(blockedConvRename.result.isError, true);
+  const allowedWsAlias = await call("roamer_rename", { target: "workspace", source: "codex", idOrCwd: workspace, name: "仍允许工作区别名" });
+  assert.equal(allowedWsAlias.result.isError, undefined);
 });
 
 test("工作区别名按源和规范化目录隔离，并兼容旧 meta.json", async t => {
@@ -651,16 +670,16 @@ test("工作区别名按源和规范化目录隔离，并兼容旧 meta.json", a
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).version, 1);
 });
 
-test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤醒诊断、新建带标题/协作链及只读任务状态隔离", async t => {
+test("MCP 后端能力对齐：来源运行态与模型目录、新建带标题/协作链及只读任务状态隔离", async t => {
   const root = tempDir(t);
   const dataDir = path.join(root, "data");
   const workspace = path.join(root, "empty-workspace");
   fs.mkdirSync(workspace, { recursive: true });
   fs.mkdirSync(path.join(root, ".codex"), { recursive: true });
 
-  // 1. 验证 archive_task_status 默认开启且从旧版配置安全迁移，不自动扩权新建/改名
+  // 1. 验证 roamer_task 与 roamer_ask 默认开启且从旧版 archive_* 配置安全单向迁移
   const defaultTools = new McpConfigStore(dataDir).getConfig().enabledTools;
-  assert.ok(defaultTools.includes("archive_task_status"));
+  assert.ok(defaultTools.includes("roamer_task"));
   const migratedFile = path.join(root, "legacy-mcp.json");
   fs.writeFileSync(
     migratedFile,
@@ -673,8 +692,8 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
     }),
   );
   const migratedTools = new McpConfigStore(migratedFile).getConfig().enabledTools;
-  assert.ok(migratedTools.includes("archive_task_status"));
-  assert.ok(migratedTools.includes("archive_create_conversation"));
+  assert.ok(migratedTools.includes("roamer_task"));
+  assert.ok(migratedTools.includes("roamer_ask"));
 
   const renamedCalls: Array<{ id: string; title: string }> = [];
   const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
@@ -715,16 +734,15 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
     registry.pluginHost.dispose();
   });
 
-  // 先不勾 archive_create_conversation，只授权 codex
+  // 先不勾 roamer_ask，只授权 codex
   await store.updateConfig({
     enabled: true,
     allowInjection: true,
     allowAutoWake: true,
     exposedSources: ["codex"],
     enabledTools: [
-      "archive_list_sources",
-      "archive_enqueue_context",
-      "archive_task_status",
+      "roamer_sources",
+      "roamer_task",
     ],
   });
   await new Promise<void>(resolve => ctx.server.listen(0, "127.0.0.1", resolve));
@@ -751,11 +769,11 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
     return (await response.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
   }
 
-  // 2. archive_list_sources 返回 runtime、mcpPolicy 与 models 目录
-  const sourcesRes = await call("archive_list_sources", {});
+  // 2. roamer_sources 返回 runtime、mcpPolicy 与 models 目录
+  const sourcesRes = await call("roamer_sources", {});
   assert.equal(sourcesRes.result.isError, undefined);
   const sourcesJson = JSON.parse(sourcesRes.result.content[0].text) as {
-    mcpPolicy: { allowInjection: boolean; allowAutoWake: boolean; createToolEnabled: boolean };
+    mcpPolicy: { allowInjection: boolean; allowAutoWake: boolean; askEnabled: boolean; taskEnabled: boolean };
     sources: Array<{
       id: string;
       runtime: { cliAvailable: boolean; canWakeNow: boolean; canCreateCli: boolean; canNativeRename: boolean };
@@ -764,71 +782,53 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
   };
   assert.equal(sourcesJson.mcpPolicy.allowInjection, true);
   assert.equal(sourcesJson.mcpPolicy.allowAutoWake, true);
-  assert.equal(sourcesJson.mcpPolicy.createToolEnabled, false);
+  assert.equal(sourcesJson.mcpPolicy.askEnabled, false);
+  assert.equal(sourcesJson.mcpPolicy.taskEnabled, true);
   const codexSrc = sourcesJson.sources.find(s => s.id === "codex");
   assert.ok(codexSrc?.runtime);
   assert.equal(codexSrc.runtime.canNativeRename, true);
   assert.ok(Array.isArray(codexSrc.models?.models));
 
-  // 3. 空白目录只传 targetCwd + run_now 时，明确返回 missing_conversation_id 与引导提示
-  const enqBlank = await call("archive_enqueue_context", {
-    targetSource: "codex",
-    targetCwd: workspace,
-    deliveryMode: "run_now",
-    content: "检查空白目录初始化",
-  });
-  assert.equal(enqBlank.result.isError, undefined);
-  const enqJson = JSON.parse(enqBlank.result.content[0].text) as {
-    id: string;
-    autoWoke: boolean;
-    wakeSkippedReason?: string;
-    hint?: string;
-  };
-  assert.equal(enqJson.autoWoke, false);
-  assert.equal(enqJson.wakeSkippedReason, "missing_conversation_id");
-  assert.ok(enqJson.hint?.includes("archive_create_conversation"));
-
-  // 4. 开启 archive_create_conversation 并授权 claude，验证新建支持 title / chainId / maxHops
+  // 3. 开启 roamer_ask 并授权 claude，验证不传 conversationId 即新建且支持 title / chainId / maxHops
   await store.updateConfig({
     exposedSources: ["codex", "claude"],
     enabledTools: [
-      "archive_list_sources",
-      "archive_enqueue_context",
-      "archive_create_conversation",
-      "archive_task_status",
+      "roamer_sources",
+      "roamer_ask",
+      "roamer_task",
     ],
   });
-  const createdCodexRes = await call("archive_create_conversation", {
-    targetSource: "codex",
-    targetCwd: workspace,
+  const createdCodexRes = await call("roamer_ask", {
+    source: "codex",
+    cwd: workspace,
     title: "Wave A 联调任务",
     chainId: "shared-chain-001",
     maxHops: 7,
-    content: "请检查 Wave A 协议契约",
+    prompt: "请检查 Wave A 协议契约",
+    waitSec: 0,
   });
   assert.equal(createdCodexRes.result.isError, undefined);
   const createdCodex = JSON.parse(createdCodexRes.result.content[0].text) as {
-    item: { id: string; chainId: string; maxHops: number };
+    taskId: string;
     conversationId?: string;
     titleApplied?: boolean;
   };
-  assert.equal(createdCodex.item.chainId, "shared-chain-001");
-  assert.equal(createdCodex.item.maxHops, 7);
   assert.equal(createdCodex.conversationId, "new-thread-001");
   assert.equal(createdCodex.titleApplied, true);
   assert.deepEqual(renamedCalls, [{ id: "new-thread-001", title: "Wave A 联调任务" }]);
 
-  // 5. 对不支持底层改名的源（claude）传 title 时不阻断新建，返回 titleApplied=false + titleWarning
-  const createdClaudeRes = await call("archive_create_conversation", {
-    targetSource: "claude",
-    targetCwd: workspace,
+  // 4. 对不支持底层改名的源（claude）传 title 时不阻断新建，返回 titleApplied=false + titleWarning
+  const createdClaudeRes = await call("roamer_ask", {
+    source: "claude",
+    cwd: workspace,
     title: "Claude 临时任务",
     chainId: "shared-chain-002",
-    content: "协助核对文档",
+    prompt: "协助核对文档",
+    waitSec: 0,
   });
   assert.equal(createdClaudeRes.result.isError, undefined);
   const createdClaude = JSON.parse(createdClaudeRes.result.content[0].text) as {
-    item: { id: string };
+    taskId: string;
     conversationId?: string;
     titleApplied?: boolean;
     titleWarning?: string;
@@ -837,20 +837,21 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
   assert.equal(createdClaude.titleApplied, false);
   assert.ok(createdClaude.titleWarning);
 
-  // 6. archive_task_status 按 taskId 与 chainId 可查，且严格隔离未授权来源（负向用例）
-  const taskByIdRes = await call("archive_task_status", { taskId: createdCodex.item.id });
+  // 5. roamer_task (action="status") 按 taskId 与 chainId 可查，且严格隔离未授权来源（负向用例）
+  const taskByIdRes = await call("roamer_task", { action: "status", taskId: createdCodex.taskId });
   assert.equal(taskByIdRes.result.isError, undefined);
   const taskById = JSON.parse(taskByIdRes.result.content[0].text) as {
     totalMatched: number;
-    task: { id: string; targetConversationId?: string; chainId: string } | null;
+    task: { id: string; conversationId?: string; chainId: string; maxHops: number } | null;
   };
   assert.equal(taskById.totalMatched, 1);
-  assert.equal(taskById.task?.targetConversationId, "new-thread-001");
+  assert.equal(taskById.task?.conversationId, "new-thread-001");
   assert.equal(taskById.task?.chainId, "shared-chain-001");
+  assert.equal(taskById.task?.maxHops, 7);
 
-  // 撤销 claude 授权后，不得通过 taskId 或 targetSource 越权查询 claude 任务
+  // 撤销 claude 授权后，不得通过 taskId 或 source 越权查询 claude 任务
   await store.updateConfig({ exposedSources: ["codex"] });
-  const hiddenClaudeTask = await call("archive_task_status", { taskId: createdClaude.item.id });
+  const hiddenClaudeTask = await call("roamer_task", { action: "status", taskId: createdClaude.taskId });
   assert.equal(hiddenClaudeTask.result.isError, undefined);
   const hiddenJson = JSON.parse(hiddenClaudeTask.result.content[0].text) as {
     totalMatched: number;
@@ -859,6 +860,6 @@ test("MCP 后端能力对齐：来源运行态与模型目录、空白目录唤�
   assert.equal(hiddenJson.totalMatched, 0);
   assert.equal(hiddenJson.task, null);
 
-  const deniedSourceTask = await call("archive_task_status", { targetSource: "claude" });
+  const deniedSourceTask = await call("roamer_task", { action: "status", source: "claude" });
   assert.equal(deniedSourceTask.result.isError, true);
 });

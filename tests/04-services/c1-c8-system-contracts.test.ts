@@ -181,12 +181,13 @@ test("C2 契约：开启 allowInjection 默认放行全部跨助手工具（含�
   const status = (await (await fetch(`${srv.url}/api/mcp/status`)).json()) as McpStatusResponse;
   const toolNames = new Set(status.effectiveTools.map((tool) => tool.name));
   assert.equal(
-    toolNames.has("archive_create_conversation"),
+    toolNames.has("roamer_ask"),
     true,
-    "开启允许跨助手发消息后，新建对话工具必须默认放行，无需再去高级设置二次勾选",
+    "开启允许跨助手发消息后，跨助手新建与追问工具必须默认放行，无需再去高级设置二次勾选",
   );
-  assert.equal(toolNames.has("archive_enqueue_context"), true);
-  assert.equal(toolNames.has("archive_cancel_task"), true);
+  assert.equal(toolNames.has("roamer_task"), true);
+  assert.equal(toolNames.has("roamer_standby"), true);
+  assert.equal(toolNames.has("roamer_rename"), true);
 });
 
 test("C3 契约：退出/重启活跃任务探测仅统计漫游机自身托管的 CLI 子进程、原地待命与未送达队列，不扫描外部独立窗口文件", async (t) => {

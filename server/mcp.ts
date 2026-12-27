@@ -351,7 +351,16 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         revokedByServer = false;
       }
 
-      const creating = parsed.method === "tools/call" && parsed.params?.name === "archive_create_conversation";
+      const askArgs =
+        parsed.method === "tools/call" &&
+        parsed.params?.name === "roamer_ask" &&
+        parsed.params.arguments &&
+        typeof parsed.params.arguments === "object"
+          ? (parsed.params.arguments as Record<string, unknown>)
+          : null;
+      const creating =
+        Boolean(askArgs) &&
+        !(typeof askArgs?.conversationId === "string" && askArgs.conversationId.trim().length > 0);
       let targetUrl = currentTargetUrl();
       if (!targetUrl) {
         resetSessionState();

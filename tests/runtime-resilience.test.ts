@@ -280,7 +280,12 @@ test("Codex 引号 TOML 表头可安装、迁移和卸载，保留邻表", async
 test("SSE 结束与 DELETE 会话同步释放心跳，旧版等待随流断开取消", async (t) => {
   const root = temporary(t);
   const options = isolatedOptions(root);
-  await options.mcpConfigStore.updateConfig({ enabled: true, exposedSources: ["codex"], enabledTools: ["archive_wait_for_context"] });
+  await options.mcpConfigStore.updateConfig({
+    enabled: true,
+    allowInjection: true,
+    exposedSources: ["codex"],
+    enabledTools: ["roamer_standby"],
+  });
   const gateway = new McpGateway({ ...options, configStore: options.mcpConfigStore });
   const running = await startArchiveServerAsync({ ...options, mcpGateway: gateway });
   const streams = (gateway as unknown as { streamCleanup: Map<http.ServerResponse, () => void> }).streamCleanup;
@@ -291,7 +296,13 @@ test("SSE 结束与 DELETE 会话同步释放心跳，旧版等待随流断开�
     assert.ok(endpoint);
     const pending = fetch(running.url + endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 42, method: "tools/call", params: {
-        name: "archive_wait_for_context", arguments: { ...address, timeoutSec: 10 },
+        name: "roamer_standby",
+        arguments: {
+          mode: "wait",
+          source: address.targetSource,
+          conversationId: address.targetConversationId,
+          timeoutSec: 10,
+        },
       } }),
     });
     await until(() => options.mailbox.isTargetStandby(address));
@@ -458,21 +469,21 @@ test("智能分级投递：空闲 Codex 在 wake_on_stop 下自动唤醒，运�
     const res = await fetch(`http://127.0.0.1:${addr.port}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "archive_enqueue_context", arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "roamer_ask", arguments: { waitSec: 0, ...args } } }),
     });
     const json = await res.json() as { result: { content: Array<{ text: string }> } };
-    return JSON.parse(json.result.content[0].text) as { id: string; status: string; autoWoke: boolean };
+    return JSON.parse(json.result.content[0].text) as { taskId: string; status: string; autoWoke: boolean };
   };
 
-  const idleResult = await rpc({ targetSource: "codex", targetConversationId: id, deliveryMode: "wake_on_stop", content: "wake me" });
+  const idleResult = await rpc({ source: "codex", conversationId: id, prompt: "wake me" });
   assert.equal(idleResult.autoWoke, true);
   assert.equal(idleResult.status, "running");
-  assert.deepEqual(wokeIds, [idleResult.id]);
+  assert.deepEqual(wokeIds, [idleResult.taskId]);
 
-  const busyResult = await rpc({ targetSource: "codex", targetConversationId: busyId, deliveryMode: "run_now", content: "wait stop" });
+  const busyResult = await rpc({ source: "codex", conversationId: busyId, prompt: "wait stop" });
   assert.equal(busyResult.autoWoke, false);
   assert.equal(busyResult.status, "queued");
-  const storedBusy = (await options.mailbox.list()).find((m) => m.id === busyResult.id);
+  const storedBusy = (await options.mailbox.list()).find((m) => m.id === busyResult.taskId);
   assert.equal(storedBusy?.deliveryMode, "wake_on_stop");
   assert.equal(wokeIds.length, 1);
   releaseWake.release();
