@@ -29,7 +29,7 @@ nsis:
   selectPerMachineByDefault: true
   allowElevation: true
   packElevateHelper: true
-  allowToChangeInstallationDirectory: true
+  allowToChangeInstallationDirectory: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: 会话漫游机

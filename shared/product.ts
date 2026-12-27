@@ -22,6 +22,8 @@ export interface ProductConfig {
   author: string;
   copyrightYear: string;
   version: string;
+  logo?: string;
+  logoUrl?: string;
   repositoryUrl: string;
   themeRepositoryUrl?: string;
   releaseFeedUrl?: string;
@@ -48,6 +50,7 @@ export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
   author: "Michael Cookies",
   copyrightYear: "2026",
   version: "2.0.0-beta1",
+  logo: "public/logo.svg",
   repositoryUrl: "https://github.com/MichaelCookies/chat-roamer",
 };
 
@@ -80,4 +83,8 @@ export function formatProductCopyright(product: ProductConfig = getProductConfig
 
 export function formatProductDisplayVersion(product: ProductConfig = getProductConfig()): string {
   return product.displayVersion?.trim() || product.version;
+}
+
+export function resolveProductLogoUrl(product: ProductConfig = getProductConfig()): string {
+  return product.logoUrl?.trim() || "/logo.svg";
 }

@@ -280,7 +280,7 @@ if (task === "build:plugins") {
   }
   await runSequence([
     [process.execPath, [path.join(root, "scripts", "tasks.mjs"), "build", "--no-prompt", "--keep-release", "--out-dir", buildPaths.relOutRoot]],
-    [process.execPath, [path.join(root, "scripts", "generate-icon.mjs")]],
+    [process.execPath, [path.join(root, "scripts", "build-installer-webview2.mjs"), "--out-dir", buildPaths.relOutRoot]],
   ], buildEnv);
   if (product && buildPaths) writeResolvedProductArtifacts(root, product, buildPaths);
   await runSequence([

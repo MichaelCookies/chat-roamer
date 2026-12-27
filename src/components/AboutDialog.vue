@@ -6,7 +6,12 @@ import {
   PRIVACY_POLICY_UPDATED_DATE,
   type OpenSourceNoticesManifest,
 } from "../../shared/compliance";
-import { formatProductCopyright, isUpdaterFeatureBuilt, PRODUCT } from "../../shared/product";
+import {
+  formatProductCopyright,
+  isUpdaterFeatureBuilt,
+  PRODUCT,
+  resolveProductLogoUrl,
+} from "../../shared/product";
 import thirdPartyNoticesJson from "../../shared/third-party-notices.json";
 import { launchExternalUri } from "../lib/external-open";
 import { useSourcesStore } from "../stores/sources";
@@ -144,7 +149,7 @@ function toggleNotice(id: string) {
       <div class="about-brand-head">
         <div class="about-brand-lead">
           <img
-            src="/logo.png"
+            :src="resolveProductLogoUrl(PRODUCT)"
             alt=""
             width="52"
             height="52"

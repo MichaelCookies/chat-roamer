@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
-import { parseProductCliArgs, resolveProductConfig } from "./scripts/product-config.mjs";
+import {
+  parseProductCliArgs,
+  resolveProductConfig,
+  resolveProductLogoAsset,
+} from "./scripts/product-config.mjs";
 import {
   extractDefinedCssClasses,
   validateUiComponentCssClasses,
@@ -11,9 +15,14 @@ import {
 } from "./shared/theme-component-rules";
 import { validateCssVarReferences } from "./shared/theme-contract";
 
-const product = process.env.ROAMER_PRODUCT_JSON
+const rawProduct = process.env.ROAMER_PRODUCT_JSON
   ? JSON.parse(process.env.ROAMER_PRODUCT_JSON)
   : resolveProductConfig({ ...parseProductCliArgs() }).product;
+const resolvedLogo = resolveProductLogoAsset(process.cwd(), rawProduct);
+const product = {
+  ...rawProduct,
+  logoUrl: resolvedLogo.dataUrl,
+};
 
 function listFilesRecursive(dir: string, ext: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -117,7 +126,12 @@ export default defineConfig({
     {
       name: "roamer-product-html",
       transformIndexHtml(html) {
-        return html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(product.productName)}</title>`);
+        return html
+          .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(product.productName)}</title>`)
+          .replace(
+            /<link\s+rel="icon"[^>]*>/i,
+            `<link rel="icon" type="${resolvedLogo.mimeType}" href="${resolvedLogo.dataUrl}" />`,
+          );
       },
     },
   ],

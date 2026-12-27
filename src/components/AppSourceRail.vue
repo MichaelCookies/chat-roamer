@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from "vue-router";
-import { PRODUCT } from "../../shared/product";
+import { PRODUCT, resolveProductLogoUrl } from "../../shared/product";
 import type { SourcePluginSummary } from "../../shared/types";
 import { UiAvatar, UiIcon, UiIconButton, UiNavItem } from "./ui";
 
@@ -52,7 +52,7 @@ function shortSourceLabel(name: string): string {
         >
           <span class="brand-logo-wrap">
             <img
-              src="/logo.png"
+              :src="resolveProductLogoUrl(PRODUCT)"
               alt=""
               width="32"
               height="32"

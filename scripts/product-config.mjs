@@ -92,6 +92,105 @@ function validateUpdateConfig(raw) {
   throw new Error(`配置字段 "update.provider" (${provider}) 仅支持 "github" 或 "generic"`);
 }
 
+function validateRelativeLogoPath(raw) {
+  if (raw === undefined || raw === null || raw === "") {
+    return "public/logo.svg";
+  }
+  const s = assertNonEmptyString(raw, "logo").replace(/\\/g, "/");
+  if (
+    s.startsWith("/") ||
+    s.includes("://") ||
+    s.includes(":") ||
+    /[\r\n\u0000-\u001f\u007f]/.test(s)
+  ) {
+    throw new Error(`配置字段 "logo" (${raw}) 必须是仓库内的相对文件路径，禁止使用绝对路径或远程 URL`);
+  }
+  const parts = s.split("/");
+  if (
+    parts.some(
+      (part) =>
+        !part ||
+        part === "." ||
+        part === ".." ||
+        !/^[A-Za-z0-9._-]+$/.test(part),
+    )
+  ) {
+    throw new Error(`配置字段 "logo" (${raw}) 包含非法或越界路径片段`);
+  }
+  if (!/\.(?:svg|png)$/i.test(s)) {
+    throw new Error(`配置字段 "logo" (${raw}) 仅支持 .svg 或 .png 格式`);
+  }
+  return s;
+}
+
+export function sanitizeBrandSvg(rawSvg, label = "logo.svg") {
+  if (typeof rawSvg !== "string" || !rawSvg.trim()) {
+    throw new Error(`SVG 品牌图标 (${label}) 内容为空`);
+  }
+  if (Buffer.byteLength(rawSvg, "utf-8") > 512 * 1024) {
+    throw new Error(`SVG 品牌图标 (${label}) 超过 512KB 安全上限`);
+  }
+  const trimmed = rawSvg
+    .replace(/^\uFEFF/, "")
+    .replace(/<\?xml[\s\S]*?\?>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .trim();
+  if (!/^<svg[\s>]/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) {
+    throw new Error(`SVG 品牌图标 (${label}) 根节点必须为 <svg>...</svg>`);
+  }
+  const forbiddenPatterns = [
+    { re: /<\s*(?:script|foreignObject|iframe|object|embed|audio|video|link|meta)\b/i, reason: "禁止包含可执行或外部嵌入标签" },
+    { re: /\bon[a-z]+\s*=/i, reason: "禁止包含内联事件处理器 (on*)" },
+    { re: /(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/i, reason: "禁止包含危险脚本 URI" },
+    { re: /\b(?:href|xlink:href)\s*=\s*["']\s*(?:https?:|\/\/)/i, reason: "禁止引用远程网络资源" },
+    { re: /url\(\s*["']?\s*(?:https?:|\/\/)/i, reason: "禁止在样式中引用远程 URL" },
+  ];
+  for (const rule of forbiddenPatterns) {
+    if (rule.re.test(trimmed)) {
+      throw new Error(`SVG 品牌图标 (${label}) 存在不安全内容：${rule.reason}`);
+    }
+  }
+  return trimmed;
+}
+
+export function resolveProductLogoAsset(rootDir = process.cwd(), product = {}) {
+  const absRoot = path.resolve(rootDir);
+  const relPath = validateRelativeLogoPath(product?.logo);
+  const absPath = path.resolve(absRoot, relPath);
+  const relCheck = path.relative(absRoot, absPath);
+  if (!relCheck || relCheck.startsWith("..") || path.isAbsolute(relCheck)) {
+    throw new Error(`品牌图标路径越界: ${relPath}`);
+  }
+  if (!fs.existsSync(absPath)) {
+    throw new Error(`未找到品牌图标文件: ${absPath}`);
+  }
+  const isSvg = /\.svg$/i.test(relPath);
+  if (isSvg) {
+    const sanitized = sanitizeBrandSvg(fs.readFileSync(absPath, "utf-8"), relPath);
+    const b64 = Buffer.from(sanitized, "utf-8").toString("base64");
+    return {
+      relPath,
+      absPath,
+      kind: "svg",
+      mimeType: "image/svg+xml",
+      inlineMarkup: sanitized,
+      dataUrl: `data:image/svg+xml;base64,${b64}`,
+    };
+  }
+  const buf = fs.readFileSync(absPath);
+  const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) {
+    throw new Error(`品牌图标 PNG 文件头无效: ${relPath}`);
+  }
+  return {
+    relPath,
+    absPath,
+    kind: "png",
+    mimeType: "image/png",
+    dataUrl: `data:image/png;base64,${buf.toString("base64")}`,
+  };
+}
+
 export function validateProductConfig(candidate) {
   if (!candidate || typeof candidate !== "object") {
     throw new Error("无效的 product 配置对象");
@@ -128,6 +227,7 @@ export function validateProductConfig(candidate) {
     author: assertNonEmptyString(candidate.author, "author"),
     copyrightYear: assertNonEmptyString(String(candidate.copyrightYear ?? ""), "copyrightYear"),
     version: assertNonEmptyString(candidate.version, "version"),
+    logo: validateRelativeLogoPath(candidate.logo),
     repositoryUrl: rawRepo,
     ...(rawThemeRepo ? { themeRepositoryUrl: rawThemeRepo } : {}),
     ...(rawReleaseFeed ? { releaseFeedUrl: rawReleaseFeed } : {}),
@@ -303,6 +403,11 @@ export function resolveBuildPaths(rootDir = process.cwd(), profileId = "default"
     relDistDir,
     releaseDir,
     relReleaseDir,
+    installerUiDir: path.join(outRoot, "installer-ui"),
+    relInstallerUiDir: `${relOutRoot}/installer-ui`,
+    nsisPluginsX86UnicodeDir: path.join(outRoot, "installer-ui", "x86-unicode"),
+    installerEntryNshPath: path.join(outRoot, "roamer-installer-entry.nsh"),
+    relInstallerEntryNshPath: `${relOutRoot}/roamer-installer-entry.nsh`,
     builderConfigPath: path.join(outRoot, "electron-builder.json"),
     resolvedProductPath: path.join(distDir, "server", "product.resolved.json"),
   };
@@ -676,13 +781,50 @@ export function applyBuildCleanup(
   return { action: "none", removed };
 }
 
+export function escapeNsisDefineValue(raw, fieldName = "value") {
+  const str = assertNonEmptyString(raw, fieldName);
+  if (/[\r\n\u0000-\u001f\u007f]/.test(str)) {
+    throw new Error(`NSIS 定义字段 "${fieldName}" 包含非法控制字符或换行`);
+  }
+  return str.replace(/\$/g, "$$$$").replace(/"/g, '$\\"');
+}
+
+export function buildRoamerInstallerEntryNsh({ rootDir, product, paths }) {
+  const absRoot = path.resolve(rootDir || process.cwd());
+  const valid = validateProductConfig(product);
+  const targetPaths = paths ?? resolveBuildPaths(absRoot, "default");
+  const coreNshPath = path.join(absRoot, "desktop", "roamer-installer.nsh");
+  const updaterCacheName = `${valid.packageName}-updater`;
+
+  const lines = [
+    "; Auto-generated per-profile NSIS entry wrapper — do not edit manually",
+    `!define ROAMER_ENGLISH_NAME "${escapeNsisDefineValue(valid.englishName, "englishName")}"`,
+    `!define ROAMER_DATA_FOLDER_NAME "${escapeNsisDefineValue(valid.dataFolderName, "dataFolderName")}"`,
+    `!define ROAMER_UPDATER_CACHE_DIR "${escapeNsisDefineValue(updaterCacheName, "updaterCacheDir")}"`,
+    `!define ROAMER_INSTALLER_UI_DIR "${escapeNsisDefineValue(targetPaths.installerUiDir, "installerUiDir")}"`,
+    `!include "${escapeNsisDefineValue(coreNshPath, "coreNshPath")}"`,
+    "",
+  ];
+  return lines.join("\n");
+}
+
 export function buildElectronBuilderConfig(
   product,
   layout = { relDistDir: "build/default/dist", relReleaseDir: "build/default/release" },
 ) {
   const valid = validateProductConfig(product);
   const relDist = String(layout?.relDistDir || "build/default/dist").replace(/\\/g, "/");
-  const relRelease = String(layout?.relReleaseDir || "build/default/release").replace(/\\/g, "/");
+  const relOutRoot = String(
+    layout?.relOutRoot || relDist.replace(/\/dist\/?$/, "") || "build/default",
+  ).replace(/\\/g, "/");
+  const relRelease = String(layout?.relReleaseDir || `${relOutRoot}/release`).replace(/\\/g, "/");
+  const relInstallerUi = String(
+    layout?.relInstallerUiDir || `${relOutRoot}/installer-ui`,
+  ).replace(/\\/g, "/");
+  const relInstallerEntryNsh = String(
+    layout?.relInstallerEntryNshPath || `${relOutRoot}/roamer-installer-entry.nsh`,
+  ).replace(/\\/g, "/");
+  const iconRelPath = `${relInstallerUi}/icon.ico`;
   const hasUpdater = Boolean(valid.update);
   const isPrerelease = /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+/.test(valid.version);
   const updateChannel = isPrerelease ? "beta" : "latest";
@@ -724,12 +866,13 @@ export function buildElectronBuilderConfig(
     ...(publishConfig ? { publish: publishConfig } : {}),
     directories: {
       output: relRelease,
-      buildResources: "desktop/assets",
+      buildResources: relInstallerUi,
     },
     files: [
       "desktop/**/*",
       "!desktop/updater.ts",
       "!desktop/*.nsh",
+      "!desktop/installer-ui/**/*",
       "package.json",
       "!node_modules/**/*",
       { from: `${relDist}/client`, to: "dist/client", filter: ["**/*"] },
@@ -751,7 +894,7 @@ export function buildElectronBuilderConfig(
     ],
     win: {
       target: [{ target: "nsis", arch: ["x64"] }],
-      icon: "desktop/assets/icon.ico",
+      icon: iconRelPath,
       signExecutable: false,
       ...(hasUpdater ? { verifyUpdateCodeSignature: false } : {}),
     },
@@ -761,13 +904,14 @@ export function buildElectronBuilderConfig(
       selectPerMachineByDefault: true,
       allowElevation: true,
       packElevateHelper: true,
-      allowToChangeInstallationDirectory: true,
+      allowToChangeInstallationDirectory: false,
+      removeDefaultUninstallWelcomePage: false,
       createDesktopShortcut: true,
       createStartMenuShortcut: true,
       shortcutName: valid.productName,
-      installerIcon: "desktop/assets/icon.ico",
-      uninstallerIcon: "desktop/assets/icon.ico",
-      include: "desktop/roamer-installer.nsh",
+      installerIcon: iconRelPath,
+      uninstallerIcon: iconRelPath,
+      include: relInstallerEntryNsh,
       language: "2052",
       artifactName: `${valid.artifactPrefix}-Setup-\${version}.\${ext}`,
     },
@@ -782,12 +926,18 @@ export function writeResolvedProductArtifacts(rootDir, product, paths) {
 
   fs.writeFileSync(targetPaths.resolvedProductPath, JSON.stringify(valid, null, 2) + "\n", "utf-8");
   fs.writeFileSync(
+    targetPaths.installerEntryNshPath,
+    buildRoamerInstallerEntryNsh({ rootDir, product: valid, paths: targetPaths }),
+    "utf-8",
+  );
+  fs.writeFileSync(
     targetPaths.builderConfigPath,
     JSON.stringify(buildElectronBuilderConfig(valid, targetPaths), null, 2) + "\n",
     "utf-8",
   );
   return {
     resolvedProductPath: targetPaths.resolvedProductPath,
+    installerEntryNshPath: targetPaths.installerEntryNshPath,
     builderConfigPath: targetPaths.builderConfigPath,
   };
 }

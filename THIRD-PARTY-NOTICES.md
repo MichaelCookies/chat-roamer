@@ -20,6 +20,7 @@ This software incorporates the following open-source components:
 | Material Design Icons (@mdi/js) | 7.4.47 | Apache-2.0 | https://github.com/Templarian/MaterialDesign-JS#readme |
 | electron-updater | 6.8.11 | MIT | https://github.com/electron-userland/electron-builder |
 | Microsoft Fluent UI System Icons | 24px Regular/Filled | MIT | https://github.com/microsoft/fluentui-system-icons |
+| Microsoft Edge WebView2 SDK (WebView2LoaderStatic) | 1.0.2903.40 | BSD-3-Clause | https://learn.microsoft.com/microsoft-edge/webview2/ |
 | Chromium & Node.js Runtime | Bundled with Electron | BSD-3-Clause / MIT | https://www.chromium.org/ |
 
 ---
@@ -822,6 +823,23 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+---
+
+## Microsoft Edge WebView2 SDK (WebView2LoaderStatic) (1.0.2903.40) — BSD-3-Clause
+
+- Homepage: https://learn.microsoft.com/microsoft-edge/webview2/
+
+```text
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ---

@@ -1,6 +1,16 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import {
+  parseProductCliArgs,
+  resolveProductConfig,
+  resolveProductLogoAsset,
+} from "./product-config.mjs";
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -28,8 +38,7 @@ function makeChunk(type, data) {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
-function encodePngRgba(size, rgba) {
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export function encodePngRgba(size, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
@@ -47,7 +56,7 @@ function encodePngRgba(size, rgba) {
   }
   const compressed = zlib.deflateSync(raw, { level: 9 });
   return Buffer.concat([
-    signature,
+    PNG_SIGNATURE,
     makeChunk("IHDR", ihdr),
     makeChunk("IDAT", compressed),
     makeChunk("IEND", Buffer.alloc(0)),
@@ -64,14 +73,17 @@ function paethPredictor(a, b, c) {
   return c;
 }
 
-function decodePngRgba(buf) {
+export function decodePngRgba(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new Error("无效的 PNG 图像文件头");
+  }
   let offset = 8;
   let width = 0;
   let height = 0;
   let bitDepth = 0;
   let colorType = 0;
   const idatChunks = [];
-  while (offset < buf.length) {
+  while (offset + 8 <= buf.length) {
     const len = buf.readUInt32BE(offset);
     const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
     const data = buf.subarray(offset + 8, offset + 8 + len);
@@ -88,7 +100,7 @@ function decodePngRgba(buf) {
     }
   }
   if (bitDepth !== 8 || (colorType !== 6 && colorType !== 2)) {
-    throw new Error(`Unsupported source logo PNG: bitDepth=${bitDepth}, colorType=${colorType}`);
+    throw new Error(`不支持的源 PNG 参数: bitDepth=${bitDepth}, colorType=${colorType}`);
   }
   const bpp = colorType === 6 ? 4 : 3;
   const raw = zlib.inflateSync(Buffer.concat(idatChunks));
@@ -209,24 +221,88 @@ function buildIcoFromPngs(entries) {
   return Buffer.concat([header, dir, ...entries.map((e) => e.png)]);
 }
 
-const masterLogoPath = path.resolve(process.cwd(), "public", "logo.png");
-const master = decodePngRgba(fs.readFileSync(masterLogoPath));
+function loadMasterLogoRgba(sourceLogoPath, svg2pngExePath) {
+  const resolved = path.resolve(sourceLogoPath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`未找到品牌图标源文件: ${resolved}`);
+  }
+  if (/\.png$/i.test(resolved)) {
+    return decodePngRgba(fs.readFileSync(resolved));
+  }
+  if (/\.svg$/i.test(resolved)) {
+    if (!svg2pngExePath || !fs.existsSync(svg2pngExePath)) {
+      throw new Error(`渲染 SVG 品牌图标为 Windows .ico 需要原生 Direct2D 光栅工具: ${svg2pngExePath || "<missing>"}`);
+    }
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-svg2png-"));
+    const tmpPng = path.join(tmpDir, "raster-512.png");
+    try {
+      const res = spawnSync(svg2pngExePath, [resolved, tmpPng, "512"], {
+        encoding: "utf-8",
+        windowsHide: true,
+      });
+      if (res.status !== 0 || !fs.existsSync(tmpPng)) {
+        throw new Error(
+          `Direct2D SVG 光栅化失败 (${resolved}): ${(res.stderr || res.stdout || "").trim()}`,
+        );
+      }
+      return decodePngRgba(fs.readFileSync(tmpPng));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+  throw new Error(`不支持的品牌图标格式: ${resolved}`);
+}
 
-const outDir = path.resolve(process.cwd(), "desktop", "assets");
-fs.mkdirSync(outDir, { recursive: true });
+export function generateProfileIcons({ sourceLogoPath, outDir, svg2pngExePath }) {
+  const master = loadMasterLogoRgba(sourceLogoPath, svg2pngExePath);
+  const resolvedOut = path.resolve(outDir);
+  fs.mkdirSync(resolvedOut, { recursive: true });
 
-const sizes = [16, 24, 32, 48, 256];
-const entries = sizes.map((size) => {
-  const scaled = downsamplePremultiplied(master.width, master.height, master.rgba, size);
-  return { size, png: encodePngRgba(size, scaled) };
-});
+  const sizes = [16, 24, 32, 48, 256];
+  const entries = sizes.map((size) => {
+    const scaled = downsamplePremultiplied(master.width, master.height, master.rgba, size);
+    return { size, png: encodePngRgba(size, scaled) };
+  });
 
-const png256 = entries[entries.length - 1].png;
-const icoBuf = buildIcoFromPngs(entries);
+  const png256 = entries[entries.length - 1].png;
+  const icoBuf = buildIcoFromPngs(entries);
 
-fs.writeFileSync(path.join(outDir, "icon.png"), png256);
-fs.writeFileSync(path.join(outDir, "icon.ico"), icoBuf);
+  const pngPath = path.join(resolvedOut, "icon.png");
+  const icoPath = path.join(resolvedOut, "icon.ico");
+  fs.writeFileSync(pngPath, png256);
+  fs.writeFileSync(icoPath, icoBuf);
 
-console.log(
-  `Generated desktop/assets/icon.png (${png256.length} B) and icon.ico (${icoBuf.length} B) from public/logo.png`,
-);
+  return { pngPath, icoPath, pngBytes: png256.length, icoBytes: icoBuf.length };
+}
+
+const isMainModule =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+  const rootDir = process.cwd();
+  const cliOpts = parseProductCliArgs(process.argv.slice(2), process.env);
+  const resolved = resolveProductConfig({ rootDir, ...cliOpts, env: process.env });
+  const logoAsset = resolveProductLogoAsset(rootDir, resolved.product);
+  let svg2pngExePath = process.env.ROAMER_SVG2PNG_EXE || "";
+  if (logoAsset.kind === "svg" && !svg2pngExePath) {
+    const { ensureInstallerNativeTools } = await import("./build-installer-webview2.mjs");
+    const tools = await ensureInstallerNativeTools(rootDir);
+    svg2pngExePath = tools.svg2pngExePath;
+  }
+  const out = generateProfileIcons({
+    sourceLogoPath: logoAsset.absPath,
+    outDir: resolved.paths.installerUiDir,
+    svg2pngExePath,
+  });
+  // 默认 Profile 同步更新 desktop/assets 基线图标
+  if (resolved.profileId === "default") {
+    const legacyAssetsDir = path.join(rootDir, "desktop", "assets");
+    fs.mkdirSync(legacyAssetsDir, { recursive: true });
+    fs.copyFileSync(out.pngPath, path.join(legacyAssetsDir, "icon.png"));
+    fs.copyFileSync(out.icoPath, path.join(legacyAssetsDir, "icon.ico"));
+  }
+  console.log(
+    `Generated ${path.relative(rootDir, out.pngPath)} (${out.pngBytes} B) and ${path.relative(rootDir, out.icoPath)} (${out.icoBytes} B) from ${logoAsset.relPath}`,
+  );
+}

@@ -133,7 +133,15 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
     directories: { output: string };
     files: Array<string | { from: string; to: string; filter?: string[] }>;
     asarUnpack: string[];
-    nsis: { shortcutName: string; artifactName: string; include?: string };
+    win: { icon: string };
+    nsis: {
+      shortcutName: string;
+      artifactName: string;
+      include?: string;
+      allowToChangeInstallationDirectory?: boolean;
+      installerIcon?: string;
+      uninstallerIcon?: string;
+    };
     extraMetadata: { name: string; version: string; description: string; author: string };
   };
   assert.equal(builderCfg.appId, "com.example.alpha");
@@ -146,9 +154,13 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
   );
   assert.ok(builderCfg.files.includes("!desktop/*.nsh"));
   assert.ok(builderCfg.asarUnpack.includes("build/alpha/dist/server/**/*"));
+  assert.equal(builderCfg.win.icon, "build/alpha/installer-ui/icon.ico");
   assert.equal(builderCfg.nsis.shortcutName, "Alpha Local");
   assert.equal(builderCfg.nsis.artifactName, "AlphaLocal-Setup-${version}.${ext}");
-  assert.equal(builderCfg.nsis.include, "desktop/roamer-installer.nsh");
+  assert.equal(builderCfg.nsis.include, "build/alpha/roamer-installer-entry.nsh");
+  assert.equal(builderCfg.nsis.allowToChangeInstallationDirectory, false);
+  assert.equal(builderCfg.nsis.installerIcon, "build/alpha/installer-ui/icon.ico");
+  assert.equal(builderCfg.nsis.uninstallerIcon, "build/alpha/installer-ui/icon.ico");
   assert.equal(builderCfg.extraMetadata.name, "alpha-roamer");
   assert.equal(builderCfg.extraMetadata.version, "1.2.3");
   assert.equal(
@@ -172,7 +184,22 @@ test("listAvailableProfiles 与 resolveProductConfig 支持局部覆盖、共享
   assert.ok(fs.existsSync(nshPath), "NSIS 自定义进程清理脚本 desktop/roamer-installer.nsh 必须存在");
   const nshText = fs.readFileSync(nshPath, "utf8");
   assert.ok(nshText.includes("!macro customCheckAppRunning"), "必须定义 customCheckAppRunning 覆盖默认进程检查");
-  assert.ok(nshText.includes("!macro customInit") && nshText.includes("UAC_IsInnerInstance"), "必须在 UAC 提权内层实例初始化时执行进程清理");
+  assert.ok(
+    nshText.includes("LaunchElevatedStep2") && nshText.includes("roamer-elevated"),
+    "必须通过显式命令行参数拉起提权内层实例直入第 2 步",
+  );
+  assert.equal(
+    nshText.includes("UAC_IsInnerInstance") ||
+      nshText.includes("UAC_AsUser_GetGlobalVar") ||
+      nshText.includes("UAC_AsUser_ExecShell"),
+    false,
+    "严禁回退使用脆弱的 UAC_IsInnerInstance / UAC_AsUser_* 跨进程内存同步或在 .onInit 提前误杀运行中的应用",
+  );
+  assert.equal(
+    nshText.includes("RoamerSetupPageLeave") || nshText.includes("RoamerUnWelcomeLeave"),
+    false,
+    "自建 WebView2 窗口模式下严禁挂载 NSIS 永不触发的 Leave 死回调",
+  );
   assert.ok(nshText.includes("!macro customUnInit"), "必须在静默卸载初始化时执行进程清理");
   assert.ok(!nshText.includes("$PowerShellPath") && !nshText.includes("$CmdPath"), "禁止依赖 electron-builder 卸载器未初始化的 $PowerShellPath / $CmdPath 变量");
 

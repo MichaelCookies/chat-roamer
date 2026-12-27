@@ -38,9 +38,30 @@ export interface ProductBuildPaths {
   relDistDir: string;
   releaseDir: string;
   relReleaseDir: string;
+  installerUiDir: string;
+  relInstallerUiDir: string;
+  nsisPluginsX86UnicodeDir: string;
+  installerEntryNshPath: string;
+  relInstallerEntryNshPath: string;
   builderConfigPath: string;
   resolvedProductPath: string;
 }
+
+export interface ResolvedProductLogoAsset {
+  relPath: string;
+  absPath: string;
+  kind: "svg" | "png";
+  mimeType: "image/svg+xml" | "image/png";
+  inlineMarkup?: string;
+  dataUrl: string;
+}
+
+export function sanitizeBrandSvg(rawSvg: string, label?: string): string;
+
+export function resolveProductLogoAsset(
+  rootDir?: string,
+  product?: Partial<ProductConfig>,
+): ResolvedProductLogoAsset;
 
 export function readPackageVersion(rootDir?: string): string;
 
@@ -98,13 +119,31 @@ export function applyBuildCleanup(
   options?: { isDesktopBuild?: boolean },
 ): ProductBuildCleanupResult;
 
+export function escapeNsisDefineValue(raw: string, fieldName?: string): string;
+
+export function buildRoamerInstallerEntryNsh(options: {
+  rootDir?: string;
+  product: ProductConfig | Partial<ProductConfig>;
+  paths?: ProductBuildPaths;
+}): string;
+
 export function buildElectronBuilderConfig(
-  product: ProductConfig,
-  layout?: { relDistDir?: string; relReleaseDir?: string },
+  product: ProductConfig | Partial<ProductConfig>,
+  layout?: {
+    relOutRoot?: string;
+    relDistDir?: string;
+    relReleaseDir?: string;
+    relInstallerUiDir?: string;
+    relInstallerEntryNshPath?: string;
+  },
 ): Record<string, unknown>;
 
 export function writeResolvedProductArtifacts(
   rootDir: string,
-  product: ProductConfig,
+  product: ProductConfig | Partial<ProductConfig>,
   paths?: ProductBuildPaths,
-): { resolvedProductPath: string; builderConfigPath: string };
+): {
+  resolvedProductPath: string;
+  installerEntryNshPath: string;
+  builderConfigPath: string;
+};
