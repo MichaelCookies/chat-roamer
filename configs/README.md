@@ -16,6 +16,8 @@
 | `author` | 作者名（用于打包元数据与「关于」弹窗版权署名） |
 | `copyrightYear` | 版权年份字符串（如 `"2026"`） |
 | `repositoryUrl` | 可选；开源仓库 `http(s)://` 地址，将在「关于」弹窗中附带 GitHub 图标展示，设为空字符串 `""` 则隐藏 |
+| `releaseFeedUrl` | 可选；更新说明 JSON 地址（必须为 `https://`），设为空字符串 `""` 则仅使用内置更新说明 |
+| `update` | 可选；自动更新源配置对象（`github` 或 `generic`）；若根 `product.json` 开启了自动更新而某个本地 Profile 不需要带自动更新模块，显式设为 `null` 即可在构建与打包期彻底剥离 |
 | `version` | 可选；未填写时自动继承根目录 `package.json` 的 `version` |
 
 `configs/*.local.json` 支持只写需要覆盖的部分字段，其余字段自动回退到根目录 `product.json`。

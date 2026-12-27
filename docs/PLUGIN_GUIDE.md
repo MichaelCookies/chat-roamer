@@ -15,7 +15,7 @@ my-plugin/
 
 ## 2. 声明规范（`manifest.json`）
 
-- **`kind: "source"`（对话来源）**：声明数据源名称、默认目录提示 `defaultDirHint`、能力开关 `capabilities`（如 `supportsSearch`、`supportsLiveTracking`、`supportsCollaboration`、`supportsDeepLink`、`wakeableChannels`）以及所需权限。
+- **`kind: "source"`（对话来源）**：声明数据源名称、默认目录提示 `defaultDirHint`、工作台布局 `workbench`、能力开关 `sourceCapabilities`（如 `supportsCollaboration`、`supportsCreateConversation`、`supportsModelSelection`、`supportsConversationRename`、`supportsDeepLink`、`wakeableChannels`）以及所需权限。
 - **`kind: "exporter"`（导出格式）**：声明格式名称、输出文件扩展名、可选开关项 `options` 及所需权限。
 
 ### 权限模型
@@ -36,7 +36,7 @@ my-plugin/
 - `ctx.fs`：限定在受控根目录内的只读文件访问，自动拦截越界路径与目录逃逸。
 - `ctx.sqlite`：只读查询 SQLite 数据库（查询后即时释放文件句柄）。
 - `ctx.searchIndex`：读写受控的本地 FTS5 全文索引分片。
-- `ctx.cli` / `ctx.configPatcher`：仅在对应高权限开关开启时注入，分别用于可执行探测与事务化配置补丁应用（写前自动生成 `.bak` 备份）。
+- `ctx.cli` / `ctx.configPatcher`：仅在对应高权限开关开启时注入，分别用于可执行探测与事务化配置补丁规划（宿主写入前自动在应用数据目录隔离保存原文件备份）。
 
 ### 主要钩子签名
 

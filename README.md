@@ -18,8 +18,9 @@
 3. **跨会话上下文引用与免切窗口双端结对**
    - 可在任意对话中直接抽取其他历史会话的指定轮次，生成结构化参考索引并附带在当前追问中发送。
    - 支持「立即发送并运行」「本轮结束后自动发送」「下次提问时附上」三种发送策略；对支持 CLI 续跑的本地助手支持双对话结对自动往返，配合顶栏「全局协作与任务队列」集中管理待命与重试。
-4. **受控本地 MCP 网关与无头 `roamer` CLI**
-   - 内置 `chat-roamer` 本地 MCP 服务默认关闭、零数据暴露；可在顶栏「MCP 控制台」按数据源与工具粒度精细授权，并一键写入 Codex、Claude Code、Antigravity 客户端配置（写前校验、保留硬链接并自动生成 `.bak` 备份）。
+4. **即开即用的本地 MCP 网关与无头 `roamer` CLI**
+   - 内置 `chat-roamer` 本地 MCP 服务默认关闭、零数据暴露；开启后收敛提供 `roamer_sources`、`roamer_search`、`roamer_read`、`roamer_ask`、`roamer_task`、`roamer_standby`、`roamer_rename` 七项高层意图工具，并在握手时按当前已启用插件动态注入实时引导说明。
+   - 可在顶栏「助手连接」面板按数据源与工具粒度精细授权，一键写入或更新 Codex、Claude、Antigravity 客户端配置（启动期只读巡检，写前校验并在应用数据目录隔离保存备份）。
    - 提供无头 CLI（`roamer`），无需启动 HTTP 服务或桌面窗口即可在终端直接列出、搜索、读取、导出和投递会话上下文。
 5. **零特权单包插件沙箱**
    - 内置数据源与导出格式全部封装为同一套 `manifest.json + main.js + icon.svg` 单包格式，在独立 `Worker + node:vm` 沙箱中执行；第三方插件默认关闭命令行执行与配置改写等高权限，支持本地开发链接与热重载调试。
@@ -66,7 +67,7 @@ WEB_DEV_PORT=18180
 | **Electron 桌面联调** | `npm run desktop` | 启动原生桌面窗口；支持加 `-- --profile <代号>` 加载并预览指定配置窗口 |
 | **本地快速启动** | `npm start` 或 `npm run gui` | 启动 `build/default/dist/` 下的已构建产物；`npm run gui` 会在就绪后自动唤起系统浏览器 |
 | **静态类型检查** | `npm run check` | 同时校验前端 `vue-tsc` 与后端/核心 `tsc` |
-| **自动化隔离测试** | `npm test` | 自动在系统临时目录隔离运行全量单测、沙箱测试、弹性恢复测试与 UI/体积守卫，不读写本机真实会话目录 |
+| **自动化隔离测试** | `npm test` | 自动在系统临时目录隔离运行 `tests/01-architecture` ～ `tests/06-ui` 六层测试套件（五层单向 DAG 门禁、契约与迁移、插件沙箱、服务状态机、协议桥接与 Vue SFC 运行时组件测试），不读写本机真实会话目录 |
 
 ---
 
@@ -86,13 +87,13 @@ ChatRoamer 采用与 Linux 内核 `make O=...` 类似的**按配置名隔离构�
 │   └── *.local.json              # 本地私有配置模板（已 gitignore，不随仓库提交）
 ├── build/                        # 全部构建输出根（已 gitignore）
 │   ├── default/                  # 默认配置构建目录
-│   │   ├── dist/                 # client/、server/、plugins/、cli/
+│   │   ├── dist/                 # client/、server/、plugins/、themes/、cli/
 │   │   ├── electron-builder.json # 自动生成的打包参数文件
-│   │   └── release/              # ChatRoamer-Setup-1.1.0.exe 与解包目录
+│   │   └── release/              # ChatRoamer-Setup-2.0.0-beta1.exe 与解包目录
 │   └── <你的代号>/               # 例如 --profile mybuild 的独立构建树
 │       ├── dist/
 │       ├── electron-builder.json
-│       └── release/              # <Prefix>-Setup-1.1.0.exe
+│       └── release/              # <Prefix>-Setup-2.0.0-beta1.exe
 └── dist/                         # 仅由 build:plugins / npm test 生成的源码态沙箱测试缓存
 ```
 
@@ -104,7 +105,7 @@ ChatRoamer 采用与 Linux 内核 `make O=...` 类似的**按配置名隔离构�
    # 仅编译前端静态资源、后端网关、内置插件与 CLI 到 ./build/default/dist/
    npm run build
 
-   # 构建并打包 Windows x64 NSIS 安装包到 ./build/default/release/ChatRoamer-Setup-1.1.0.exe
+   # 构建并打包 Windows x64 NSIS 安装包到 ./build/default/release/ChatRoamer-Setup-2.0.0-beta1.exe
    node scripts/tasks.mjs desktop:build --no-prompt
    ```
 
@@ -169,16 +170,16 @@ npm run clean:all
 ## 软件使用简介
 
 1. **导入与浏览历史会话**
-   - 打开应用后自动探测本机 Codex、Claude Code、Antigravity 默认目录；如需读取 AI Studio 导出的 JSON 文件，可在右上角源菜单 ->「插件中心与存储…」中指定本地存档文件夹。
+   - 打开应用后自动探测本机 Codex、Claude、Antigravity 默认目录；如需读取 AI Studio 导出的 JSON 文件或配置多目录档案，可在左侧导航轨底部打开「插件中心」指定本地文件夹。
    - 使用顶部搜索框或 `Ctrl + K` 进行跨源全文检索；对重点会话可加星标、自定义标签与个人批注。
 2. **长文阅读与导出**
-   - 底部悬浮工具栏提供「轮次目录」搜索定位、「显示」菜单（一键展开/折叠全部思考过程与工具操作）与回到顶部按钮。
-   - 头部右侧支持通过导出插件导出标准 Markdown（`.md`），或调用系统打印另存为 PDF。
-3. **MCP 连接与跨助手协作**
-   - 点击顶栏 **MCP** 打开控制台，按需开启服务、勾选允许外部 AI 读取的数据源与工具，然后对 Codex / Claude Code / Antigravity 点击一键连接。
-   - 在本地助手阅读页右下角点击「追问」展开续聊面板，可附加其他历史会话轮次作为参考上下文，或开启「自动协作待命」配置双对话结对。
+   - 底部悬浮工具栏提供「轮次」目录过滤定位、「显示」菜单（一键展开/折叠全部思考过程与工具操作）与回到顶部按钮。
+   - 阅读页头卡与顶栏按滚动位置接力提供唯一「导出」菜单，支持全量或挑选指定轮次导出 Markdown / 纯文本，或调用系统打印另存为 PDF。
+3. **助手连接与跨助手协作**
+   - 点击顶栏 **助手连接** 打开连接与权限面板，按需开启本地 MCP 服务、选择允许外部 AI 读取的数据源与 `roamer_*` 工具权限，并对 Antigravity / Claude / Codex 一键连接或热重连。
+   - 在本地助手阅读页右下角点击「继续提问」展开提问与协作面板，可直接追问、附加其他历史会话轮次作为参考上下文，或开启原地待命与双对话自动往返结对。
 4. **插件中心、数据迁移与终端 CLI**
-   - 桌面端默认将应用配置与检索索引存于 `%APPDATA%\ChatRoamer\data`，可在「插件中心与存储… -> 安装与存储」中一键迁移至任意自定义目录。
+   - 桌面端默认将应用配置与检索索引存于 `%APPDATA%\ChatRoamer\data`，可在左侧导航轨底部「全局设置 -> 数据与存储」中一键迁移至任意自定义目录。
    - 喜欢纯终端管道工作的用户可直接使用 `roamer` CLI（构建后可执行）：
 
      ```bash
