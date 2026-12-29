@@ -1,6 +1,33 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.0.0-beta2": {
+      "noticeId": "2.0.0-beta2",
+      "autoPopup": true,
+      "dialogTitle": "{productName} {version} 更新说明",
+      "subtitle": "新增 HarmonyOS 7 主题包。内容卡保持哑光，导航和操作栏随触点亮起。",
+      "dismissLabel": "关闭",
+      "items": [
+        {
+          "id": "floating-optics",
+          "title": "试试悬浮栏上的光感",
+          "summary": "选用主题后，在左侧导航轨、阅读页底栏或顶部操作按钮上移动鼠标，按住时光斑和边缘会一起变亮。系统开启减少动态效果时，追光自动关闭。",
+          "badge": "全新"
+        },
+        {
+          "id": "matte-surfaces",
+          "title": "总览和阅读页沿用主题的卡片样式",
+          "summary": "会话卡片、目录筛选和轮次大纲使用主题包的背景、描边与圆角。卸载正在使用的主题包后，界面恢复默认蓝色。"
+        },
+        {
+          "id": "theme-archive",
+          "title": "五套配色，支持独立安装",
+          "summary": "可在设置中切换宇宙蓝、苍穹青、翡翠绿、雅丹橙和星河紫。升级会保留已有的主题清单，如果列表中没有新主题，请导入随附的 harmony7.zip。",
+          "actionLabel": "打开设置",
+          "action": "open:settings"
+        }
+      ]
+    },
     "2.0.0-beta1": {
       "noticeId": "2.0.0-beta1-recovery",
       "autoPopup": true,

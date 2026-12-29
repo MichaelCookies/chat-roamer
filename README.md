@@ -89,11 +89,11 @@ ChatRoamer 采用与 Linux 内核 `make O=...` 类似的**按配置名隔离构�
 │   ├── default/                  # 默认配置构建目录
 │   │   ├── dist/                 # client/、server/、plugins/、themes/、cli/
 │   │   ├── electron-builder.json # 自动生成的打包参数文件
-│   │   └── release/              # ChatRoamer-Setup-2.0.0-beta1.exe 与解包目录
+│   │   └── release/              # ChatRoamer-Setup-2.0.0-beta2.exe 与解包目录
 │   └── <你的代号>/               # 例如 --profile mybuild 的独立构建树
 │       ├── dist/
 │       ├── electron-builder.json
-│       └── release/              # <Prefix>-Setup-2.0.0-beta1.exe
+│       └── release/              # <Prefix>-Setup-2.0.0-beta2.exe
 └── dist/                         # 仅由 build:plugins / npm test 生成的源码态沙箱测试缓存
 ```
 
@@ -105,7 +105,7 @@ ChatRoamer 采用与 Linux 内核 `make O=...` 类似的**按配置名隔离构�
    # 仅编译前端静态资源、后端网关、内置插件与 CLI 到 ./build/default/dist/
    npm run build
 
-   # 构建并打包 Windows x64 NSIS 安装包到 ./build/default/release/ChatRoamer-Setup-2.0.0-beta1.exe
+   # 构建并打包 Windows x64 NSIS 安装包到 ./build/default/release/ChatRoamer-Setup-2.0.0-beta2.exe
    node scripts/tasks.mjs desktop:build --no-prompt
    ```
 
