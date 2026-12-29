@@ -226,20 +226,20 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 40px;
-    height: 40px;
+    width: var(--ui-action-back-size);
+    height: var(--ui-action-back-size);
     border: 0;
-    border-radius: var(--m3-control-radius);
-    background-color: var(--m3-surface-container-high);
-    color: var(--m3-on-surface);
+    border-radius: var(--sys-control-radius);
+    background-color: var(--ui-action-back-bg);
+    color: var(--sys-on-surface);
     text-decoration: none;
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-back-btn:hover {
-    background-color: var(--m3-surface-container-highest);
+    background-color: var(--ui-action-back-hover-bg);
   }
   .header-context-title {
     font-size: 15px;
@@ -511,6 +511,10 @@
     background-color: var(--m3-surface-container-high);
     flex-shrink: 0;
   }
+  [data-ui-optic="action"] {
+    backdrop-filter: var(--ui-action-backdrop);
+    box-shadow: var(--ui-action-shadow);
+  }
   .header-queue-btn {
     position: relative;
   }
@@ -674,14 +678,12 @@
     height: 32px;
     border: 0;
     border-radius: var(--m3-control-radius);
-    background: transparent;
-    color: var(--m3-on-surface-variant);
+    background: var(--ui-action-bg);
+    color: var(--sys-on-surface-variant);
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .header-dock-icon-btn:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);

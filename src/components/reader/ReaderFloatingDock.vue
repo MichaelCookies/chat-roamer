@@ -123,7 +123,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
     </nav>
   </Transition>
 
-  <div class="reader-floating-dock" :class="{ 'is-dock-hidden': isDockHidden }">
+  <div class="reader-floating-dock" data-ui-optic="dock" :class="{ 'is-dock-hidden': isDockHidden }">
     <div role="toolbar" aria-label="阅读视图工具栏" class="reader-floating-toolbar">
       <UiButton
         variant="text"

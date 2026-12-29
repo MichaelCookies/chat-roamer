@@ -254,7 +254,6 @@
     box-shadow: none;
   }
 
-  html[data-header-chrome="seamless"] .header-back-btn,
   html[data-header-chrome="seamless"] .brand-icon-only {
     width: 34px;
     height: 34px;
@@ -263,7 +262,6 @@
     background-color: transparent;
   }
 
-  html[data-header-chrome="seamless"] .header-back-btn:hover,
   html[data-header-chrome="seamless"] .brand-icon-only:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
   }
@@ -344,25 +342,6 @@
   }
 
   /* 2. 总览页卡片表面与 1px 细轨进度条 */
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-rail-card,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-outline-card,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .metric-bento-card,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .breakdown-card {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) var(--m3-card-opacity),
-      transparent
-    );
-    border: var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
-    box-shadow: none;
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .overview-rail-card,
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .reader-outline-card {
-    border-radius: var(--m3-flyout-radius);
-  }
-
   html[data-control-chrome="fluent"] .overview-rail-item,
   html[data-control-chrome="fluent"] .overview-rail-cli-check {
     border-radius: var(--m3-control-radius);
@@ -385,23 +364,6 @@
     transform-origin: center;
     animation: uiIndicatorGrow var(--m3-motion-effect-default-duration)
       var(--m3-motion-effect-default) both;
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"]) .conversation-card:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container-lowest) 92%,
-      transparent
-    );
-    border-color: color-mix(in srgb, var(--m3-on-surface) 13%, transparent);
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"])[data-theme-variant="dark"] .conversation-card:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--m3-surface-container) 90%,
-      transparent
-    );
   }
 
   html[data-control-chrome="fluent"] .hero-path-slot {
@@ -593,10 +555,6 @@
       var(--m3-surface-container-lowest) 82%,
       transparent
     );
-  }
-
-  :is(html[data-surface-material="mica"], html[data-surface-material="flat"], html[data-surface-material="immersive"]) .reader-floating-dock {
-    border-radius: var(--m3-flyout-radius) var(--m3-flyout-radius) 0 0;
   }
 
   html[data-control-chrome="fluent"] .reader-float-pill {

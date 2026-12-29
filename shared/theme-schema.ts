@@ -1,5 +1,5 @@
 import { assertAllowedKeys, assertPlainObject, assertThemeSchemaVersion } from "./theme-fields";
-import { validateCapabilities, validateUi } from "./theme-ui";
+import { validateCapabilities, validateUi, type ThemeUi } from "./theme-ui";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
 import {
   compileSchemeAgainstStylePack,
@@ -36,6 +36,32 @@ import {
   type CompiledDeclarativeThemePack,
 } from "./theme-schema-validators";
 export type { CompileThemePackOptions, CompiledDeclarativeThemePack };
+
+function upgradeShellTokens(ui: ThemeUi | undefined, craft: NonNullable<ReturnType<typeof validateCraft>>) {
+  if (craft.navChrome !== "rail-pill" && craft.headerChrome !== "elevated" && craft.backdropBlur !== 0) return ui;
+  const result: ThemeUi = ui ?? { shared: {}, light: {}, dark: {} };
+  if (craft.backdropBlur === 0) result.shared["--ui-dock-bar-backdrop"] = "none";
+  if (craft.headerChrome === "elevated") {
+    result.shared["--ui-action-back-size"] = "40px";
+    for (const mode of [result.light, result.dark]) {
+      mode["--ui-action-back-bg"] = "var(--sys-surface-container-high)";
+      mode["--ui-action-back-hover-bg"] = "var(--sys-surface-container-highest)";
+    }
+  }
+  if (craft.navChrome === "rail-pill") {
+    for (const mode of [result.light, result.dark]) {
+      mode["--ui-rail-item-active-bg"] = "var(--sys-secondary-container)";
+      mode["--ui-rail-item-active-color"] = "var(--sys-on-secondary-container)";
+    }
+  }
+  if (craft.backdropBlur === 0 && craft.borderWidth === 0) {
+    result.shared["--ui-dock-bar-radius"] = "var(--sys-shape-lg)";
+    result.light["--ui-rail-border"] = result.dark["--ui-rail-border"] = "0";
+    result.light["--ui-rail-bg"] = result.light["--ui-dock-bar-bg"] = "var(--sys-surface-container-low)";
+    result.dark["--ui-rail-bg"] = result.dark["--ui-dock-bar-bg"] = "var(--sys-surface-container)";
+  }
+  return result;
+}
 
 function parseColorSeedFields(
   obj: Record<string, unknown>,
@@ -265,8 +291,15 @@ export function compileDeclarativeThemePack(
     (rawColorSystem as StyleColorSystemMode | undefined) ??
     (hasSchemesArray || hasTopSeed ? "custom" : "default");
 
-  const ui = validateUi(obj.ui);
+  let ui = validateUi(obj.ui);
   const capabilities = validateCapabilities(obj.capabilities);
+  // v3 才可写入导航、停靠栏、操作面与光效的样式。老版本只读既有能力。
+  const hasOptics = ui && [ui.shared, ui.light, ui.dark].some(map =>
+    Object.keys(map).some(key => /^--ui-(?:light|action|rail|dock-bar)-/.test(key)),
+  );
+  if (obj.schemaVersion < 3 && (hasOptics || capabilities?.pointLightTargets !== undefined)) {
+    throw new Error("此主题包声明的格式版本过低，悬浮表面和光效配置需要格式版本 3。");
+  }
   // v1 也曾有早期试用包；旧格式只接受当时可用的控件，不自动获得新增令牌的写入权。
   if (obj.schemaVersion === 1) {
     const legacyControl = /^--ui-(?:btn|dock-btn|card|selectable|segmented)-/;
@@ -355,6 +388,8 @@ export function compileDeclarativeThemePack(
       ? assertFiniteRange(obj.order, -1000, 10000, "order")
       : undefined;
 
+  // 首次预装后不覆盖旧包；在旧格式入口把布局提示转换为新槽位，运行时不按包名分派。
+  if (obj.schemaVersion < 3 && craft) ui = upgradeShellTokens(ui, craft);
   const stylePack = createStylePackTemplate(id, {
     name,
     description,

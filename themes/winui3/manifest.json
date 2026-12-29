@@ -1,12 +1,12 @@
 {
   // WinUI3 官方主题包清单（支持 JSONC 行注释与尾逗号）
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "kind": "style-pack",
   "id": "winui3",
   "name": "WinUI3",
   "order": 10,
   "author": "Michael Cookies",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "defaultScheme": "winui-blue",
   "colorSystem": "custom",
   "schemeOrder": ["blue", "teal", "green", "orange", "orchid"]

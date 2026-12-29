@@ -1,3 +1,4 @@
+import { observePointLight } from "./point-light";
 import {
   computed,
   inject,
@@ -220,6 +221,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       : systemVariant.value,
   );
 
+  let stopLight: (() => void) | undefined;
   let appliedTheme: Md3eThemePackage | undefined;
   let themeSwitchTimer: number | null = null;
 
@@ -249,6 +251,10 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       appliedTheme = theme;
     }
     const capAttrs = resolveThemeCapabilityAttrs(theme);
+    stopLight?.();
+    stopLight = capAttrs["data-point-light"] === "true"
+      ? observePointLight(document, theme.capabilities?.pointLightTargets)
+      : undefined;
     root.dataset.surfaceStyle = theme.craft.surfaceStyle;
     for (const [attrName, attrValue] of Object.entries(capAttrs)) {
       root.setAttribute(attrName, attrValue);
@@ -452,6 +458,8 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   function dispose() {
     catalogRequest++;
     stopWatch();
+    stopLight?.();
+    stopLight = undefined;
     if (themeSwitchTimer !== null) {
       window.clearTimeout(themeSwitchTimer);
       delete document.documentElement.dataset.themeSwitching;

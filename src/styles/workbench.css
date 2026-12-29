@@ -10,11 +10,13 @@
     overflow: hidden;
   }
 
-  /* 1. 全高贯通左侧源导航轨（WinUI 3 rail-compact 52px / MD3E rail-pill 64px） */
+  /* 导航轨：宽度来自布局，悬浮距离和材质由包声明。 */
   .app-source-rail {
     width: var(--ui-rail-width);
     flex: 0 0 var(--ui-rail-width);
-    height: 100%;
+    margin: var(--ui-rail-gap) 0 var(--ui-rail-gap) var(--ui-rail-gap);
+    border-radius: var(--ui-rail-radius);
+    backdrop-filter: var(--ui-rail-backdrop);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -22,7 +24,7 @@
     padding: 0 6px 10px;
     background-color: var(--ui-rail-bg);
     border-inline-end: var(--ui-rail-border);
-    box-shadow: var(--ui-specular-rim);
+    box-shadow: var(--ui-rail-shadow);
     z-index: 66;
     user-select: none;
   }
@@ -55,7 +57,7 @@
     width: 24px;
     height: 1px;
     margin-block: 2px;
-    background-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 9%, transparent);
     flex-shrink: 0;
   }
   .source-rail-top,
@@ -67,7 +69,7 @@
     width: 100%;
     gap: 6px;
   }
-  .source-rail-item.overview-rail-item {
+  .source-rail-item {
     position: relative;
     width: 100%;
     min-height: 40px;
@@ -80,27 +82,27 @@
     border: 0;
     border-radius: var(--ui-rail-item-radius);
     background-color: transparent;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
-  .source-rail-item.overview-rail-item:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
-    color: var(--m3-on-surface);
+  .source-rail-item:hover {
+    background-color: color-mix(in srgb, var(--sys-on-surface) 6%, transparent);
+    color: var(--sys-on-surface);
   }
-  .source-rail-item.overview-rail-item.is-active {
+  .source-rail-item.is-active {
     background-color: var(--ui-rail-item-active-bg);
     color: var(--ui-rail-item-active-color);
     box-shadow: var(--ui-ambient-glow);
   }
-  /* MD3E rail-pill 胶囊态下背景落在图标胶囊层，外框保持通透 */
-  html[data-nav-chrome="rail-pill"] .source-rail-item.overview-rail-item {
+  /* 带标签时，选中背景落在图标层。 */
+  html[data-nav-chrome="rail-pill"] .source-rail-item {
     min-height: 50px;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
   }
-  html[data-nav-chrome="rail-pill"] .source-rail-item.overview-rail-item.is-active {
+  html[data-nav-chrome="rail-pill"] .source-rail-item.is-active {
     background-color: transparent;
     box-shadow: none;
   }
@@ -111,13 +113,13 @@
     width: 36px;
     height: 28px;
     border-radius: var(--ui-rail-item-radius);
-    transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    transition: background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   html[data-nav-chrome="rail-pill"] .source-rail-pill {
     width: 48px;
     height: 30px;
   }
-  html[data-nav-chrome="rail-pill"] .source-rail-item.overview-rail-item.is-active .source-rail-pill {
+  html[data-nav-chrome="rail-pill"] .source-rail-item.is-active .source-rail-pill {
     background-color: var(--ui-rail-item-active-bg);
   }
   .source-rail-indicator {
@@ -125,12 +127,12 @@
     position: absolute;
     inset-inline-start: 2px;
     top: calc(50% - 8px);
-    width: 3px;
+    width: var(--ui-rail-indicator-width);
     height: 16px;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3-primary);
+    border-radius: var(--sys-shape-full);
+    background-color: var(--sys-primary);
   }
-  .source-rail-item.overview-rail-item.is-active .source-rail-indicator {
+  .source-rail-item.is-active .source-rail-indicator {
     display: var(--ui-rail-indicator-display);
   }
   .source-rail-label {

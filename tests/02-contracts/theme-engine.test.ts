@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
+import { parseThemeJsoncObject } from "../../core/theme-pack-fs";
 import { loadThemeDirectory } from "../../core/theme-loader";
 import {
   ALL_DECLARED_CSS_VARS,
@@ -58,24 +59,35 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
   assert.equal(fallbackStylePack.craft.controlChrome, "fluent");
   assert.equal(fallbackStylePack.craft.dialogLayout, "command-bar");
 
-  // 2. 标准目录主题包（themes/winui3 + themes/material-you）
+  // 发行目录可增减；从每份源清单独立核对名称、顺序、配色总数。
   const catalog = loadThemeDirectory(path.resolve("themes"), { origin: "bundled" });
   assert.deepEqual(catalog.errors, []);
-  assert.equal(catalog.stylePacks.length, 2);
+  const manifests = fs.readdirSync("themes", { withFileTypes: true })
+    .filter(item => item.isDirectory() && fs.existsSync(path.join("themes", item.name, "manifest.json")))
+    .map(item => {
+      const file = path.join("themes", item.name, "manifest.json");
+      return parseThemeJsoncObject(fs.readFileSync(file, "utf8"), file);
+    })
+    .filter(pack => pack.kind === "style-pack" && !pack.targetStyle)
+    .sort((a, b) => Number(a.order) - Number(b.order));
+  assert.equal(catalog.stylePacks.length, manifests.length);
   assert.deepEqual(
     catalog.stylePacks.map((p) => p.id),
-    ["winui3", "material-you"],
+    manifests.map(pack => pack.id),
   );
   assert.deepEqual(
     catalog.stylePacks.map((p) => p.name),
-    ["WinUI3", "Material You"],
+    manifests.map(pack => pack.name),
   );
 
+  assert.equal(catalog.stylePacks.find(pack => pack.id === "winui3")?.name, "WinUI3");
+  assert.equal(catalog.stylePacks.find(pack => pack.id === "material-you")?.name, "Material You");
   const fluentThemes = themesForPack("winui3", catalog.themes);
   const md3eThemes = themesForPack("material-you", catalog.themes);
   assert.equal(fluentThemes.length, 5);
   assert.equal(md3eThemes.length, 5);
-  assert.equal(catalog.themes.length, 10);
+  assert.equal(catalog.themes.length, manifests.reduce((n, pack) =>
+    n + (Array.isArray(pack.schemeOrder) ? pack.schemeOrder.length : themesForPack(String(pack.id), catalog.themes).length), 0));
 
   assert.equal(
     resolveCounterpartThemeId("emerald", "winui3", catalog.themes, catalog.stylePacks),

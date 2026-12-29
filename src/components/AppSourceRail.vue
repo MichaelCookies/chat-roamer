@@ -39,6 +39,7 @@ function shortSourceLabel(name: string): string {
   <aside
     aria-label="对话来源导航轨"
     class="app-source-rail"
+    data-ui-optic="rail"
   >
     <div class="source-rail-top">
       <div class="source-rail-brand-slot">
@@ -92,7 +93,7 @@ function shortSourceLabel(name: string): string {
         <UiNavItem
           v-for="(p, idx) in plugins"
           :key="p.id"
-          variant="rail"
+          variant="icon"
           :active="p.id === activeSourceId"
           class="source-rail-item"
           :title="idx < 9 ? `${p.name} (Alt + ${idx + 1})` : p.name"

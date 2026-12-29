@@ -296,7 +296,11 @@ test("/api/themes loads bundled style-packs, blocks unsafe packs, tracks revisio
   );
   fs.writeFileSync(path.join(jsPackDir, "evil.js"), "console.log('nope');\n", "utf-8");
 
+  const published = buildThemePacksSync({
+    targetDistDir: path.join(root, "published"), bundledThemes: ["winui3", "material-you"],
+  });
   const server = await startArchiveServerAsync({
+    bundledThemesDir: path.dirname(published.outFile), strictBundledThemes: true,
     port: 0,
     writeRuntimeFile: false,
     dataDir,

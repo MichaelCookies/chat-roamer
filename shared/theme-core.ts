@@ -14,7 +14,7 @@ export * from "./theme-palettes";
 
 export function resolveThemeCapabilityAttrs(theme: Md3eThemePackage): ThemeCapabilityAttrs {
   const { craft } = theme;
-  const navChrome = craft.navChrome ?? (craft.controlChrome === "md3" ? "rail-pill" : "rail-compact");
+  const navChrome = craft.navChrome;
   const caps = validateCapabilities(theme.capabilities);
   const attrs: ThemeCapabilityAttrs = {
     "data-point-light": String(caps?.pointLight ?? false),
@@ -41,15 +41,12 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   const { craft } = theme;
   const controls = resolveControlTokens(theme.ui);
   const isImmersive = craft.surfaceMaterial === "immersive";
-  const hasOpticalBlur =
-    (craft.surfaceMaterial === "mica" || isImmersive) && craft.backdropBlur > 0;
   const isMicaOrFlat =
     craft.surfaceMaterial === "mica" ||
     craft.surfaceMaterial === "flat" ||
     isImmersive;
-  const isFlat = craft.surfaceMaterial === "flat";
   const isFluent = craft.controlChrome === "fluent";
-  const navChrome = craft.navChrome ?? (isFluent ? "rail-compact" : "rail-pill");
+  const navChrome = craft.navChrome;
   const isRailPill = navChrome === "rail-pill";
   const isFluentFocus = craft.focusRingStyle === "fluent-dual-ring";
   const specularPct = Math.max(0, Math.min(100, Number(craft.specularRimStrength ?? 0)));
@@ -166,11 +163,8 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-alert-border": isMicaOrFlat ? "1px solid transparent" : "0",
     "--ui-alert-close-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-full)",
     "--ui-rail-width": isRailPill ? "64px" : "52px",
-    "--ui-rail-item-radius": isRailPill ? "var(--m3-shape-full)" : "var(--m3-control-radius)",
+    "--ui-rail-item-radius": isRailPill ? "var(--sys-shape-full)" : "var(--sys-control-radius)",
     "--ui-rail-indicator-display": isRailPill ? "none" : "block",
-    "--ui-dock-bar-backdrop": hasOpticalBlur
-      ? "blur(var(--m3-backdrop-blur)) saturate(165%)"
-      : "none",
     "--ui-specular-rim":
       specularPct > 0
         ? `inset 0 1px 0 0 color-mix(in srgb, var(--craft-elevation-highlight) ${specularPct}%, transparent)`
@@ -182,26 +176,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   };
 
   const light: Record<string, string> = {
-    "--ui-rail-bg": isFlat
-      ? "var(--m3-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-surface) 88%, transparent)"
-        : "var(--m3-surface-container-low)",
-    "--ui-rail-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
-      : "0",
-    "--ui-rail-item-active-bg": isRailPill
-      ? "var(--m3-secondary-container)"
-      : "color-mix(in srgb, var(--m3-on-surface) 6.5%, transparent)",
-    "--ui-rail-item-active-color": isRailPill
-      ? "var(--m3-on-secondary-container)"
-      : "var(--m3-on-surface)",
-    "--ui-dock-bar-bg": isFlat
-      ? "var(--m3-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-surface-container-lowest) 94%, transparent)"
-        : "var(--m3-surface-container-low)",
-    "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)",
     ...controls.light,
     "--ui-badge-neutral-bg": isFluent
       ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
@@ -256,26 +230,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   };
 
   const dark: Record<string, string> = {
-    "--ui-rail-bg": isFlat
-      ? "var(--m3-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-surface) 88%, transparent)"
-        : "var(--m3-surface-container)",
-    "--ui-rail-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "0",
-    "--ui-rail-item-active-bg": isRailPill
-      ? "var(--m3-secondary-container)"
-      : "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)",
-    "--ui-rail-item-active-color": isRailPill
-      ? "var(--m3-on-secondary-container)"
-      : "var(--m3-on-surface)",
-    "--ui-dock-bar-bg": isFlat
-      ? "var(--m3-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-surface-container) 94%, transparent)"
-        : "var(--m3-surface-container)",
-    "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent)",
     ...controls.dark,
     "--ui-badge-neutral-bg": isFluent
       ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"

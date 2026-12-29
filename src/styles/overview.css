@@ -54,13 +54,10 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-radius: var(--m3-shape-lg);
-    border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--ui-card-radius-lg);
+    border: var(--ui-card-border);
+    background-color: var(--ui-card-bg-low);
     overflow: hidden;
-  }
-  [data-theme-variant="dark"] .overview-rail-card {
-    background-color: var(--m3-surface-container);
   }
   .overview-rail-fixed-top {
     flex-shrink: 0;
@@ -341,14 +338,6 @@
     padding: 20px 24px;
     gap: 10px;
   }
-  [data-theme-variant="light"] .metric-bento-card,
-  [data-theme-variant="light"] .conversation-card {
-    background-color: var(--m3-surface-container-lowest);
-  }
-  [data-theme-variant="dark"] .metric-bento-card,
-  [data-theme-variant="dark"] .conversation-card {
-    background-color: var(--m3-surface-container);
-  }
   .metric-head {
     display: flex;
     align-items: center;
@@ -441,12 +430,6 @@
     margin-top: 16px;
     padding: 24px;
     gap: 16px;
-  }
-  [data-theme-variant="light"] .breakdown-card {
-    background-color: var(--m3-surface-container-lowest);
-  }
-  [data-theme-variant="dark"] .breakdown-card {
-    background-color: var(--m3-surface-container);
   }
   .breakdown-head {
     display: flex;

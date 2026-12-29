@@ -1,7 +1,7 @@
 // 包自身的 version 与应用版本均不参与格式协商。先判断版本，再校验该版本的字段。
-export const THEME_SCHEMA_VERSION = 2;
-export function assertThemeSchemaVersion(value: unknown): asserts value is 1 | 2 {
-  if (value === 1 || value === THEME_SCHEMA_VERSION) return;
+export const THEME_SCHEMA_VERSION = 3;
+export function assertThemeSchemaVersion(value: unknown): asserts value is 1 | 2 | 3 {
+  if (value === 1 || value === 2 || value === THEME_SCHEMA_VERSION) return;
   if (typeof value === "number" && Number.isSafeInteger(value) && value > THEME_SCHEMA_VERSION) {
     throw new Error("此主题包需要更新版本的会话漫游机，请更新应用后重试。");
   }

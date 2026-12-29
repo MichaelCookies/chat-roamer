@@ -1,0 +1,39 @@
+@layer layout {
+  /* 折射只裁光层，不裁菜单、键盘焦点框或提示。 */
+  [data-ui-optic][data-light-state] {
+    position: relative;
+    isolation: isolate;
+  }
+  [data-ui-optic][data-light-state]::before,
+  [data-ui-optic][data-light-state]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: var(--ui-light-hover-opacity);
+    transition: opacity var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
+  }
+  [data-ui-optic][data-light-state="press"]::before,
+  [data-ui-optic][data-light-state="press"]::after {
+    opacity: var(--ui-light-press-opacity);
+  }
+  [data-ui-optic][data-light-state]::before {
+    background: radial-gradient(circle var(--ui-light-size) at var(--light-x) var(--light-y), var(--ui-light-color), transparent);
+  }
+  @supports (mask-composite: exclude) {
+    [data-ui-optic][data-light-state]::after {
+      padding: 1px;
+      background: radial-gradient(circle var(--ui-light-rim-size) at var(--light-x) var(--light-y), var(--ui-light-rim-color), transparent);
+      mask: linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0);
+      mask-composite: exclude;
+    }
+  }
+  @media (prefers-reduced-motion: reduce), (forced-colors: active), print {
+    [data-ui-optic][data-light-state]::before,
+    [data-ui-optic][data-light-state]::after {
+      content: none;
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { useUiComponent } from "../../theme/useThemeComponent";
 
 const props = withDefaults(
   defineProps<{
-    variant?: "rail" | "outline";
+    variant?: "rail" | "outline" | "icon";
     active?: boolean;
     disabled?: boolean;
     type?: "button" | "submit" | "reset";
@@ -26,7 +26,7 @@ const uiAttrs = useUiComponent("nav-item", () => ({
     v-bind="uiAttrs"
     :type="type"
     :class="[
-      variant === 'outline' ? 'reader-toc-link' : 'overview-rail-item',
+      variant === 'outline' ? 'reader-toc-link' : variant === 'icon' ? '' : 'overview-rail-item',
       { 'is-active': active },
     ]"
     :disabled="disabled"

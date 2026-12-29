@@ -227,7 +227,7 @@ test("预装与手动主题都能取消或确认卸载；缺少默认包时仍�
     return result;
   };
   const deletes = () => env.fetchCalls.filter(c => c.method === "DELETE");
-  assert.equal(wrapper.findAll(".theme-pack-row .theme-remove-trigger").length, 2);
+  assert.equal(wrapper.findAll(".theme-pack-row .theme-remove-trigger").length, reversed.stylePacks.length);
   assert.equal(wrapper.find(".theme-recommendation").exists(), false);
   runtime.setTheme(other.id);
   await row("WinUI3").get(".theme-remove-trigger").trigger("click");

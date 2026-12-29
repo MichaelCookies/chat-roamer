@@ -38,6 +38,9 @@
   },
   "ui": {
     "shared": {
+      "--ui-action-back-size": "40px",
+      "--ui-dock-bar-radius": "var(--sys-shape-lg)",
+      "--ui-dock-bar-backdrop": "none",
       "--ui-select-trigger-height": "36px",
       "--ui-select-trigger-border": "1px solid var(--sys-outline-variant)",
       "--ui-dialog-radius": "var(--sys-shape-xl)",
@@ -112,6 +115,14 @@
       "--ui-btn-fab-active-radius": "16px"
     },
     "light": {
+      "--ui-action-back-bg": "var(--sys-surface-container-high)",
+      "--ui-action-back-hover-bg": "var(--sys-surface-container-highest)",
+      "--ui-rail-bg": "var(--sys-surface-container-low)",
+      "--ui-rail-border": "0",
+      "--ui-rail-item-active-bg": "var(--sys-secondary-container)",
+      "--ui-rail-item-active-color": "var(--sys-on-secondary-container)",
+      "--ui-dock-bar-bg": "var(--sys-surface-container-low)",
+      "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
       "--ui-select-trigger-bg": "var(--sys-surface-container-low)",
       "--ui-dialog-bg": "var(--sys-surface-container-lowest)",
       "--ui-confirm-bg": "var(--sys-surface-container-high)",
@@ -134,6 +145,14 @@
       "--ui-selectable-selected-bg": "color-mix(in srgb, var(--sys-primary-container) 36%, var(--sys-surface-container-lowest))"
     },
     "dark": {
+      "--ui-action-back-bg": "var(--sys-surface-container-high)",
+      "--ui-action-back-hover-bg": "var(--sys-surface-container-highest)",
+      "--ui-rail-bg": "var(--sys-surface-container)",
+      "--ui-rail-border": "0",
+      "--ui-rail-item-active-bg": "var(--sys-secondary-container)",
+      "--ui-rail-item-active-color": "var(--sys-on-secondary-container)",
+      "--ui-dock-bar-bg": "var(--sys-surface-container)",
+      "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
       "--ui-select-trigger-bg": "var(--sys-surface-container)",
       "--ui-dialog-bg": "var(--sys-surface-container-high)",
       "--ui-confirm-bg": "var(--sys-surface-container-high)",

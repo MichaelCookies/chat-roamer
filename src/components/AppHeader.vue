@@ -149,6 +149,7 @@ function toggleQuickVariant() {
         <template v-else>
           <UiIconButton
             variant="bare"
+            data-ui-optic="action"
             class="header-back-btn"
             :title="`返回 ${activePlugin?.name || '总览'}`"
             aria-label="返回总览"
@@ -183,6 +184,7 @@ function toggleQuickVariant() {
       <div class="header-right">
         <UiButton
           variant="bare"
+          data-ui-optic="action"
           class="header-search-pill"
           data-tour-anchor="search"
           title="全局全文搜索 (Ctrl+K)"
@@ -213,6 +215,7 @@ function toggleQuickVariant() {
         <div class="header-dock" role="toolbar" aria-label="系统与外观控制">
           <UiIconButton
             variant="bare"
+            data-ui-optic="action"
             class="header-dock-icon-btn header-queue-btn"
             data-tour-anchor="queue"
             :aria-label="`全局协作与任务队列：${queueHintText}`"
@@ -231,6 +234,7 @@ function toggleQuickVariant() {
 
           <UiButton
             variant="bare"
+            data-ui-optic="action"
             class="header-mcp-btn md3e-tabular"
             data-tour-anchor="mcp"
             :class="mcpStateClass"
@@ -244,6 +248,7 @@ function toggleQuickVariant() {
 
           <UiIconButton
             variant="bare"
+            data-ui-optic="action"
             class="header-dock-icon-btn"
             :title="
               theme.resolvedVariant.value === 'dark'

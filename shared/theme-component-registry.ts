@@ -233,7 +233,7 @@ export const THEME_COMPONENT_REGISTRY = {
     category: "overlay",
     slots: ["root", "indicator", "leading", "label", "trailing"],
     variants: {
-      variant: ["rail", "outline"],
+      variant: ["rail", "outline", "icon"],
     },
     tokens: [
       "--m3-primary",

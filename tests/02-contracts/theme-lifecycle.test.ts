@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+import { THEME_SCHEMA_VERSION } from "../../shared/theme-fields";
 import { ThemeInstaller } from "../../core/theme-installer";
 import { buildThemePacksSync, ThemePackLoader, type ThemePackLoadResult } from "../../core/theme-loader";
 import { startArchiveServerAsync } from "../../server/index";
@@ -37,7 +38,7 @@ function ids(loader: ThemePackLoader) {
 test("Profile 是首次安装清单，删除、重启或升级都不补装；不同用户互不影响", t => {
   const { build, open } = fixture(t);
   const subset = build("one", ["material-you"]);
-  const full = build("full");
+  const full = build("pair", ["winui3", "material-you"]);
   const first = open(subset);
   assert.deepEqual(ids(first), ["material-you"]);
   assert.deepEqual(fs.readdirSync(first.dataThemesDir), ["material-you"]);
@@ -58,7 +59,7 @@ test("Profile 是首次安装清单，删除、重启或升级都不补装；不
 
 test("发行介质缺失或损坏不阻塞管理；已有同 ID 用户包不被首次迁移覆盖", t => {
   const { build, open } = fixture(t);
-  const dir = build("full");
+  const dir = build("pair", ["winui3", "material-you"]);
   const file = path.join(dir, "winui3.zip");
   const zip = fs.readFileSync(file);
   fs.unlinkSync(file);
@@ -91,7 +92,7 @@ test("发行介质缺失或损坏不阻塞管理；已有同 ID 用户包不被�
 
 test("预装包能卸载并从原 ZIP 装回，错误替换不破坏旧包，安装不等于启用", t => {
   const { build, open } = fixture(t);
-  const dir = build("full");
+  const dir = build("pair", ["winui3", "material-you"]);
   const loader = open(dir);
   const installer = new ThemeInstaller(loader);
   installer.removePack("winui3"); // 未请求过目录也必须先完成首次安装
@@ -121,7 +122,7 @@ test("真实 HTTP：从发行包下载的 ZIP 可在零包版导入、选色和�
     strictBundledThemes: true, builtinPluginsDir: plugins, clientDistDir: path.join(root, "client"),
     stdioEntryPath: path.join(root, "mcp.mjs"),
   });
-  const full = await start(build("full"), "publisher");
+  const full = await start(build("pair", ["winui3", "material-you"]), "publisher");
   const bare = await start(build("bare", []), "reader");
   try {
     const url = `${bare.url}/api/themes`;
@@ -163,10 +164,10 @@ test("未来契约先于未知字段报错；不覆盖已选中的旧包，旧�
   const original = loader.loadAll().themes[0];
   const dir = path.join(root, "future");
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ...old, schemaVersion: 3, unknown: true }));
+  fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ ...old, schemaVersion: THEME_SCHEMA_VERSION + 1, unknown: true }));
   fs.writeFileSync(path.join(dir, "style.json"), JSON.stringify({ unknown: {} }));
   assert.throws(() => installer.importDirectory(dir), /更新.*会话漫游机/);
-  assert.throws(() => installer.importBuffer("ink.json", Buffer.from(JSON.stringify({ ...old, schemaVersion: 3, unknown: true }))), /更新.*会话漫游机/);
+  assert.throws(() => installer.importBuffer("ink.json", Buffer.from(JSON.stringify({ ...old, schemaVersion: THEME_SCHEMA_VERSION + 1, unknown: true }))), /更新.*会话漫游机/);
   assert.deepEqual(loader.loadAll().themes[0], original);
   const next = { ...old, schemaVersion: 2, capabilities: { menuIndicator: "check" } };
   assert.throws(() => installer.importBuffer("ink.json", Buffer.from(JSON.stringify({ ...next, schemaVersion: 1 }))), /格式版本过低/);

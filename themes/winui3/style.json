@@ -38,6 +38,8 @@
   },
   "ui": {
     "shared": {
+      "--ui-dock-bar-radius": "var(--sys-flyout-radius)",
+      "--ui-dock-bar-backdrop": "blur(var(--sys-backdrop-blur)) saturate(165%)",
       "--ui-dialog-radius": "var(--sys-flyout-radius)",
       "--ui-dialog-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
       "--ui-dialog-title-size": "18px",
@@ -110,6 +112,12 @@
       "--ui-btn-fab-active-radius": "var(--sys-control-radius)"
     },
     "light": {
+      "--ui-rail-bg": "color-mix(in srgb, var(--sys-surface) 88%, transparent)",
+      "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent)",
+      "--ui-rail-item-active-bg": "color-mix(in srgb, var(--sys-on-surface) 6.5%, transparent)",
+      "--ui-rail-item-active-color": "var(--sys-on-surface)",
+      "--ui-dock-bar-bg": "color-mix(in srgb, var(--sys-surface-container-lowest) 94%, transparent)",
+      "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
       "--ui-dialog-bg": "var(--sys-surface-container-lowest)",
       "--ui-confirm-actions-bg": "var(--sys-surface-container-low)",
       "--ui-flyout-bg": "color-mix(in srgb, var(--sys-menu-surface) 96%, transparent)",
@@ -130,6 +138,12 @@
       "--ui-selectable-selected-bg": "color-mix(in srgb, var(--sys-primary) 9%, var(--sys-surface-container-lowest))"
     },
     "dark": {
+      "--ui-rail-bg": "color-mix(in srgb, var(--sys-surface) 88%, transparent)",
+      "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
+      "--ui-rail-item-active-bg": "color-mix(in srgb, var(--sys-on-surface) 9%, transparent)",
+      "--ui-rail-item-active-color": "var(--sys-on-surface)",
+      "--ui-dock-bar-bg": "color-mix(in srgb, var(--sys-surface-container) 94%, transparent)",
+      "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
       "--ui-dialog-bg": "var(--sys-surface-container)",
       "--ui-confirm-actions-bg": "var(--sys-surface-container-lowest)",
       "--ui-flyout-bg": "color-mix(in srgb, var(--sys-menu-surface) 96%, transparent)",

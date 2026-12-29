@@ -2,17 +2,22 @@ import { assertAllowedKeys, assertPlainObject } from "./theme-fields";
 import { SYSTEM_COLOR_KEYS, type UiContractModeVarKey, type UiContractSharedVarKey } from "./theme-contract";
 
 // 只为已经迁移的组件开放输入。输出契约的其余变量不是主题包的写入权限。
-type ControlKey = `--ui-${"btn" | "dock-btn" | "dialog" | "confirm" | "menu" | "select" | "flyout" | "segmented" | "card" | "selectable"}-${string}`;
-type SharedKey = Exclude<Extract<UiContractSharedVarKey, ControlKey>, "--ui-menu-check-display">;
+type ControlKey = `--ui-${"light" | "action" | "rail" | "dock-bar" | "btn" | "dock-btn" | "dialog" | "confirm" | "menu" | "select" | "flyout" | "segmented" | "card" | "selectable"}-${string}`;
+type SharedKey = Exclude<Extract<UiContractSharedVarKey, ControlKey>,
+  "--ui-menu-check-display" | "--ui-rail-width" | "--ui-rail-item-radius" | "--ui-rail-indicator-display">;
 type ModeKey = Extract<UiContractModeVarKey, ControlKey>;
 export interface ThemeUi {
   shared: Partial<Record<SharedKey, string>>;
   light: Partial<Record<ModeKey, string>>;
   dark: Partial<Record<ModeKey, string>>;
 }
+export const LIGHT_TARGETS = ["rail", "dock", "action"] as const;
+export type LightTarget = typeof LIGHT_TARGETS[number];
+
 export interface ThemeCapabilities {
   menuIndicator?: "bar" | "check";
   pointLight?: boolean;
+  pointLightTargets?: readonly LightTarget[];
   cardHover?: "overlay" | "surface";
 }
 export interface ThemePresentation {
@@ -22,6 +27,20 @@ export interface ThemePresentation {
 
 // 缺省值就是产品的基础外观。目录为空时也能构造；不接受包名、材质或风格枚举作为输入。
 const sharedDefaults: Record<SharedKey, string> = {
+  "--ui-rail-radius": "0px",
+  "--ui-rail-gap": "0px",
+  "--ui-rail-backdrop": "none",
+  "--ui-rail-indicator-width": "3px",
+  "--ui-dock-bar-radius": "var(--sys-flyout-radius)",
+  "--ui-dock-bar-end-radius": "0px",
+  "--ui-dock-bar-gap": "0px",
+  "--ui-dock-bar-backdrop": "blur(var(--sys-backdrop-blur)) saturate(165%)",
+  "--ui-action-backdrop": "none",
+  "--ui-action-back-size": "34px",
+  "--ui-light-size": "84px",
+  "--ui-light-rim-size": "120px",
+  "--ui-light-hover-opacity": "0.36",
+  "--ui-light-press-opacity": "1",
   "--ui-select-trigger-height": "var(--ui-btn-sm-min-height)",
   "--ui-select-trigger-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 9%, transparent)",
   "--ui-dialog-radius": "var(--sys-flyout-radius)",
@@ -103,6 +122,20 @@ const cardSurface = "color-mix(in srgb, var(--sys-surface-container-lowest) var(
 const surfaceHover = "color-mix(in srgb, var(--sys-surface-container-lowest) 92%, transparent)";
 const lightDefaults: Record<ModeKey, string> = {
   "--ui-select-trigger-bg": "color-mix(in srgb, var(--sys-surface-container-lowest) 80%, transparent)",
+  "--ui-rail-bg": "color-mix(in srgb, var(--sys-surface) 88%, transparent)",
+  "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent)",
+  "--ui-rail-item-active-bg": "color-mix(in srgb, var(--sys-on-surface) 6.5%, transparent)",
+  "--ui-rail-item-active-color": "var(--sys-on-surface)",
+  "--ui-rail-shadow": "var(--ui-specular-rim)",
+  "--ui-dock-bar-bg": "color-mix(in srgb, var(--sys-surface-container-lowest) 94%, transparent)",
+  "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
+  "--ui-dock-bar-shadow": "var(--ui-specular-rim)",
+  "--ui-action-bg": "transparent",
+  "--ui-action-back-bg": "var(--ui-action-bg)",
+  "--ui-action-back-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 6%, transparent)",
+  "--ui-action-shadow": "none",
+  "--ui-light-color": "color-mix(in srgb, var(--sys-primary) 18%, transparent)",
+  "--ui-light-rim-color": "var(--sys-primary)",
   "--ui-dialog-bg": "var(--sys-surface-container-lowest)",
   "--ui-confirm-actions-bg": "var(--sys-surface-container-low)",
   "--ui-flyout-bg": "color-mix(in srgb, var(--sys-menu-surface) 96%, transparent)",
@@ -125,6 +158,12 @@ const lightDefaults: Record<ModeKey, string> = {
 };
 const darkDefaults: Record<ModeKey, string> = {
   ...lightDefaults,
+  "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
+  "--ui-rail-item-active-bg": "color-mix(in srgb, var(--sys-on-surface) 9%, transparent)",
+  "--ui-dock-bar-bg": "color-mix(in srgb, var(--sys-surface-container) 94%, transparent)",
+  "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
+  "--ui-light-color": "#FFFFFF42",
+  "--ui-light-rim-color": "#FFFFFF",
   "--ui-dialog-bg": "var(--sys-surface-container)",
   "--ui-confirm-actions-bg": "var(--sys-surface-container-lowest)",
   "--ui-card-hover-bg": "color-mix(in srgb, var(--sys-surface-container) 88%, transparent)",
@@ -147,13 +186,17 @@ function isPixels(value: string, min: number, max: number): boolean {
   return !!px && Number(px[1]) >= min && Number(px[1]) <= max;
 }
 function isValue(key: string, value: string): boolean {
+  if (key === "--ui-rail-gap" || key === "--ui-dock-bar-gap") return isPixels(value, 0, 16);
+  if (key === "--ui-action-back-size") return isPixels(value, 28, 44);
+  if (key === "--ui-rail-indicator-width") return isPixels(value, 0, 5);
+  if (key === "--ui-light-size" || key === "--ui-light-rim-size") return isPixels(value, 16, 240);
   if (key === "--ui-confirm-width") return isPixels(value, 280, 760);
   if (key.endsWith("-title-size")) return isPixels(value, 14, 32);
   if (key === "--ui-confirm-gap") return isPixels(value, 0, 32);
   if (key === "--ui-flyout-padding") return isPixels(value, 0, 32);
   if (key === "--ui-menu-item-min-height" || key === "--ui-select-trigger-height") return isPixels(value, 24, 72);
   if (key === "--ui-flyout-border-width") return /^[0-3]px$/.test(value);
-  if (key === "--ui-dialog-backdrop-filter" || key === "--ui-flyout-backdrop") {
+  if (key === "--ui-dialog-backdrop-filter" || key.endsWith("-backdrop")) {
     return value === "none" || /^blur\((?:var\(--sys-backdrop-blur\)|(?:\d|[1-5]\d|6[0-4])px)\)(?: saturate\((?:[1-2]?\d\d|300)%\))?$/.test(value);
   }
   if (key === "--ui-dialog-bg" || key === "--ui-confirm-bg") {
@@ -222,7 +265,13 @@ export function validateCapabilities(raw: unknown): ThemeCapabilities | undefine
   const out: ThemeCapabilities = {};
   for (const [key, value] of Object.entries(assertPlainObject(raw, "capabilities"))) {
     if (key === "pointLight" && typeof value === "boolean") out.pointLight = value;
-    else if (key === "menuIndicator" && (value === "bar" || value === "check")) out.menuIndicator = value;
+    else if (key === "pointLightTargets") {
+      if (!Array.isArray(value) || !value.length || value.length > LIGHT_TARGETS.length ||
+          new Set(value).size !== value.length || !value.every(role => LIGHT_TARGETS.includes(role))) {
+        throw new Error("capabilities.pointLightTargets 只允许不重复的光效表面");
+      }
+      out.pointLightTargets = [...value];
+    } else if (key === "menuIndicator" && (value === "bar" || value === "check")) out.menuIndicator = value;
     else if (key === "cardHover" && (value === "overlay" || value === "surface")) out.cardHover = value;
     else throw new Error(`capabilities.${key} 不是已登记的能力或取值`);
   }
