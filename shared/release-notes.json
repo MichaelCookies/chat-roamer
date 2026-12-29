@@ -2,32 +2,52 @@
   "schemaVersion": 1,
   "releases": {
     "2.0.0-beta1": {
-      "noticeId": "2.0.0-beta1",
+      "noticeId": "2.0.0-beta1-recovery",
       "autoPopup": true,
       "dialogTitle": "{productName} {version} 更新说明",
-      "subtitle": "升级即开即用的 7 项 roamer_* 高层协作工具与动态握手说明书，重构单会话连接状态机、双阶段新建与后台进程全生命周期安全边界。",
+      "subtitle": "主题包和插件可以单独装卸。在阅读页选中一段话，就能带着原文继续和助手讨论。",
       "dismissLabel": "关闭",
       "items": [
         {
+          "id": "codex-native-queue",
+          "title": "不用关闭 Codex，也能继续原会话",
+          "summary": "在阅读页手动追加消息时，如果会话正由 Codex 占用，可通过原生队列交给它处理。看到“已交给 Codex”表示队列已接收，不代表助手已经回答。",
+          "badge": "全新"
+        },
+        {
+          "id": "reader-quote",
+          "title": "选中原文再追问",
+          "summary": "选中会话正文中的一段文字，引用到追加消息里，不必在两个窗口之间复制粘贴。新建 Codex 对话时也可以选择交互方式。",
+          "badge": "全新"
+        },
+        {
+          "id": "theme-and-plugin-lifecycle",
+          "title": "按需安装主题包和插件",
+          "summary": "预装的主题包和插件也能卸载。没有选用主题包，或移除全部主题包后，界面会使用内置的 WinUI 3 蓝色外观。",
+          "badge": "改进",
+          "actionLabel": "打开插件中心",
+          "action": "open:plugins"
+        },
+        {
+          "id": "orthogonal-connection-and-task-lifecycle",
+          "title": "区分任务交接和实际回答",
+          "summary": "任务被领取或后台进程结束，不再算作已收到回答。无法确认发送结果时会保留任务供核对，不会自动重发，也不会把会话里其他回答当成本次结果。",
+          "badge": "修复",
+          "actionLabel": "查看协作队列",
+          "action": "open:queue"
+        },
+        {
           "id": "plug-and-play-roamer-mcp",
-          "title": "即开即用的 roamer_* 七大意图接口与一步拿回回答",
-          "summary": "收敛为 roamer_sources / roamer_search / roamer_read / roamer_ask / roamer_task / roamer_standby / roamer_rename 七项统一词典接口；握手自动按已启用插件注入实时引导说明，roamer_ask 支持单次调用新建或追问并直接返回回答正文，且客户端中途断开连接不会误杀后台运行子进程。",
-          "badge": "全新",
+          "title": "通过 MCP 找回上下文",
+          "summary": "七项工具可供助手搜索和阅读历史会话、发起协作并查询任务。连接时会根据已启用的插件提供使用说明，停止等待不会中断后台任务。",
+          "badge": "改进",
           "actionLabel": "打开助手连接面板",
           "action": "open:mcp"
         },
         {
-          "id": "orthogonal-connection-and-task-lifecycle",
-          "title": "单会话连接状态机、双阶段新建与后台进程可控性",
-          "summary": "严格按单会话证据判定工具挂载就绪状态，消除伪绿灯；新建对话拿到会话 ID 后立即进入首轮执行阶段并提供随时可停止的进程树终止、对方存活探测、连续联动轮次平滑暂存与一键重置继续。",
-          "badge": "改进",
-          "actionLabel": "查看全局协作队列",
-          "action": "open:queue"
-        },
-        {
           "id": "readonly-startup-and-clean-architecture",
-          "title": "只读启动巡检、桥接进程看门狗自退与历史一键清理",
-          "summary": "启动期默认只读巡检外部助手配置并将备份统一隔离至应用数据目录；桥接进程在父客户端退出后自动回收，新增队列历史记录一键清空与后台运行时长可配置保护。",
+          "title": "启动时只读检查助手配置",
+          "summary": "配置备份集中保存在应用数据目录。可以一键清空队列历史，也可以设置后台运行时限。",
           "badge": "改进"
         }
       ]
