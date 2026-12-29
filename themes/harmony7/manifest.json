@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 3,
+  "kind": "style-pack",
+  "id": "harmony7",
+  "name": "HarmonyOS 7",
+  "description": "悬浮导航与操作栏跟随触点折射，内容卡保持哑光。",
+  "order": 30,
+  "author": "Michael Cookies",
+  "version": "1.0.0",
+  "defaultScheme": "harmony-cosmic-blue",
+  "colorSystem": "custom",
+  "schemeOrder": [
+    "cosmic-blue",
+    "sky-cyan",
+    "jade-green",
+    "yadan-orange",
+    "nebula-purple"
+  ]
+}

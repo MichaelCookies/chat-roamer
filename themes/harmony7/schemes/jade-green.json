@@ -1,0 +1,42 @@
+{
+  "id": "harmony-jade-green",
+  "name": "翡翠绿",
+  "family": "emerald",
+  "seed": "#188252",
+  "secondarySeed": "#2E7D5B",
+  "tertiarySeed": "#008C9E",
+  "overrides": {
+    "light": {
+      "primary": "#188252",
+      "on-primary": "#FFFFFF",
+      "background": "#F1F3F5",
+      "surface": "#F1F3F5",
+      "surface-container-lowest": "#FFFFFF",
+      "surface-container-low": "#FFFFFF",
+      "surface-container": "#FFFFFF",
+      "surface-container-high": "#E6E8EC",
+      "surface-container-highest": "#DCDFE4",
+      "on-background": "#18191C",
+      "on-surface": "#18191C",
+      "on-surface-variant": "#666A73",
+      "outline": "#BFC3CA",
+      "outline-variant": "#E2E4E8"
+    },
+    "dark": {
+      "primary": "#1F915D",
+      "on-primary": "#FFFFFF",
+      "background": "#000000",
+      "surface": "#000000",
+      "surface-container-lowest": "#121315",
+      "surface-container-low": "#17181B",
+      "surface-container": "#1A1B1E",
+      "surface-container-high": "#24262B",
+      "surface-container-highest": "#2F3238",
+      "on-background": "#F2F3F5",
+      "on-surface": "#F2F3F5",
+      "on-surface-variant": "#989BA3",
+      "outline": "#484B54",
+      "outline-variant": "#292B30"
+    }
+  }
+}

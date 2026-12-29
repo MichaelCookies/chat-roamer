@@ -174,3 +174,42 @@ test("未来契约先于未知字段报错；不覆盖已选中的旧包，旧�
   installer.importBuffer("ink.json", Buffer.from(JSON.stringify(next)));
   assert.equal(loader.loadAll().themes[0].capabilities?.menuIndicator, "check");
 });
+
+// 发行包是测试输入，不是宿主依赖。先以双包清单启动和升级，随后只用 ZIP 引入新表面。
+test("独立光效包：旧安装不被补装，五种配色可热加载，物理移除后原有包逐项不变", t => {
+  const { build, open } = fixture(t);
+  const original = open(build("pair", ["winui3", "material-you"])).loadAll();
+  const full = build("all");
+  const loader = open(full);
+  assert.deepEqual(loader.loadAll(), original);
+  assert.deepEqual(ids(open(full, "new-user")), ["harmony7", "material-you", "winui3"]);
+  const installer = new ThemeInstaller(loader);
+  const zip = fs.readFileSync(path.join(full, "harmony7.zip"));
+  assert.equal(installer.importBuffer("external.zip", zip), "harmony7");
+  const catalog = loader.loadAll();
+  assert.deepEqual(catalog.errors, []);
+  const schemes = catalog.themes.filter(x => x.targetStyle === "harmony7");
+  assert.deepEqual(schemes.map(x => x.name), ["宇宙蓝", "苍穹青", "翡翠绿", "雅丹橙", "星河紫"]);
+  assert.equal(new Set(schemes.map(x => x.palette.dark.primary)).size, 5);
+  for (const scheme of schemes) {
+    assert.equal(scheme.origin, "user");
+    assert.equal(scheme.palette.light.background, "#F1F3F5");
+    assert.equal(scheme.palette.dark.background, "#000000");
+    assert.equal(scheme.elevation.darkAtmospherePercent, 0);
+    assert.equal(scheme.ui?.light["--ui-card-border"], "0");
+    assert.equal(scheme.ui?.dark["--ui-card-shadow"], "none");
+    assert.equal(scheme.capabilities?.pointLight, true);
+    assert.deepEqual(scheme.capabilities.pointLightTargets, ["rail", "dock", "action"]);
+    assert.doesNotThrow(() => compileThemeCss(scheme));
+  }
+  const installed = path.join(loader.dataThemesDir, "harmony7");
+  assert.equal(fs.realpathSync(installed), installed);
+  fs.rmSync(installed, { recursive: true });
+  const remaining = open(full).loadAll();
+  assert.deepEqual(remaining, original);
+  const fallback = resolveThemePackage(schemes[0].id, remaining.themes, remaining.stylePacks);
+  assert.equal(compileThemeCss(fallback), compileThemeCss(fallbackTheme));
+  assert.equal(installer.importBuffer("external.zip", zip), "harmony7");
+  installer.removePack("harmony7");
+  assert.deepEqual(open(full).loadAll(), original);
+});
