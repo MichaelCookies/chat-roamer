@@ -187,12 +187,24 @@ export async function dispatchTool(
         ? args.maxHops
         : config.defaultMaxHops;
     const rawConvId = typeof args.conversationId === "string" ? args.conversationId.trim() : "";
+    // 指定通知目的地不等于证明调用方身份。仅允许向本次授权内可验证的会话投递无正文通知。
+    let route: { replyToSource: Harness; replyToConversationId: string } | undefined;
+    if (args.replyTo !== undefined) {
+      if (!args.replyTo || typeof args.replyTo !== "object" || Array.isArray(args.replyTo)) throw new Error("回执地址无效");
+      const { source, conversationId } = args.replyTo as Record<string, unknown>;
+      const dest = mailTarget({ targetSource: source, targetConversationId: conversationId }, true, scope.registry.pluginHost);
+      if (!dest.targetConversationId || !scope.allowedSourceIds.includes(dest.targetSource)) throw new Error("回执数据源未授权");
+      const visible = await probeConversationActivityForMcp(scope, dest.targetSource, dest.targetConversationId);
+      if (visible.status !== "busy" && visible.status !== "idle") throw new Error("无法确认回执目标会话，请核对地址与授权");
+      route = { replyToSource: dest.targetSource, replyToConversationId: dest.targetConversationId };
+    }
 
     if (!rawConvId) {
       const rawCwd = typeof args.cwd === "string" ? args.cwd.trim() : "";
       const effectiveChainId =
         typeof args.chainId === "string" && args.chainId.trim() ? args.chainId.trim() : randomUUID();
       const created = await deps.createConversation({
+        ...route,
         targetSource: target,
         ...(rawCwd ? { targetCwd: rawCwd, workspaceMode: "bound" } : { workspaceMode: "scratch" }),
         ...(requestedTitle ? { targetTitle: requestedTitle } : {}),
@@ -277,6 +289,7 @@ export async function dispatchTool(
     const reachedHopLimit = projectedHop >= chainLimit;
 
     const enqueuePayload: Record<string, unknown> = {
+      ...route,
       targetSource: target,
       targetConversationId: parsedTarget.targetConversationId,
       content: prompt,
@@ -484,6 +497,7 @@ export async function dispatchTool(
         .map((item) => ({
           id: item.id,
           status: item.status,
+          ...(item.receiptStatus ? { receiptStatus: item.receiptStatus } : {}),
           executionPhase:
             item.executionPhase ??
             (item.status === "running"

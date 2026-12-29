@@ -158,6 +158,11 @@ process.stdin.on("end", () => {
     process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: sessionId }) + "\\n");
   }
 
+  // 模拟实际 exec --json 事件。归档可供阅读，但不能充当本次进程的执行回执。
+  if (!args.includes("--json")) process.exit(12);
+  const emit = frame => process.stdout.write(JSON.stringify(frame) + "\\n");
+  if (isResume) emit({ type: "thread.started", thread_id: sessionId });
+  emit({ type: "turn.started" });
   const tag = isDisconnect ? "disconnect" : isSlow ? "slow" : "fast";
   fs.writeFileSync(path.join(pidDir, tag + "-" + process.pid + ".pid"), JSON.stringify({ pid: process.pid, sessionId }), "utf8");
 
@@ -182,7 +187,10 @@ process.stdin.on("end", () => {
       JSON.stringify({ timestamp: new Date().toISOString(), type: "event_msg", payload: { type: "task_complete" } }),
     ];
     fs.appendFileSync(rolloutPath, assistantEntries.join("\\n") + "\\n", "utf8");
-    process.exit(0);
+    emit({ type: "item.completed", item: { id: "item_1", type: "agent_message", phase: "commentary", text: "progress" } });
+    emit({ type: "item.completed", item: { id: "item_2", type: "agent_message", phase: "final_answer", text: replyText } });
+    emit({ type: "turn.completed", usage: {} });
+    process.exitCode = 0;
   }, delayMs);
 });
 `;
@@ -435,7 +443,7 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
     source: string;
     conversationId: string;
     reply: string;
-    turnNumber: number;
+    turnNumber?: number;
   }>("roamer_ask", {
     source: fx.codexId,
     prompt: "6 乘 7 等于多少？",
@@ -444,7 +452,7 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
   assert.equal(askNew.data.status, "completed");
   assert.equal(askNew.data.source, fx.codexId);
   assert.ok(askNew.data.conversationId && askNew.data.conversationId.length >= 8);
-  assert.equal(askNew.data.turnNumber, 1);
+  assert.equal(askNew.data.turnNumber, undefined, "进程输出没有阅读轮号，不得编造");
   assert.match(askNew.data.reply, /计算结果 42/);
 
   // 2. 传 { source, conversationId, prompt } 追问 -> 默认立即唤醒并在单次调用内直接拿回第 2 轮回答！
@@ -453,7 +461,7 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
     taskId: string;
     conversationId: string;
     reply: string;
-    turnNumber: number;
+    turnNumber?: number;
   }>("roamer_ask", {
     source: fx.codexId,
     conversationId: askNew.data.conversationId,
@@ -462,8 +470,14 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
   assert.equal(askFollowup.isError, false, askFollowup.rawText);
   assert.equal(askFollowup.data.status, "completed");
   assert.equal(askFollowup.data.conversationId, askNew.data.conversationId);
-  assert.equal(askFollowup.data.turnNumber, 2);
+  assert.equal(askFollowup.data.turnNumber, undefined);
   assert.match(askFollowup.data.reply, /计算结果 84/);
+
+  const reread = await client.callTool<{status: string; reply?: string}>("roamer_task", {
+    action: "wait", taskId: askNew.data.taskId, waitSec: 0.1,
+  });
+  assert.equal(reread.data.status, "completed");
+  assert.equal(reread.data.reply, askNew.data.reply, "继续对话以后旧任务仍返回自己的回答");
 
   // 3. 验证 roamer_search（无 query 列最近、有 query 全文搜、groupBy=workspace 项目进展）与 roamer_read（免传 source 自动定位）
   const recentSearch = await client.callTool<{
@@ -499,6 +513,20 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
   assert.equal(autoRead.data.source, fx.codexId);
   assert.equal(autoRead.data.totalTurns, 2);
   assert.ok(autoRead.data.messages.some((m) => m.text.includes("计算结果 84")));
+
+  // 同一份磁盘信箱 + 保留全部归档，但重启后已经没有进程级证据。
+  await srv.shutdown();
+  const disk = fs.readFileSync(path.join(fx.dataDir, "mailbox.json"), "utf8");
+  assert.doesNotMatch(disk, /计算结果 42|计算结果 84/);
+  const reopened = await fx.start(mcpStore);
+  const fresh = new BlackBoxMcpClient(`${reopened.url}/mcp`);
+  await fresh.initialize();
+  const unconfirmed = await fresh.callTool<{status: string; reply?: string; turnNumber?: number}>("roamer_task", {
+    action: "wait", taskId: askNew.data.taskId, waitSec: 0.1,
+  });
+  assert.equal(unconfirmed.data.status, "runner_finished");
+  assert.equal(unconfirmed.data.reply, undefined);
+  assert.equal(unconfirmed.data.turnNumber, undefined);
 });
 
 test("阶段 4 黑盒契约 3：roamer_ask 超窗返回自导航 nextCall，且中途断开 RPC 连接绝不连带误杀后台子进程（仅显式 roamer_task cancel 终止）", async (t) => {

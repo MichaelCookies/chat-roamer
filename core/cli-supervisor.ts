@@ -1,7 +1,8 @@
+import { CliReplies } from "./cli-replies";
 import { runProtocolSession } from "./cli-protocol-session";
 import type { ProtocolPlan } from "../shared/cli-protocol";
-import { CliOutputReader, cliErrorSummary, safeCliSummary } from "./cli-output";
-export { extractConversationIdFromLine } from "./cli-output";
+import { CliOutputReader, CliResumeFailure, formatCliExitError } from "./cli-output";
+export { extractConversationIdFromLine, formatCliExitError } from "./cli-output";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -376,11 +377,12 @@ export async function buildCliLaunchArgs(
   conversationId: string,
   text: string,
   host: PluginHost,
-  modelConfig?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+  modelConfig?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string; wantReply?: boolean },
 ) {
   const plan = await host.invoke<WakeCliPlan>(source, "buildWakePlan", {
     targetConversationId: conversationId,
     text,
+    ...(modelConfig?.wantReply ? { wantReply: true } : {}),
     ...(modelConfig?.targetModel ? { targetModel: modelConfig.targetModel } : {}),
     ...(modelConfig?.targetEffort ? { targetEffort: modelConfig.targetEffort } : {}),
     ...(modelConfig?.targetServiceTier ? { targetServiceTier: modelConfig.targetServiceTier } : {}),
@@ -435,9 +437,10 @@ function killChildProcessTree(child: ReturnType<typeof spawn>) {
 export async function executeCliQuery(
   req: CliQueryRequest,
   host: PluginHost,
+  scope?: { source: Harness; cwd?: string; extraEnv?: Record<string, string> },
 ): Promise<CliQueryResult> {
   const plugin = host.collaborators().find(
-    (entry) => entry.cli?.commandKey === req.commandKey && host.hasPermission(entry.id, "spawn_cli"),
+    (entry) => (!scope || entry.id === scope.source) && entry.cli?.commandKey === req.commandKey && host.hasPermission(entry.id, "spawn_cli"),
   );
   if (!plugin) return { ok: false, stdout: "", stderr: "", error: "未授权或未知命令" };
   const resolved = resolveCliCommand(plugin.id, undefined, host);
@@ -459,7 +462,8 @@ export async function executeCliQuery(
       detached: process.platform !== "win32",
       windowsHide: true,
       stdio: [messages.length > 0 ? "pipe" : "ignore", "pipe", "pipe"],
-      ...(resolved.env ? { env: resolved.env } : {}),
+      ...(scope?.cwd ? { cwd: scope.cwd } : {}),
+      env: scope?.extraEnv ? { ...(resolved.env ?? process.env), ...scope.extraEnv } : resolved.env,
     });
 
     const stdoutChunks: Buffer[] = [];
@@ -572,18 +576,6 @@ export async function executeCliQuery(
   });
 }
 
-export function formatCliExitError(
-  code: number | null,
-  rawStderr: string,
-  rules: CliSpec["errors"] = [],
-  mode: "create" | "resume" = "resume",
-): string {
-  // 进程层无法确认信箱是否写盘，任务的可操作状态由信箱结算结果决定。
-  const summary = safeCliSummary(cliErrorSummary(rawStderr, rules));
-  const prefix = mode === "create" ? "新建对话失败" : "本地助手续跑失败";
-  return `${prefix}（退出码 ${code ?? "未知"}）${summary ? `：${summary}` : ""}`;
-}
-
 export const DEFAULT_CLI_IDLE_TIMEOUT_MS = 30 * 60_000;
 export const DEFAULT_CLI_HARD_TIMEOUT_MS = 180 * 60_000;
 export const DEFAULT_CLI_ACTIVITY_POLL_MS = 15_000;
@@ -597,6 +589,7 @@ export class TaskCancelledByUserError extends Error {
 }
 
 export interface CliRunOptions {
+  collectOutput?: (chunk: Buffer) => void;
   protocolChannel?: string;
   cwd?: string;
   extraEnv?: Record<string, string>;
@@ -616,9 +609,9 @@ export interface CliRunOptions {
 
 /** 每个网关独立管理本服务启动的 CLI，避免停止一个服务时影响另一个实例。 */
 export class CliSupervisor {
+  readonly replies = new CliReplies();
   private readonly controller = new AbortController();
   private readonly active = new Set<Promise<void>>();
-  private readonly activeIds = new Set<string>();
   private readonly taskControllers = new Map<string, AbortController>();
 
   constructor(private readonly runner: typeof runCli = runCli) {}
@@ -628,7 +621,7 @@ export class CliSupervisor {
   }
 
   isRunning(mailId: string): boolean {
-    return this.activeIds.has(mailId);
+    return this.taskControllers.has(mailId);
   }
 
   abort(mailId: string): boolean {
@@ -642,24 +635,23 @@ export class CliSupervisor {
     if (this.controller.signal.aborted) throw new Error("服务正在退出，任务已保留");
     const taskCtrl = new AbortController();
     this.taskControllers.set(item.id, taskCtrl);
-    const task = this.runner(item, {
-      ...options,
-      signal: this.controller.signal,
-      userAbortSignal: taskCtrl.signal,
-    });
+    const task = this.replies.capture(item, options.host, collectOutput => this.runner(item, {
+      ...options, collectOutput, signal: this.controller.signal, userAbortSignal: taskCtrl.signal,
+    }));
     this.active.add(task);
-    this.activeIds.add(item.id);
     try { await task; }
     finally {
       this.active.delete(task);
-      this.activeIds.delete(item.id);
-      this.taskControllers.delete(item.id);
+      if (this.taskControllers.get(item.id) === taskCtrl) {
+        this.taskControllers.delete(item.id);
+      }
     }
   }
 
   async shutdown() {
     this.controller.abort();
     await Promise.allSettled([...this.active]);
+    this.replies.clear();
   }
 }
 
@@ -671,7 +663,8 @@ export async function runCli(item: ContextMail, options: CliRunOptions) {
   const resolved = resolveCliCommand(item.targetSource, undefined, host);
   if (!resolved) throw new Error(`未检测到 ${item.targetSource} CLI`);
   const text = mailText(item);
-  const { args, stdinText, errors } = await buildCliLaunchArgs(item.targetSource, id, text, host, {
+  const { args, stdinText, errors, parseReply, nativeQueueOnRejection } = await buildCliLaunchArgs(item.targetSource, id, text, host, {
+    wantReply: !!options.collectOutput,
     targetModel: item.targetModel,
     targetEffort: item.targetEffort,
     targetServiceTier: item.targetServiceTier,
@@ -692,6 +685,7 @@ export async function runCli(item: ContextMail, options: CliRunOptions) {
       : resolved.env;
   await executeCliProcess({
     mode: "resume",
+    nativeQueueOnRejection, parseReply,
     command: resolved.command,
     args: [...resolved.prefixArgs, ...args],
     env: mergedEnv,
@@ -738,6 +732,7 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions) {
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
   await executeCliProcess({
     mode: "create",
+    parseReply: plan.parseReply,
     preallocatedConversationId: plan.preallocatedConversationId,
     command: resolved.command,
     args: [...resolved.prefixArgs, ...plan.args],
@@ -752,6 +747,8 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions) {
 
 async function executeCliProcess(params: {
   mode: "create" | "resume";
+  nativeQueueOnRejection?: boolean;
+  parseReply?: boolean;
   preallocatedConversationId?: string;
   command: string;
   args: string[];
@@ -789,6 +786,7 @@ async function executeCliProcess(params: {
       ),
     );
 
+    let hasOutput = false;
     let stderrBytes = 0;
     const stderrChunks: Buffer[] = [];
     const preallocated = params.preallocatedConversationId;
@@ -907,7 +905,9 @@ async function executeCliProcess(params: {
 
     child.stdout?.on("data", (chunk: Buffer) => {
       if (chunk.length > 0) resetIdleTimer();
+      if (chunk.length > 0) hasOutput = true;
       if (output) output.write(chunk);
+      if (params.parseReply === true) options.collectOutput?.(chunk);
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       if (chunk.length > 0) resetIdleTimer();
@@ -935,7 +935,11 @@ async function executeCliProcess(params: {
         ? "新建进程意外退出，请核对工作区中的新会话" : "后台进程意外退出，请核对原会话"));
       if (code !== 0 || result?.error) {
         const detail = result?.error || Buffer.concat(stderrChunks).toString("utf8");
-        return finish(new Error(formatCliExitError(code, detail, errors, params.mode)));
+        const message = formatCliExitError(code, detail, errors, params.mode);
+        if (params.mode === "resume" && params.nativeQueueOnRejection === true && !hasOutput && code && stderrBytes < 4096) {
+          return finish(new CliResumeFailure(message, code, detail));
+        }
+        return finish(new Error(message));
       }
       if (output && !result?.id) return finish(new Error("新建任务结束但未收到会话 ID，请先核对工作区中的新会话"));
       finish();

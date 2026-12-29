@@ -90,11 +90,11 @@ test("CLI 在执行期间独占条目，失败保留，成功才标记送达", a
   const box = new ContextMailbox(temporary(t), builtinHost);
   const item = await box.enqueue(message, "web");
   await assert.rejects(box.resume(item.id, async () => { throw new Error("failure"); }));
-  assert.equal((await box.list())[0].status, "queued");
+  assert.equal((await box.list())[0].status, "needs_review");
   const result = await box.resume(item.id, async () => {
     assert.equal(await box.claim(target, "mcp"), null);
     await assert.rejects(box.cancel(item.id));
-  });
+  }, { allowReviewRetry: true });
   assert.equal(result.status, "delivered");
 });
 

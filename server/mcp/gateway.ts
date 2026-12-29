@@ -1,3 +1,5 @@
+import { MutationGuard } from "../../core/mutation-guard";
+import { isMutatingTool } from "../../shared/mail-status";
 import { dispatchTool } from "./dispatch";
 import {
   buildMcpInitializeInstructions,
@@ -53,8 +55,6 @@ const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 const MAX_SESSIONS = 50;
 const SESSION_IDLE_TTL_MS = 30 * 60_000;
 const MAX_CALL_LOG = 30;
-const IDEMPOTENT_CACHE_TTL_MS = 90_000;
-const MAX_IDEMPOTENT_ENTRIES = 200;
 
 export interface McpGatewayOptions {
   collabService?: CollabTaskService;
@@ -92,7 +92,7 @@ export class McpGateway implements McpSessionControlPort {
 
   readonly sessionTracker = new McpSessionTracker();
   private readonly sessions = new Map<string, McpClientSessionSummary>();
-  private readonly idempotentResults = new Map<string, { at: number; response: JsonRpcResponse }>();
+  private readonly mutations: MutationGuard;
   private readonly sseClients = new Map<string, Set<http.ServerResponse>>();
   private readonly streamCleanup = new Map<http.ServerResponse, () => void>();
   private readonly recentCalls: McpCallLogEntry[] = [];
@@ -101,6 +101,7 @@ export class McpGateway implements McpSessionControlPort {
 
   constructor(options: McpGatewayOptions) {
     this.registry = options.registry;
+    this.mutations = new MutationGuard(this.registry.dataDir);
     this.modelCatalog = options.modelCatalog;
     this.configStore = options.configStore ?? new McpConfigStore(this.registry.dataDir);
     this.collabService =
@@ -112,9 +113,11 @@ export class McpGateway implements McpSessionControlPort {
         cliCreateRunner: options.cliCreateRunner,
         wakeRunner: options.wakeRunner,
         canWakeSource: options.canWakeSource,
-        allowAutoCallback: () => {
+        allowAutoCallback: task => {
           const cfg = this.configStore.getConfig();
-          return cfg.enabled && cfg.allowInjection;
+          return cfg.enabled && cfg.allowInjection && cfg.enabledTools.includes("roamer_task") &&
+            cfg.exposedSources.includes(task.targetSource) &&
+            !!task.replyToSource && cfg.exposedSources.includes(task.replyToSource);
         },
         getCliTimeouts: () => {
           const cfg = this.configStore.getConfig();
@@ -219,11 +222,6 @@ export class McpGateway implements McpSessionControlPort {
       if (Number.isFinite(lastMs) && nowMs - lastMs > SESSION_IDLE_TTL_MS) {
         this.sessions.delete(sid);
         this.sessionTracker.deleteSession(sid);
-      }
-    }
-    for (const [reqKey, entry] of this.idempotentResults.entries()) {
-      if (nowMs - entry.at > IDEMPOTENT_CACHE_TTL_MS) {
-        this.idempotentResults.delete(reqKey);
       }
     }
   }
@@ -480,6 +478,7 @@ export class McpGateway implements McpSessionControlPort {
     baseUrl: string,
   ): Promise<McpStatusResponse> {
     const next = await this.configStore.updateConfig(patch);
+    this.mutations.clearResponses();
     this.mailbox.notifyPolicyChanged();
     if (!next.enabled) {
       this.closeAllStreams();
@@ -489,7 +488,10 @@ export class McpGateway implements McpSessionControlPort {
     return this.getStatus(baseUrl);
   }
 
-  notifyToolsChanged(): void {
+  notifyToolsChanged(source?: string): void {
+    this.mutations.clearResponses();
+    this.cli.replies.clear(source);
+    this.createCli.replies.clear(source);
     this.mailbox.notifyPolicyChanged();
     if (this.configStore.getConfig().enabled) {
       this.broadcastNotification("notifications/tools/list_changed");
@@ -728,13 +730,6 @@ export class McpGateway implements McpSessionControlPort {
     }
 
     if (method === "tools/call") {
-      const idempKey = meta?.requestId ? `${clientHint ?? session.clientName}:${meta.requestId}` : "";
-      if (idempKey) {
-        const cached = this.idempotentResults.get(idempKey);
-        if (cached && Date.now() - cached.at <= IDEMPOTENT_CACHE_TTL_MS) {
-          return { ...cached.response, id };
-        }
-      }
       const toolName = typeof params.name === "string" ? params.name : "";
       const args =
         params.arguments && typeof params.arguments === "object"
@@ -797,7 +792,7 @@ export class McpGateway implements McpSessionControlPort {
       };
 
       try {
-        const data = await dispatchTool({ mailbox: this.mailbox, configStore: this.configStore,
+        const invoke = () => dispatchTool({ mailbox: this.mailbox, configStore: this.configStore,
           getEffectiveSources: cfg => this.getEffectiveSources(cfg),
           createConversation: input => this.createConversation(input, "mcp"),
           renameConversation: (source, id, title) => this.registry.renameConversation(source, id, title),
@@ -810,6 +805,7 @@ export class McpGateway implements McpSessionControlPort {
           canRenameSource: (source) =>
             Boolean(this.registry.capabilities(source).supportsConversationRename) &&
             this.registry.pluginHost.hasPermission(source, "spawn_cli"),
+          getConfirmedReply: mail => (mail.isNewConversation ? this.createCli : this.cli).replies.get(mail),
           isTaskRunning: (mailId) => this.cli.isRunning(mailId) || this.createCli.isRunning(mailId),
           cancelTask: (mailId) => this.mailbox.cancel(mailId, (id) => this.abortRunningTask(id)),
           resetTaskHops: async (mailId, triggerNow) => {
@@ -827,6 +823,12 @@ export class McpGateway implements McpSessionControlPort {
           getModelCatalogSummary: buildModelCatalogSummaryGetter(this.modelCatalog),
         }, scope, config, toolName, args, session.clientName, isMail, signal);
 
+        const data = meta?.requestId && isMutatingTool(toolName, args)
+          ? await this.mutations.run(
+            JSON.stringify([clientHint ?? "generic", meta.requestId]),
+            JSON.stringify([toolName, args, session.clientName, meta.bridgeInstanceId, scope.allowedSourceIds, scope.privacy]),
+            invoke,
+          ) : await invoke();
         this.sessionTracker.touch(sessionId, transport, { toolCallSucceeded: true });
         this.recordCall({
           sessionId,
@@ -851,13 +853,6 @@ export class McpGateway implements McpSessionControlPort {
             ],
           },
         };
-        if (idempKey) {
-          if (this.idempotentResults.size >= MAX_IDEMPOTENT_ENTRIES) {
-            const firstKey = this.idempotentResults.keys().next().value;
-            if (firstKey) this.idempotentResults.delete(firstKey);
-          }
-          this.idempotentResults.set(idempKey, { at: Date.now(), response: responsePayload });
-        }
         return responsePayload;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

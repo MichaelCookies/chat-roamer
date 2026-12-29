@@ -35,7 +35,15 @@ export interface SandboxedSqliteApi {
   ): Promise<T[]>;
 }
 
+export interface NativeQueuePlan {
+  commandKey: string;
+  args: string[];
+}
+
 export interface WakeCliPlan {
+  /** 仅在续跑进程明确失败且没有业务输出时，允许该插件判断是否可交接。 */
+  nativeQueueOnRejection?: boolean;
+  parseReply?: boolean;
   commandKey: string;
   args: string[];
   stdinText?: string;
@@ -57,6 +65,7 @@ export interface CliOutputParseSpec {
 }
 
 export interface CreateCliPlan {
+  parseReply?: boolean;
   commandKey: string;
   args: string[];
   stdinText?: string;

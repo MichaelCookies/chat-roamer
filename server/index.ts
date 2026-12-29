@@ -163,7 +163,7 @@ export function createArchiveHttpServerWithContext(
 
   if (options.cliCreateRunner) mcpGateway.cliCreateRunner = options.cliCreateRunner;
   const installer = new PluginInstaller(registry.pluginHost, options.githubOptions);
-  const unsubscribe = registry.pluginHost.onChange(() => mcpGateway.notifyToolsChanged());
+  const unsubscribe = registry.pluginHost.onChange(source => mcpGateway.notifyToolsChanged(source));
   const collabService = mcpGateway.collabService;
   const mailbox = collabService.mailbox;
   const executeCli = collabService.executeCli.bind(collabService);

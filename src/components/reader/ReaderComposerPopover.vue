@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type { ContextMail, MailReference, SendModePreference } from "../../../shared/types";
 import type { ResolvedExternalOpenAction } from "../../lib/external-open";
+import { nativeHandoffLabel } from "../../lib/mail-display";
 import { useSourcesStore } from "../../stores/sources";
 import ModelConfigPicker from "../collab/ModelConfigPicker.vue";
 import ReaderExcerptChip from "../ReaderExcerptChip.vue";
@@ -19,6 +20,7 @@ interface SendOptionItem {
 const props = defineProps<{
   open: boolean;
   sourceId: string;
+  conversationId?: string;
   title: string;
   sourceUri?: string;
   clientChannel?: "desktop" | "cli";
@@ -118,6 +120,15 @@ const collabActiveCount = computed(
   () => nonStandbyTailItems.value.length + (hasStandbyState.value ? 1 : 0),
 );
 const hasActiveCollabTasks = computed(() => nonStandbyTailItems.value.length > 0);
+
+// 信箱按入队时间倒序返回；先确定本会话最近一次投递，再判断它是否交接，不能跳过更新的任务。
+const lastHandoff = computed(() => {
+  if (!props.conversationId) return "";
+  const latest = sources.state.mailboxView?.items.find(item =>
+    item.targetSource === props.sourceId && item.targetConversationId === props.conversationId && item.collabKind !== "standby",
+  );
+  return nativeHandoffLabel(latest, sources.state.plugins);
+});
 
 const standbyModeState = computed<"standby" | "claiming" | "single_task" | "idle">(() => {
   if (props.isCurrentStandby) return "standby";
@@ -623,7 +634,8 @@ watch(
 
             <!-- 3. 无活跃会话任务时的底部轻量队列栏 -->
             <div v-if="!hasActiveCollabTasks" class="reader-collab-empty-bar">
-              <span>当前会话暂无排队或执行中的跨助手任务</span>
+              <span v-if="lastHandoff">上次投递{{ lastHandoff }}</span>
+              <span v-else>当前会话暂无排队或执行中的跨助手任务</span>
               <UiButton
                 variant="ghost"
                 tone="primary"

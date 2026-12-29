@@ -174,7 +174,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "roamer_ask",
     description:
-      "Ask another local coding assistant and get its reply directly in one call. Omit `conversationId` to start a new conversation (pass `cwd` for a project folder, or omit `cwd` for an isolated scratch workspace); pass `conversationId` to send a follow-up and wake the session. Waits up to `waitSec` (default 50s; pass 0 for immediate async launch) and returns `{ status: \"completed\", conversationId, reply }` directly or `{ status: \"running\", taskId, nextCall }` for long tasks.",
+      "Submit a task to another local coding assistant. Omit `conversationId` to start a new conversation (pass `cwd` for a project folder, or omit `cwd` for an isolated scratch workspace); pass `conversationId` to send a follow-up and wake the session. Waits up to `waitSec` (default 50s; pass 0 for immediate async launch) and returns a taskId. Only completed includes a verified reply. claimed means pickup only; runner_finished means the runner exited without a confirmed reply. Never resend automatically.",
     inputSchema: {
       type: "object",
       required: ["source", "prompt"],
@@ -220,6 +220,12 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
           description: "Optional storage/account profile ID when the source has multiple profiles.",
         },
         references: referencesSchema,
+        replyTo: {
+          type: "object",
+          description: "Optional explicit, authorized destination for a background runner exit notice (task ID only). No implicit recipient.",
+          required: ["source", "conversationId"],
+          properties: { source: { type: "string" }, conversationId: { type: "string" } },
+        },
         waitSec: {
           type: "number",
           minimum: 0,
@@ -243,7 +249,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "roamer_task",
     description:
-      "Manage or await background collaboration tasks spawned via `roamer_ask`: `wait` continues waiting for completion and returns `reply`; `status` lists matching tasks; `probe` checks live child-process and file write health; `reset_hops` unlocks a hop-limited task; `cancel` aborts a queued or running background task.",
+      "Manage or await background collaboration tasks spawned via `roamer_ask`: `wait` returns a verified `reply` only for completed. claimed, reviewed, delivered and runner_finished do not imply a reply; `status` lists matching tasks; `probe` checks live child-process and file write health; `reset_hops` unlocks a hop-limited task; `cancel` aborts a queued or running background task.",
     inputSchema: {
       type: "object",
       required: ["action"],

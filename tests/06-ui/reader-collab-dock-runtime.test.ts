@@ -7,6 +7,7 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
 import type { ContextMail, Harness, MailReference, SourcePluginSummary } from "../../shared/types";
 import { useSourcesStore } from "../../src/stores/sources";
+import PendingMailCard from "../../src/components/PendingMailCard.vue";
 import ReaderComposerPopover from "../../src/components/reader/ReaderComposerPopover.vue";
 import ReaderFloatingDock from "../../src/components/reader/ReaderFloatingDock.vue";
 import ReaderStreamTailTasks from "../../src/components/reader/ReaderStreamTailTasks.vue";
@@ -209,7 +210,30 @@ test("P1 运行时契约：ReaderComposerPopover 跨助手协作面板清退重�
   await cancelStandbyBtn.trigger("click");
   assert.equal(stopStandbyClicks, 2);
 
-  // 6. 非直唤醒通道 (!supportsDirectWake) 底栏也不得残留第 3 个重复按钮「引用新建」
+  // 6. 原生交接替换空态，不占用进行中计数。不能把其他来源的同名会话，或更早的结果，当作上次投递。
+  const previous = sources.state.mailboxView;
+  t.after(() => { sources.state.mailboxView = previous; });
+  const handed = makeRunningMail({ status: "delivered", executionPhase: "native_queued", deliveredBy: "native_queue", canAbort: false });
+  const other = { ...handed, id: "other", targetSource: "beta" };
+  sources.state.mailboxView = { items: [other, handed], cli: {} };
+  await wrapper.setProps({ conversationId: handed.targetConversationId, hasQueuedStandby: false, tailPendingItems: [], visibleTailPendingItems: [] });
+  assert.ok(wrapper.get(".reader-collab-empty-bar").text().includes("上次投递已交给 Alpha CLI"));
+  assert.equal(sources.activeCollabCount.value, 0);
+  assert.equal(wrapper.find(".reader-collab-queue-block").exists(), false);
+  await wrapper.setProps({ conversationId: "not-this-one" });
+  assert.ok(!wrapper.text().includes("已交给"));
+  sources.state.mailboxView.items.unshift({ ...handed, id: "newer", executionPhase: "runner_finished", deliveredBy: "cli" });
+  await wrapper.setProps({ conversationId: handed.targetConversationId });
+  assert.ok(!wrapper.text().includes("已交给"));
+
+  const card = mount(PendingMailCard, { props: {
+    item: other, scope: "global", running: false, canRunNow: true, busy: false, hintText: "",
+  } });
+  t.after(() => card.unmount());
+  assert.match(card.text(), /已交给 Beta IDE/);
+  assert.doesNotMatch(card.text(), /运行结束|撤销|停止运行|重试|立即运行/);
+
+  // 7. 非直唤醒通道 (!supportsDirectWake) 底栏也不得残留第 3 个重复按钮「引用新建」
   await wrapper.setProps({
     supportsDirectWake: false,
     canCliRunNow: false,

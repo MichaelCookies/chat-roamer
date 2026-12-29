@@ -439,7 +439,7 @@ async function runItem(item: ContextMail, retryReview = false) {
       confirmed: true,
       ...(retryReview ? { retryReview: true } : {}),
     });
-    noticeMsg.value = "已转入后台运行，进度会自动同步。";
+    noticeMsg.value = "已提交发送请求。";
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/已在后台运行中|已发送完成/.test(msg)) {
@@ -464,7 +464,7 @@ async function mergeAndRunGroup(group: PendingConversationGroup) {
   clearFeedback();
   try {
     await mergeAndRunMailbox(ids);
-    noticeMsg.value = `已将 ${ids.length} 条消息按顺序打包发往 ${group.sourceName}，正在后台运行。`;
+    noticeMsg.value = `已合并 ${ids.length} 条消息并提交发送请求。`;
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -567,7 +567,7 @@ async function resetAndRunItem(item: ContextMail) {
     noticeMsg.value = res.handedToStandby
       ? "已重置联动轮次并转交待命对话继续处理。"
       : res.triggered
-        ? "已重置联动轮次并在后台立即继续运行。"
+        ? "已重置联动轮次并提交发送请求。"
         : "已重置联动轮次，将在原窗口下一次提问时带入。";
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
@@ -928,7 +928,7 @@ async function confirmClearHistory() {
       @close="clearHistoryConfirmOpen = false"
     >
       <p class="active-task-confirm-desc ui-tabular">
-        确定清空全部 {{ historyItems.length }} 条已完成与已取消的历史记录吗？进行中和等待发送的任务不会受影响。
+        确定清空全部 {{ historyItems.length }} 条历史记录吗？进行中和等待发送的任务不会受影响。
       </p>
     </UiDialog>
   </UiDialog>

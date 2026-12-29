@@ -67,3 +67,9 @@ export function formatMailOriginLabel(
   }
   return item.origin === "mcp" ? "外部 AI 派发" : "手动追加";
 }
+
+/** 交接是历史事实，不是对外部队列当前长度或执行进度的推断。 */
+export function nativeHandoffLabel(item: ContextMail | undefined, plugins: ReadonlyArray<PluginNameRef>): string {
+  if (item?.status !== "delivered" || item.executionPhase !== "native_queued") return "";
+  return `已交给 ${plugins.find(p => p.id === item.targetSource)?.name || "目标助手"}`;
+}

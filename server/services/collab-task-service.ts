@@ -3,13 +3,15 @@ import type { SourcePluginRegistry } from "../providers/registry";
 import {
   CliSupervisor,
   createCliConversation,
-  emitAutoCallbackOnDelivered,
   resolveCliCommand,
   resolveMailWorkspaceCwd,
   runCliCreate,
   type CliRunOptions,
 } from "./context-cli";
-import { MailboxEngine } from "../../core/mailbox-engine";
+import { MailboxEngine, mailText } from "../../core/mailbox-engine";
+import type { NativeQueueReceipt } from "../../core/mailbox-runs";
+import type { NativeQueuePlan } from "../../core/plugin-toolbox";
+import { CliResumeFailure } from "../../core/cli-output";
 import { buildTargetActivityProbe } from "./mailbox-view";
 
 export interface CollabTaskServiceOptions {
@@ -19,7 +21,7 @@ export interface CollabTaskServiceOptions {
   cliCreateRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
   wakeRunner?: (item: ContextMail) => Promise<void>;
   canWakeSource?: (source: Harness) => boolean;
-  allowAutoCallback?: () => boolean;
+  allowAutoCallback?: (task: Readonly<ContextMail>) => boolean;
   getCliTimeouts?: () => { idleTimeoutMs: number; hardTimeoutMs: number };
 }
 
@@ -77,13 +79,12 @@ export class CollabTaskService {
         Boolean(resolveCliCommand(source, undefined, this.registry.pluginHost)));
 
     const allowCallback = options.allowAutoCallback ?? (() => false);
-    this.mailbox.onRunDelivered((settled) => {
-      void emitAutoCallbackOnDelivered({
-        settled,
-        mailbox: this.mailbox,
-        registry: this.registry,
-        allowCallback,
-      }).catch(() => undefined);
+    this.mailbox.setReceiptPlanner(task => {
+      if (!task.replyToSource || !allowCallback(task)) return;
+      const host = this.registry.pluginHost;
+      if (!host.isEnabled(task.replyToSource) || !host.manifest(task.replyToSource)?.sourceCapabilities?.supportsCollaboration) return;
+      if (task.replyToSource === task.targetSource && task.replyToConversationId === task.targetConversationId) return;
+      return `任务 ${task.id} 的后台进程已结束。请用 roamer_task 查询该任务的结果。`;
     });
   }
 
@@ -118,6 +119,40 @@ export class CollabTaskService {
       ...options,
       host: this.registry.pluginHost,
     });
+  }
+
+  /** 只有原插件能确认恢复请求未被执行；宿主只允许一次交接，不把未知结果当作可重试。 */
+  async executeWithNativeFallback(
+    mail: ContextMail,
+    options?: Omit<CliRunOptions, "host">,
+  ): Promise<void | NativeQueueReceipt> {
+    const { targetSource: source, targetConversationId } = mail;
+    const host = this.registry.pluginHost;
+    try {
+      await this.executeCli(mail, options);
+    } catch (error) {
+      if (!(error instanceof CliResumeFailure) || !targetConversationId || !host.hasPermission(source, "spawn_cli")) throw error;
+      const plan = await host.invoke<NativeQueuePlan | null>(source, "buildNativeQueuePlan", {
+        targetConversationId, text: mailText(mail), exitCode: error.exitCode, diagnostic: error.diagnostic,
+      });
+      if (!plan) throw error;
+      if (!Array.isArray(plan.args) || !plan.args.length || plan.args.some(v => typeof v !== "string" || v.includes("\0"))) {
+        throw new Error("原生队列投递计划无效");
+      }
+      if (options?.signal?.aborted || options?.userAbortSignal?.aborted) throw error;
+      const result = await this.registry.queryCli(source, {
+        commandKey: plan.commandKey, args: plan.args, timeoutMs: 15_000,
+      }, options);
+      const receipt = result.ok && result.exitCode === 0
+        ? await host.invoke<{ queueId: string } | null>(source, "parseNativeQueueReceipt", {
+            targetConversationId, stdout: result.stdout,
+          }).catch(() => null)
+        : null;
+      if (!receipt || typeof receipt.queueId !== "string" || !receipt.queueId.trim() || receipt.queueId.length > 256) {
+        throw new Error("未能确认原生队列是否接收消息，请先核对原会话再决定是否重发。");
+      }
+      return { kind: "native_queued", queueId: receipt.queueId };
+    }
   }
 
   getRunningTaskCount(): number {

@@ -218,10 +218,20 @@ async function handleGet(ctx: CollabRouteContext): Promise<boolean> {
 }
 
 export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boolean> {
-  const { req, res, method, pathname, baseUrl, userHome, guard, registry, mailbox, launch, executeCli } = ctx;
+  const { req, res, method, pathname, baseUrl, userHome, guard, registry, mailbox, launch } = ctx;
   if (!/^\/api\/(?:mailbox|hooks|live|clients|system)(?:\/|$)/.test(pathname)) {
     return false;
   }
+
+  const resumeTask = async (mail: ContextMail) => {
+    const [cwd, extraEnv] = await Promise.all([
+      resolveMailWorkspaceCwd(registry, mail),
+      registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
+    ]);
+    return ctx.collabService.executeWithNativeFallback(mail, {
+      cwd, extraEnv, probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
+    });
+  };
 
   const bridge = pathname === "/api/hooks/claim";
   // Vite 保留原 Host。管理接口不沿用 MCP 给开发端口的跨端口例外。
@@ -642,18 +652,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         if (!wakeable) {
           sendJson(res, 200, { item: updated, handedToStandby: false, triggered: false });
         } else {
-          const cliRunner = async (mail: ContextMail) => {
-            const [cwd, extraEnv] = await Promise.all([
-              resolveMailWorkspaceCwd(registry, mail),
-              registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
-            ]);
-            await executeCli(mail, {
-              cwd,
-              extraEnv,
-              probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
-            });
-          };
-          updated = await mailbox.startResume(mailId, cliRunner);
+          updated = await mailbox.startResume(mailId, resumeTask);
           sendJson(res, 200, { item: updated, handedToStandby: false, triggered: true });
         }
       } else {
@@ -695,17 +694,7 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         );
         sendJson(res, 200, { item: queuedForStandby, handedToStandby: true });
       } else {
-        const started = await mailbox.enqueueAndStartRun(enqueuePayload, "web", async (mail) => {
-          const [cwd, extraEnv] = await Promise.all([
-            resolveMailWorkspaceCwd(registry, mail),
-            registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
-          ]);
-          await executeCli(mail, {
-            cwd,
-            extraEnv,
-            probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
-          });
-        });
+        const started = await mailbox.enqueueAndStartRun(enqueuePayload, "web", resumeTask);
         sendJson(res, 202, { item: started, handedToStandby: false });
       }
     } else if (pathname === "/api/mailbox/merge-and-run") {
@@ -717,39 +706,17 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
       const all = await mailbox.list();
       const firstItem = all.find((m) => m.id === rawIds[0]);
       if (firstItem) await registry.withChannel(firstItem, true);
-      const cliRunner = async (mail: ContextMail) => {
-        const [cwd, extraEnv] = await Promise.all([
-          resolveMailWorkspaceCwd(registry, mail),
-          registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
-        ]);
-        await executeCli(mail, {
-          cwd,
-          extraEnv,
-          probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
-        });
-      };
-      sendJson(res, 202, await mailbox.mergeAndStartRun(rawIds, cliRunner));
+      sendJson(res, 202, await mailbox.mergeAndStartRun(rawIds, resumeTask));
     } else if (pathname === "/api/mailbox/resume") {
       if (body.confirmed !== true) throw new Error("请先确认会话未被占用");
       const mailId = String(body.id);
       const targetItem = (await mailbox.list()).find((m) => m.id === mailId);
       if (targetItem) await registry.withChannel(targetItem, true);
-      const cliRunner = async (mail: ContextMail) => {
-        const [cwd, extraEnv] = await Promise.all([
-          resolveMailWorkspaceCwd(registry, mail),
-          registry.resolveConversationResumeEnv(mail.targetSource, mail.targetConversationId),
-        ]);
-        await executeCli(mail, {
-          cwd,
-          extraEnv,
-          probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
-        });
-      };
       const runOpts = { allowReviewRetry: body.retryReview === true };
       if (body.wait === true) {
-        sendJson(res, 200, await mailbox.resume(mailId, cliRunner, runOpts));
+        sendJson(res, 200, await mailbox.resume(mailId, resumeTask, runOpts));
       } else {
-        sendJson(res, 202, await mailbox.startResume(mailId, cliRunner, runOpts));
+        sendJson(res, 202, await mailbox.startResume(mailId, resumeTask, runOpts));
       }
     } else if (["/api/hooks/preview", "/api/hooks/install", "/api/hooks/uninstall"].includes(pathname)) {
       const preview = pathname === "/api/hooks/preview";

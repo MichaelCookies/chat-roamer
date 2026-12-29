@@ -17,6 +17,7 @@ import {
   resolveMailboxReview,
   updateMailbox,
 } from "../lib/api";
+import { nativeHandoffLabel } from "../lib/mail-display";
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
@@ -300,9 +301,13 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
           originLabel: "手动追加", content, references, maxHops, confirmed: true,
           ...modelPayload,
         });
+        // 快速交接可能在首次刷新前已经结算，不能只跟踪轮询恰好看到的 running。
+        if (res.item.status === "running" && res.item.targetConversationId === detail.value?.id && h === sourceId.value) {
+          activeRunIds.add(res.item.id);
+        }
         composerNotice.value = res.handedToStandby
           ? "当前会话正处于自动待命，已直接转交原会话接收处理。"
-          : "已转入后台运行，正文将自动同步。";
+          : "已提交发送请求。";
       } else {
         await updateMailbox("enqueue", {
           targetSource: h, targetConversationId: detail.value.id, targetTitle: detail.value.title,
@@ -402,7 +407,8 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     clearComposerFeedback();
     try {
       await updateMailbox("resume", { id: item.id, confirmed: true, ...(retryReview ? { retryReview: true } : {}) });
-      composerNotice.value = "已转入后台运行，正文将自动同步。";
+      activeRunIds.add(item.id);
+      composerNotice.value = "已提交发送请求。";
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/已在后台运行中|已发送完成/.test(msg)) composerNotice.value = msg;
@@ -476,7 +482,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       composerNotice.value = res.handedToStandby
         ? "已重置联动轮次并转交当前待命对话继续处理。"
         : res.triggered
-          ? "已重置联动轮次并在后台继续执行。"
+          ? "已重置联动轮次并提交发送请求。"
           : "已重置联动轮次，将在下次提问时带入。";
     } catch (err) {
       composerError.value = err instanceof Error ? err.message : String(err);
@@ -494,7 +500,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const prevTailState = new Map<string, { status: string; needsReview: boolean; err: string }>();
   const activeRunIds = new Set<string>();
 
-  watch(() => detail.value?.id, () => {
+  watch([sourceId, () => detail.value?.id], () => {
     prevTailState.clear();
     activeRunIds.clear();
     userPickedSendMode.value = false;
@@ -536,13 +542,18 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       for (const id of [...activeRunIds]) {
         if (tailMap.has(id)) continue;
         activeRunIds.delete(id);
-        const settled = allItems.find((m) => m.id === id);
-        if (settled?.status === "delivered" && !composerOpen.value && !isScrolledNearTail(120)) {
+        const settled = allItems.find(m => m.id === id && m.targetSource === sourceId.value && m.targetConversationId === detail.value?.id);
+        const handoff = nativeHandoffLabel(settled, sources.state.plugins);
+        if (handoff) {
+          pushToast({ key: `handoff:${sourceId.value}:${detail.value.id}`, tone: "info", title: handoff, durationMs: 3500 });
+          continue;
+        }
+        if (settled?.status === "delivered" && settled.executionPhase === "runner_finished" && !composerOpen.value && !isScrolledNearTail(120)) {
           pushToast({
             key: `tail-done:${id}`,
             tone: "success",
-            title: "当前会话收到新回复",
-            detail: "后台续跑已完成，可点击直达末尾查看",
+            title: "后台运行已结束",
+            detail: "可前往会话末尾查看",
             ...(onJumpToEnd ? { actionLabel: "直达末尾", onAction: onJumpToEnd } : {}),
             durationMs: 8000,
           });

@@ -8,6 +8,7 @@ import {
   extractMailRestExcerpt,
   formatClockTime,
   formatMailOriginLabel,
+  nativeHandoffLabel,
   resolveMailTargetTitle,
 } from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
@@ -135,7 +136,10 @@ const statusBadge = computed<{
   }
   if (props.item.status === "delivered") {
     return {
-      label: props.item.deliveredBy === "cli" ? "已完成" : "已发送",
+      label: nativeHandoffLabel(props.item, sources.state.plugins) || (
+        props.item.executionPhase === "reviewed" ? "已核对"
+        : props.item.executionPhase === "claimed" ? "已领取"
+        : props.item.executionPhase === "runner_finished" ? "运行结束" : "已发送"),
       tone: "neutral",
     };
   }

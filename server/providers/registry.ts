@@ -38,9 +38,22 @@ export class SourcePluginRegistry {
   private readonly configStore: SourceConfigStore;
   private readonly metaStore: LocalMetaStore;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly cliQueryRunner?: (req: CliQueryRequest) => Promise<CliQueryResult>;
 
   get dataDir(): string {
     return this.configStore.dataDir;
+  }
+
+  // 工作区和存储档案只由宿主解析，不接受插件在投递计划中覆盖。
+  async queryCli(
+    source: SourceId, req: CliQueryRequest, scope?: { cwd?: string; extraEnv?: Record<string, string> },
+  ): Promise<CliQueryResult> {
+    const host = this.pluginHost;
+    if (!host.isEnabled(source) || !host.hasPermission(source, "spawn_cli") ||
+        !req.commandKey || host.manifest(source)?.cli?.commandKey !== req.commandKey) throw new Error("未授权或未知命令");
+    return this.cliQueryRunner
+      ? this.cliQueryRunner(req)
+      : executeCliQuery(req, host, { source, cwd: scope?.cwd, extraEnv: scope?.extraEnv });
   }
 
   constructor(
@@ -55,6 +68,7 @@ export class SourcePluginRegistry {
       cliQueryRunner?: (req: CliQueryRequest) => Promise<CliQueryResult>;
     } = {},
   ) {
+    this.cliQueryRunner = options.cliQueryRunner;
     this.configStore = options.configStore ?? new SourceConfigStore(options.dataDir ?? options.pluginHost?.dataDir);
     let createdHost!: PluginHost;
     const defaultCli: SandboxedCliApi = {

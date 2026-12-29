@@ -107,7 +107,7 @@ export function buildMcpInitializeInstructions(input: BuildMcpInstructionsInput)
 
   if (config.allowInjection && collabTargets.length > 0) {
     lines.push(
-      "- 向另一助手新建或追问并一步拿回回答（不传 conversationId 即新建，默认等待 50 秒直接返回 reply）: roamer_ask({ source, prompt, conversationId?, cwd?, model? })",
+      "- 向另一助手新建或追问（不传 conversationId 即新建；仅 completed 带已确认的 reply，claimed 仅表示领取，runner_finished 仅表示执行器结束，勿自动重发）: roamer_ask({ source, prompt, conversationId?, cwd?, model?, replyTo? })；仅显式指定 replyTo: { source, conversationId } 时通知该会话",
       "- 续等长耗时任务 / 主动探活 / 取消运行: roamer_task({ action: \"wait\"|\"probe\"|\"status\"|\"reset_hops\"|\"cancel\", taskId })",
       "- 原地待命接收消息（仅用户明确要求当前会话待命时调用）: roamer_standby({ mode: \"wait\"|\"check\", source, conversationId? })",
       "- 对话或项目文件夹显示改名: roamer_rename({ target: \"conversation\"|\"workspace\", source, idOrCwd, name })",

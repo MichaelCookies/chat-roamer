@@ -28,6 +28,7 @@ export interface DispatchServices {
   canCreateSource(id: Harness): boolean;
   canRenameSource(id: Harness): boolean;
   isTaskRunning(mailId: string): boolean;
+  getConfirmedReply?(mail: ContextMail): string | undefined;
   cancelTask(mailId: string): Promise<ContextMail>;
   resetTaskHops(mailId: string, triggerNow: boolean): Promise<{ item: ContextMail; triggered: boolean; handedToStandby: boolean }>;
   getModelCatalogSummary?(id: Harness): Promise<ModelCatalogSummaryForMcp | undefined>;
@@ -161,42 +162,6 @@ export async function probeTaskPeerForMcp(
   };
 }
 
-async function readLatestDeliveredReply(
-  scope: McpExecutionScope,
-  source: Harness,
-  conversationId: string,
-): Promise<{ reply: string; turnNumber: number; title?: string }> {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const readRes = await readConversationForMcp(scope, {
-        source,
-        idOrUri: conversationId,
-        live: true,
-        mode: "recent",
-        maxTurns: 2,
-        maxCharsPerMessage: 12000,
-      });
-      const lastModel = [...readRes.messages]
-        .reverse()
-        .find((m) => m.role === "model" && m.text.trim().length > 0);
-      if (lastModel) {
-        return {
-          reply: lastModel.text,
-          turnNumber: lastModel.turnNumber || readRes.totalTurns || 1,
-          title: readRes.title,
-        };
-      }
-      if (attempt === 3) {
-        return { reply: "", turnNumber: readRes.totalTurns || 1, title: readRes.title };
-      }
-    } catch {
-      if (attempt === 3) return { reply: "", turnNumber: 1 };
-    }
-    await new Promise((r) => setTimeout(r, 45));
-  }
-  return { reply: "", turnNumber: 1 };
-}
-
 /**
  * 在当次 RPC 调用窗口内观察后台任务完成态：
  * 严格将“当次 RPC 等待连接”与“底层 CollabTaskService 子进程生命周期”物理隔离——
@@ -315,17 +280,28 @@ export async function waitForTaskSettlementWindow(params: {
 
   if (finalItem.status === "delivered") {
     const convId = finalItem.targetConversationId;
-    const extracted = convId
-      ? await readLatestDeliveredReply(scope, finalItem.targetSource, convId)
-      : { reply: "", turnNumber: 1 };
+    // 归档只用于确认本次读取权限，不用最近一条消息、序号或时间猜测回复。
+    const phase = finalItem.executionPhase;
+    const state = phase === "native_queued" || phase === "claimed" || phase === "reviewed" || phase === "runner_finished" ? phase : "delivered";
+    let reply: string | undefined;
+    if (state === "runner_finished" && convId && deps.getConfirmedReply?.(finalItem)) {
+      const config = deps.configStore.getConfig();
+      const source = finalItem.targetSource;
+      if (config.enabled && config.allowInjection && config.exposedSources.includes(source) &&
+          scope.registry.pluginHost.hasPermission(source, "read_sessions")) {
+        const visible = await readConversationForMcp({ ...scope, privacy: config.privacy }, {
+          source, idOrUri: convId, live: true, mode: "recent", maxTurns: 1, maxCharsPerMessage: 200,
+        }).catch(() => null);
+        if (visible?.id === convId && visible.source === source) reply = deps.getConfirmedReply(finalItem);
+      }
+    }
     return {
-      status: "completed",
+      status: reply ? "completed" : state,
       taskId: finalItem.id,
       source: finalItem.targetSource,
       ...(convId ? { conversationId: convId } : {}),
-      turnNumber: extracted.turnNumber,
-      reply: extracted.reply,
-      ...(extracted.title ? { title: extracted.title } : {}),
+      ...(reply ? { reply } : { replyConfirmed: false }),
+      ...(finalItem.receiptStatus ? { receiptStatus: finalItem.receiptStatus } : {}),
       ...(titleApplied !== undefined ? { titleApplied } : {}),
       ...(titleWarning ? { titleWarning } : {}),
     };

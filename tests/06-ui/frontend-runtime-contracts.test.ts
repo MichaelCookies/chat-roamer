@@ -692,28 +692,22 @@ test("前端运行时契约 4：QueueDialog 进行中因果排序、阻塞期禁
   assert.equal(bodyText().includes("合并发送"), false, "上方存在 needs_review 阻塞项时严禁开放合并发送");
 
   // 3. 切换到「历史记录 (2)」标签页 -> 点击「清空历史记录」弹出 confirm 确认弹窗 -> 确认后仅清理终态历史且保留进行中任务
-  const historyTabBtn = wrapper
-    .findAll("button")
-    .find((b) => b.text().includes("历史记录 (2)"));
+  const historyTabBtn = wrapper.findAll("button").find((b) => b.text().includes("历史记录 (2)"));
   assert.ok(historyTabBtn);
   await historyTabBtn.trigger("click");
   await flushPromises();
   await nextTick();
 
-  const clearBtn = wrapper
-    .findAll("button")
-    .find((b) => b.text().trim() === "清空历史记录");
+  const clearBtn = wrapper.findAll("button").find((b) => b.text().trim() === "清空历史记录");
   assert.ok(clearBtn, "历史记录非空时必须渲染『清空历史记录』入口");
   await clearBtn.trigger("click");
   await nextTick();
 
   assert.ok(
-    bodyText().includes("确定清空全部 2 条已完成与已取消的历史记录吗？"),
+    bodyText().includes("确定清空全部 2 条历史记录吗？进行中和等待发送的任务不会受影响。"),
     "点击清空历史记录必须先弹出二次确认框",
   );
-  const confirmClearBtn = wrapper
-    .findAll("button")
-    .find((b) => b.text().trim() === "确认清空");
+  const confirmClearBtn = wrapper.findAll("button").find((b) => b.text().trim() === "确认清空");
   assert.ok(confirmClearBtn);
   await confirmClearBtn.trigger("click");
   await flushPromises();

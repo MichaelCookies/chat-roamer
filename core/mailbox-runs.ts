@@ -38,6 +38,13 @@ export class ExecutionInterrupted extends Error {
   }
 }
 
+export interface NativeQueueReceipt {
+  kind: "native_queued";
+  queueId: string;
+}
+
+type ExecuteMail = (item: ContextMail) => Promise<void | NativeQueueReceipt>;
+
 /** CLI 任务互斥、内存活跃态追踪、异常结算和启动崩溃恢复。 */
 export abstract class MailboxRuns extends MailboxStorage {
   protected readonly ownerId = randomUUID();
@@ -45,6 +52,13 @@ export abstract class MailboxRuns extends MailboxStorage {
   private readonly runDeliveredListeners = new Set<(item: ContextMail) => void>();
   protected abstract notifyChanged(): void;
   protected abstract buildMailItem(state: MutableMailboxState, input: Record<string, unknown>, origin: ContextMail["origin"]): ContextMail;
+
+  // 只允许同步构造通知。地址、任务关联和原任务的落盘必须处于同一次事务。
+  private planReceipt?: (settled: Readonly<ContextMail>) => string | undefined;
+
+  setReceiptPlanner(planner: (settled: Readonly<ContextMail>) => string | undefined) {
+    this.planReceipt = planner;
+  }
 
   onRunDelivered(listener: (item: ContextMail) => void): () => void {
     this.runDeliveredListeners.add(listener);
@@ -114,10 +128,18 @@ export abstract class MailboxRuns extends MailboxStorage {
   private finishRun(
     id: string,
     attemptId: string,
-    to: "delivered" | "queued" | "needs_review" | "cancelled",
-    extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
+    to: "delivered" | "needs_review" | "cancelled",
+    extra?: {
+      lastError?: string;
+      interruptedReason?: string;
+      timeoutKind?: MailTimeoutKind;
+      executionPhase?: NonNullable<ContextMail["executionPhase"]>;
+      deliveredBy?: NonNullable<ContextMail["deliveredBy"]>;
+      nativeQueueId?: string;
+    },
   ) {
-    return this.transaction(({ items }) => {
+    return this.transaction(state => {
+      const { items } = state;
       const i = items.findIndex((m) => m.id === id);
       if (i < 0) return null;
       const current = items[i];
@@ -136,16 +158,18 @@ export abstract class MailboxRuns extends MailboxStorage {
       const settledExpiresAt = new Date(
         Math.max(Number.isFinite(prevExp) ? prevExp : 0, nowMs + DAY),
       ).toISOString();
-      return (items[i] = {
+      const settled: ContextMail = {
         ...rest,
         expiresAt: settledExpiresAt,
         status: to,
-        executionPhase: to,
+        executionPhase: to === "delivered" ? (extra?.executionPhase ?? "runner_finished") : to,
         ...(to === "delivered"
           ? {
               deliveredAt: nowIso,
-              completedAt: nowIso,
-              deliveredBy: "cli" as const,
+              ...(extra?.executionPhase === "native_queued" ? {} : { completedAt: nowIso }),
+              deliveredBy: extra?.deliveredBy ?? "cli",
+              ...(extra?.nativeQueueId ? { nativeQueueId: extra.nativeQueueId } : {}),
+              settledAttemptId: attemptId,
             }
           : {}),
         ...(to === "cancelled"
@@ -154,7 +178,7 @@ export abstract class MailboxRuns extends MailboxStorage {
               lastError: (extra?.lastError || "已由用户手动停止运行").slice(0, 600),
             }
           : {}),
-        ...((to === "queued" || (to === "needs_review" && current.isNewConversation)) && extra?.lastError
+        ...(to === "needs_review" && extra?.lastError
           ? { lastError: extra.lastError.slice(0, 600) }
           : {}),
         ...(to === "needs_review"
@@ -166,15 +190,40 @@ export abstract class MailboxRuns extends MailboxStorage {
               ...(extra?.timeoutKind ? { timeoutKind: extra.timeoutKind } : {}),
             }
           : {}),
-      });
+      };
+      items[i] = settled;
+      if (to === "delivered" && settled.replyToSource && settled.replyToConversationId) {
+        // 原生队列接收不代表执行器已结束，不能据此给发起方发完成回执。
+        settled.receiptStatus = settled.executionPhase === "native_queued" ? "withheld" : this.queueReceipt(state, settled);
+      }
+      return settled;
     });
+  }
+
+  private queueReceipt(state: MutableMailboxState, task: ContextMail): ContextMail["receiptStatus"] {
+    if (!task.targetConversationId || task.hopCount >= task.maxHops || task.receiptForTaskId) return "withheld";
+    try {
+      const content = this.planReceipt?.(task);
+      if (!content) return "withheld";
+      const receipt = this.buildMailItem(state, {
+        targetSource: task.replyToSource, targetConversationId: task.replyToConversationId,
+        deliveryMode: "next_prompt", chainId: task.chainId, hopCount: task.hopCount + 1,
+        maxHops: task.maxHops, originLabel: "后台运行回执", content,
+      }, "mcp");
+      receipt.receiptForTaskId = task.id;
+      return "queued";
+    } catch {
+      // 通知无法构造（例如信箱已满）不得把已结束的外部操作重新变成可执行任务。
+      // 真正的写盘失败发生在事务提交处，仍然整体重试。
+      return "failed";
+    }
   }
 
   private async finishRunWithRetry(
     id: string,
     attemptId: string,
-    to: "delivered" | "queued" | "needs_review" | "cancelled",
-    extra?: { lastError?: string; interruptedReason?: string; timeoutKind?: MailTimeoutKind },
+    to: "delivered" | "needs_review" | "cancelled",
+    extra?: Parameters<MailboxRuns["finishRun"]>[3],
   ) {
     const delays = [25, 60, 140, 280, 500];
     let lastErr: unknown;
@@ -200,38 +249,51 @@ export abstract class MailboxRuns extends MailboxStorage {
     await Promise.allSettled([...this.executions]);
   }
 
-  private spawnManagedExecution(mail: ContextMail, execute: (item: ContextMail) => Promise<void>) {
+  private spawnManagedExecution(mail: ContextMail, execute: ExecuteMail) {
     const task = this.executeAndSettle(mail, execute);
     this.executions.add(task);
     void task.finally(() => this.executions.delete(task)).catch(() => undefined);
   }
 
-  private async executeAndSettle(mail: ContextMail, execute: (item: ContextMail) => Promise<void>) {
-    const { id } = mail;
+  private async executeAndSettle(mail: ContextMail, execute: ExecuteMail) {
     const attemptId = mail.attemptId!;
     this.activeAttempts.add(attemptId);
-    let outcome: "delivered" | "queued" | "needs_review" | "cancelled" = "delivered";
-    let failure: unknown;
     try {
-      await execute(mail);
+      return await this.runAndPersist(mail, attemptId, execute);
+    } finally {
+      // 磁盘重试期间仍是本进程的活跃尝试，轮询不能把它当作崩溃残留。
+      this.activeAttempts.delete(attemptId);
+    }
+  }
+
+  private async runAndPersist(mail: ContextMail, attemptId: string, execute: ExecuteMail) {
+    const { id } = mail;
+    let outcome: "delivered" | "needs_review" | "cancelled" = "delivered";
+    let failure: unknown;
+    let settlementExtra: Parameters<MailboxRuns["finishRun"]>[3] = {};
+    try {
+      const receipt = await execute(mail);
+      if (receipt?.kind === "native_queued") {
+        settlementExtra = { executionPhase: receipt.kind, deliveredBy: "native_queue", nativeQueueId: receipt.queueId };
+      }
     } catch (error) {
       const isUserCancelled =
         Boolean(error && typeof error === "object" && (error as { isUserCancelled?: unknown }).isUserCancelled === true);
       if (isUserCancelled) {
         outcome = "cancelled";
       } else {
-        outcome = mail.isNewConversation || error instanceof ExecutionInterrupted ? "needs_review" : "queued";
+        // 抛错不能证明外部操作尚未发生。只有人工核对后才能再次执行。
+        outcome = "needs_review";
       }
       failure = error;
-    } finally {
-      this.activeAttempts.delete(attemptId);
     }
-    const message = failure instanceof Error ? failure.message : String(failure);
+    const message = failure instanceof Error ? failure.message : failure == null ? undefined : String(failure);
     const timeoutKind =
       failure instanceof ExecutionInterrupted ? failure.timeoutKind : undefined;
     let settled;
     try {
       settled = await this.finishRunWithRetry(id, attemptId, outcome, {
+        ...settlementExtra,
         lastError: message,
         interruptedReason: message,
         timeoutKind,
@@ -249,12 +311,18 @@ export abstract class MailboxRuns extends MailboxStorage {
       }
     }
     if (outcome !== "delivered" && outcome !== "cancelled") throw failure;
-    return settled ?? mail;
+    if (settled) return settled;
+    // 旧尝试已失去所有权，不能把启动时的 running 快照返回给调用方。
+    return this.transaction(({ items }) => {
+      const current = items.find(item => item.id === id);
+      if (!current) throw new Error("任务已清理");
+      return current;
+    });
   }
 
   async resume(
     id: string,
-    execute: (item: ContextMail) => Promise<void>,
+    execute: ExecuteMail,
     options?: { allowReviewRetry?: boolean },
   ) {
     const mail = await this.acquireRun(id, options);
@@ -266,7 +334,7 @@ export abstract class MailboxRuns extends MailboxStorage {
 
   async startResume(
     id: string,
-    execute: (item: ContextMail) => Promise<void>,
+    execute: ExecuteMail,
     options?: { allowReviewRetry?: boolean },
   ) {
     const mail = await this.acquireRun(id, options);
@@ -280,7 +348,7 @@ export abstract class MailboxRuns extends MailboxStorage {
    */
   async mergeAndStartRun(
     ids: string[],
-    execute: (item: ContextMail) => Promise<void>,
+    execute: ExecuteMail,
   ): Promise<{ item: ContextMail; mergedIds: string[] }> {
     const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
     if (uniqueIds.length < 2) {
@@ -292,8 +360,8 @@ export abstract class MailboxRuns extends MailboxStorage {
         const index = items.findIndex((m) => m.id === id);
         if (index < 0) throw new Error("部分待合并任务不存在或已过期，请刷新后重试");
         const item = items[index];
-        if (item.status !== "queued") {
-          throw new Error("只能合并处于等待发送状态的任务，请刷新后重试");
+        if (item.status !== "queued" || isMailNeedsReview(item) || item.receiptForTaskId || item.replyToSource) {
+          throw new Error("只能合并无需核对或单独回执的普通排队任务，请刷新后重试");
         }
         selected.push({ index, item });
       }
@@ -357,6 +425,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         items[entry.index] = {
           ...entry.item,
           status: "cancelled",
+          executionPhase: "cancelled",
           completedAt: nowIso,
           lastError: "已合并到同对话任务一并发送",
         };
@@ -371,7 +440,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   async enqueueAndStartRun(
     input: Record<string, unknown>,
     origin: ContextMail["origin"],
-    execute: (item: ContextMail) => Promise<void>,
+    execute: ExecuteMail,
   ): Promise<ContextMail> {
     const mail = await this.transaction((state) => {
       const created = this.buildMailItem(state, input, origin);
@@ -497,7 +566,7 @@ export abstract class MailboxRuns extends MailboxStorage {
   }
 
   /**
-   * 进程重启后将上次未正常结算的遗留 running 任务转入 needs_review，并迁移旧版 queued 新建条目。
+   * 进程重启后将上次未正常结算的遗留 running 任务转入 needs_review，并迁移旧版 queued 新建或执行失败条目。
    */
   recoverStaleRunning(options?: { now?: number }) {
     const now = options?.now ?? Date.now();
@@ -509,6 +578,7 @@ export abstract class MailboxRuns extends MailboxStorage {
           items[i] = {
             ...current,
             status: "needs_review",
+            executionPhase: "needs_review",
             interruptedAt: current.interruptedAt || new Date(now).toISOString(),
             interruptedReason: current.interruptedReason || current.lastError || (current.isNewConversation
               ? "上次新建会话结果未确认，请先核对工作区中的新会话"
@@ -528,6 +598,7 @@ export abstract class MailboxRuns extends MailboxStorage {
         items[i] = {
           ...rest,
           status: "needs_review",
+          executionPhase: "needs_review",
           interruptedAt: new Date(now).toISOString(),
           interruptedReason: current.isNewConversation
             ? "上次新建会话被中断，请先核对工作区中的新会话"

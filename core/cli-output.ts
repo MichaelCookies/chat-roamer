@@ -1,3 +1,4 @@
+import type { CliSpec } from "./plugin-manifest";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
 import type { CliOutputParseSpec } from "./plugin-toolbox";
@@ -189,4 +190,26 @@ export function safeCliSummary(raw: string) {
     .replace(/（消息已保留）$/, "")
     .trim();
   return clean.length > 240 ? `${clean.slice(0, 237)}...` : clean;
+}
+
+export function formatCliExitError(
+  code: number | null,
+  rawStderr: string,
+  rules: CliSpec["errors"] = [],
+  mode: "create" | "resume" = "resume",
+): string {
+  // 进程层无法确认信箱是否写盘，任务的可操作状态由信箱结算结果决定。
+  const summary = safeCliSummary(cliErrorSummary(rawStderr, rules));
+  const prefix = mode === "create" ? "新建对话失败" : "本地助手续跑失败";
+  return `${prefix}（退出码 ${code ?? "未知"}）${summary ? `：${summary}` : ""}`;
+}
+
+/** 只传递本次续跑失败的末行诊断。显示给用户的摘要不能反过来授权再次投递。 */
+export class CliResumeFailure extends Error {
+  readonly diagnostic: string;
+
+  constructor(message: string, readonly exitCode: number, stderr: string) {
+    super(message);
+    this.diagnostic = stripVTControlCharacters(stderr).trim().split(/[\r\n]+/).at(-1) ?? "";
+  }
 }

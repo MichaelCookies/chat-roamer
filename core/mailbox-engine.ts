@@ -285,7 +285,7 @@ export class MailboxEngine extends MailboxRuns {
         status: "delivered",
         recipientId: targetConversationId,
         deliveredAt: nowIso,
-        completedAt: nowIso,
+        executionPhase: "claimed",
         deliveredBy: by,
       });
     });
@@ -359,7 +359,7 @@ export class MailboxEngine extends MailboxRuns {
       const idx = state.items.findIndex((m) => m.id === id);
       if (idx < 0) throw new Error("该任务不存在或已过期");
       const current = state.items[idx];
-      if (current.status !== "paused_hop_limit" && current.status !== "queued") {
+      if (isMailNeedsReview(current) || (current.status !== "paused_hop_limit" && current.status !== "queued")) {
         throw new Error("当前任务状态不支持重置轮次");
       }
       const next: ContextMail = {
@@ -390,21 +390,21 @@ export class MailboxEngine extends MailboxRuns {
       const settledExpiresAt = new Date(
         Math.max(Number.isFinite(prevExp) ? prevExp : 0, nowMs + DAY),
       ).toISOString();
-      const { interruptedAt: _ia, interruptedReason: _ir, lastError: _le, ...rest } = current;
+      const { interruptedAt: _ia, interruptedReason: _ir, lastError: _le, timeoutKind: _timeout, ...rest } = current;
       if (action === "done") {
         return (items[i] = {
           ...rest,
           expiresAt: settledExpiresAt,
           status: "delivered",
-          deliveredAt: current.deliveredAt ?? nowIso,
+          executionPhase: "reviewed",
           completedAt: nowIso,
-          deliveredBy: current.deliveredBy ?? "cli",
         });
       }
       return (items[i] = {
         ...rest,
         expiresAt: settledExpiresAt,
         status: "cancelled",
+        executionPhase: "cancelled",
         completedAt: nowIso,
       });
     });
@@ -514,7 +514,7 @@ export class MailboxEngine extends MailboxRuns {
         const index = items.findIndex((m) => m.id === item.id && m.status === "delivered" &&
           m.deliveredBy === "mcp" && m.deliveredAt === item.deliveredAt && m.recipientId === item.recipientId);
         if (index < 0) return;
-        const { deliveredAt: _at, deliveredBy: _by, completedAt: _end, recipientId: _id, ...rest } = items[index];
+        const { deliveredAt: _at, deliveredBy: _by, completedAt: _end, recipientId: _id, executionPhase: _phase, ...rest } = items[index];
         items[index] = { ...rest, status: "queued" };
       });
       await retryWaitIO(rollback);

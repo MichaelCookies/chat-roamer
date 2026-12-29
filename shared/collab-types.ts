@@ -202,6 +202,10 @@ export interface StoredCollabTask extends MailTarget {
   ownerId?: string;
   ownerPid?: number;
   attemptId?: string;
+  /** 已成功结算的执行标识，不能用活跃租约或展示轮次替代。 */
+  settledAttemptId?: string;
+  receiptForTaskId?: string;
+  receiptStatus?: "queued" | "withheld" | "failed";
   leaseExpiresAt?: string;
   interruptedAt?: string;
   interruptedReason?: string;
@@ -210,7 +214,8 @@ export interface StoredCollabTask extends MailTarget {
   lastError?: string;
   completedAt?: string;
   deliveredAt?: string;
-  deliveredBy?: HookEvent | "mcp" | "cli";
+  deliveredBy?: HookEvent | "mcp" | "cli" | "native_queue";
+  nativeQueueId?: string;
   recipientId?: string;
   targetModel?: string;
   targetEffort?: string;

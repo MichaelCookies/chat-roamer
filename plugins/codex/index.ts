@@ -80,16 +80,39 @@ function buildCodexModelArgs(input: { targetModel?: string; targetEffort?: strin
 
 export function buildWakePlan(
   ctx: PluginContext,
-  mail: { targetConversationId: string; text: string; targetModel?: string; targetEffort?: string; targetServiceTier?: string },
+  mail: { targetConversationId: string; text: string; wantReply?: boolean; targetModel?: string; targetEffort?: string; targetServiceTier?: string },
 ) {
   const { targetConversationId: id, text } = mail;
   if (!id) return null;
   return {
     commandKey: ctx.manifest.cli!.commandKey,
-    args: ["exec", "resume", "--skip-git-repo-check", ...buildCodexModelArgs(mail), id, "-"],
+    nativeQueueOnRejection: true,
+    args: ["exec", "resume", "--skip-git-repo-check", ...(mail.wantReply ? ["--json"] : []), ...buildCodexModelArgs(mail), id, "-"],
+    ...(mail.wantReply ? { parseReply: true } : {}),
     stdinText: text,
     errors: ctx.manifest.cli!.errors ?? [],
   };
+}
+
+// 仅接受同一线程在恢复阶段被拒绝的诊断，不按翻译后的错误或一般锁冲突重发。
+export function buildNativeQueuePlan(
+  ctx: PluginContext,
+  input: { targetConversationId: string; text: string; exitCode: number; diagnostic: string },
+) {
+  const { targetConversationId: id, text, exitCode, diagnostic } = input;
+  const rejected = /^Error: thread\/resume: thread\/resume failed: thread ([\w.-]+) already has an active writer \(code -32600\)$/.exec(diagnostic);
+  if (exitCode !== 1 || !id || rejected?.[1] !== id || !text.trim()) return null;
+  // queue --message 不把 '-' 解释成 stdin；不能截掉引用、链信息或将长提示词塞进命令行。
+  if (text.length > 4096) throw new Error("消息过长，未交给原生队列。请在原窗口继续，或释放会话后重试。");
+  return { commandKey: ctx.manifest.cli!.commandKey, args: ["queue", "--thread", id, "--message", text] };
+}
+
+export function parseNativeQueueReceipt(
+  _ctx: PluginContext,
+  input: { targetConversationId: string; stdout: string },
+) {
+  const match = /^Queued message ([\w-]+) for thread ([\w.-]+)\.$/.exec(input.stdout.trim());
+  return match && match[2] === input.targetConversationId ? { queueId: match[1] } : null;
 }
 
 export const CODEX_CLI_OUTPUT_SPEC = {
@@ -108,6 +131,35 @@ export function buildCreatePlan(
     args,
     stdinText: input.text,
     outputParse: CODEX_CLI_OUTPUT_SPEC,
+    parseReply: true,
     errors: ctx.manifest.cli!.errors ?? [],
   };
+}
+
+/** exec 的 item_N 只在本进程有效。仅接收一个完整、成功的轮次和明确标为最终回答的正文。 */
+export function parseCliReply(_ctx: PluginContext, stdout: string) {
+  let conversationId: string | undefined;
+  let phase: "init" | "ready" | "running" | "done" = "init";
+  let text: string | undefined;
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let frame;
+    try { frame = JSON.parse(line); } catch { return null; }
+    if (!frame || typeof frame.type !== "string" || frame.error || phase === "done") return null;
+    if (frame.type === "thread.started") {
+      if (phase !== "init" || typeof frame.thread_id !== "string" || !frame.thread_id) return null;
+      conversationId = frame.thread_id;
+      phase = "ready";
+    } else if (frame.type === "turn.started") {
+      if (phase !== "ready") return null;
+      phase = "running";
+    } else if (frame.type === "item.completed" && frame.item?.type === "agent_message" && frame.item.phase === "final_answer") {
+      if (phase !== "running" || text !== undefined || typeof frame.item.text !== "string") return null;
+      text = frame.item.text;
+    } else if (frame.type === "turn.completed") {
+      if (phase !== "running" || (frame.status != null && frame.status !== "completed")) return null;
+      phase = "done";
+    } else if (frame.type === "error" || frame.type === "turn.failed" || frame.type === "turn.interrupted") return null;
+  }
+  return phase === "done" && conversationId && text?.trim() ? { conversationId, text } : null;
 }

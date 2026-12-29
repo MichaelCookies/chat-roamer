@@ -753,7 +753,7 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
     assert.equal(cancelResult.ok, true);
     assert.equal(cancelResult.status, "cancelled");
 
-    // 4. 验证完成自动回调（emitAutoCallbackOnDelivered）：后台 CLI 任务带 replyTo* 完成且未手动回信时，自动唤醒待命发起方
+    // 4. 验证同一事务写入的定向回执：后台 CLI 任务带 replyTo* 完成且未手动回信时，自动唤醒待命发起方
     const callerConvId = "220bc917-3d2e-4294-8b60-e26a5b0511e0";
     const waitPromise = mailbox.waitForClaim(
       {
@@ -779,7 +779,9 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
     const woken = await waitPromise;
     assert.equal(woken.timedOut, false, "后台任务完成后应由宿主自动投递完成回执并唤醒原地待命发起方");
     assert.ok(woken.item);
-    assert.match(woken.item.content, /已完成执行/);
+    assert.equal(woken.item.receiptForTaskId, fastTask.id);
+    assert.match(woken.item.content, /后台进程已结束/);
+    assert.equal(woken.item.references, undefined);
   } finally {
     await supervisor.shutdown();
     await srv.shutdown();

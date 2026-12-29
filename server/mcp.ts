@@ -1,3 +1,4 @@
+import { isMutatingTool } from "../shared/mail-status";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -351,16 +352,7 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
         revokedByServer = false;
       }
 
-      const askArgs =
-        parsed.method === "tools/call" &&
-        parsed.params?.name === "roamer_ask" &&
-        parsed.params.arguments &&
-        typeof parsed.params.arguments === "object"
-          ? (parsed.params.arguments as Record<string, unknown>)
-          : null;
-      const creating =
-        Boolean(askArgs) &&
-        !(typeof askArgs?.conversationId === "string" && askArgs.conversationId.trim().length > 0);
+      const mutating = parsed.method === "tools/call" && isMutatingTool(parsed.params?.name, parsed.params?.arguments);
       let targetUrl = currentTargetUrl();
       if (!targetUrl) {
         resetSessionState();
@@ -466,7 +458,13 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           return;
         }
         let recoveredFromExpiry = false;
-        if (!creating && (res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
+        if (mutating && (res.status === 400 || res.status === 404)) {
+          // 本次写操作不再提交，但下一次独立请求必须重新握手。
+          resetSessionState();
+          handshakePending = true;
+          scheduleReconnect();
+        }
+        if (!mutating && (res.status === 400 || res.status === 404) && parsed.method !== "initialize") {
           resetSessionState();
           const rediscovered = currentTargetUrl();
           if (rediscovered && (await ensureUpstreamSession(rediscovered))) {
@@ -510,20 +508,20 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           writeStdoutJson({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
         }
 
-        if (res.status === 202 || parsed.id === undefined) {
+        if (parsed.id === undefined || (res.status === 202 && !mutating)) {
           return;
         }
 
         const text = await res.text();
-        if (!text.trim() && !creating) return;
+        if (!text.trim() && !mutating) return;
         const json = JSON.parse(text) as unknown;
         writeStdoutJson(json);
       } catch (err) {
-        // 新建可能已经启动，响应丢失时只重连，不重放请求。
-        if (creating) resetSessionState();
+        // 续写和领取也会改变信箱。丢失回包时只重连，不再次提交。
+        if (mutating) resetSessionState();
         // Attempt one transparent port re-discovery + reconnect when holding a stale endpoint
         const freshUrl = currentTargetUrl();
-        if (freshUrl && !creating && parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
+        if (freshUrl && !mutating && parsed.method !== "initialize" && (freshUrl !== connectedUrl || sessionId)) {
           resetSessionState();
           if (await ensureUpstreamSession(freshUrl)) {
             try {
@@ -572,8 +570,8 @@ export function startMcpStdioServer(explicitUrl?: string, retryIntervalOverride?
           id: parsed.id,
           error: {
             code: -32002,
-            message: creating
-              ? "未收到新建结果，任务可能已启动。请先核对信箱，避免重复新建。"
+            message: mutating
+              ? "未收到操作结果，任务可能已启动或消息已被领取。请先核对信箱，避免重复操作。"
               : `无法连接${getProductConfig().productName}主程序 (${targetUrl})：请先启动${getProductConfig().productName}主程序并在顶栏打开「MCP 控制台」开启服务。（${msg}）`,
           },
         });

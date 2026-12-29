@@ -394,3 +394,18 @@ test("CodexArchiveInstance uses isolated fixture for active, archived, subagent 
   assert.equal((await instance.searchConversations(subagentId, { includeInternal: false })).length, 0);
   assert.equal((await instance.searchConversations(subagentId, { includeInternal: true })).length, 1);
 });
+
+test("Codex 独占进程：只有同一流里明确的成功终态和最终回答才可交付", async () => {
+  const { parseCliReply } = await import("../../plugins/codex/index");
+  const thread = { type: "thread.started", thread_id: "demo" };
+  const start = { type: "turn.started" }, end = { type: "turn.completed" };
+  const msg = (phase: string) => ({ type: "item.completed", item: { type: "agent_message", phase, text: "same" } });
+  const final = msg("final_answer");
+  const parse = (...items: object[]) => parseCliReply({} as PluginContext, items.map(v => JSON.stringify(v)).join("\n"));
+  assert.deepEqual(parse(thread, start, msg("commentary"), final, end), { conversationId: "demo", text: "same" });
+  for (const stream of [
+    [thread, start, final], [thread, start, msg("commentary"), end], [thread, start, final, final, end],
+    [thread, start, final, { type: "turn.failed" }], [thread, start, final, end, { type: "error" }],
+    [thread, start, final, { ...end, error: { message: "oops" } }], [thread, start, thread, final, end],
+  ]) assert.equal(parse(...stream), null);
+});

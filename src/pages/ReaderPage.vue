@@ -794,6 +794,7 @@ onBeforeUnmount(() => {
 
           <ReaderComposerPopover
             ref="composerPopoverRef"
+            :conversation-id="detail.id"
             :open="composerOpen"
             :source-id="sourceId"
             :title="detail.title"
