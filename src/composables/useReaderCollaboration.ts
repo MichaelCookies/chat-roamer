@@ -20,6 +20,7 @@ import {
 import { buildPullPromptText } from "../lib/format";
 import { writeClipboard } from "../lib/markdown";
 import { useSourcesStore } from "../stores/sources";
+import { withExcerpts, type ReaderExcerpt } from "./useReaderSelection";
 import { useAppToasts } from "./useAppToasts";
 
 function normalizeLocalPath(raw?: string): string {
@@ -50,6 +51,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   const openTailMenuId = ref<string | null>(null);
   const composerInput = ref("");
   const composerRefs = ref<MailReference[]>([]);
+  const composerExcerpts = ref<ReaderExcerpt[]>([]);
   const composerBusy = ref(false);
   const composerError = ref("");
   const composerNotice = ref("");
@@ -277,7 +279,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
     launchParams?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
   ) {
     if (!detail.value || !isLocalAssistant.value || composerBusy.value) return;
-    const rawText = composerInput.value.trim();
+    const rawText = withExcerpts(composerInput.value, composerExcerpts.value);
     if (!rawText && composerRefs.value.length === 0) return;
     const content = rawText || "请结合附带的参考对话完成后续任务。";
     const mode = activeSendOption.value.mode;
@@ -312,6 +314,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
       }
       composerInput.value = "";
       composerRefs.value = [];
+      composerExcerpts.value = [];
       submittedOk = true;
       if (
         canSelectModel.value &&
@@ -639,6 +642,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
   }
 
   watch([sourceId, conversationId], () => {
+    composerExcerpts.value = [];
     syncConversationModelState(true);
   }, { immediate: true });
 
@@ -698,6 +702,7 @@ export function useReaderCollaboration(opts: ReaderCollabOptions) {
 
   return {
     composerOpen, liveStandbyWaiting, splitMenuOpen, openTailMenuId, composerInput, composerRefs,
+    composerExcerpts,
     composerBusy, composerError, composerNotice, selectedSendMode, userPickedSendMode, restartConfirm,
     selectedModelId, selectedPlanner, selectedEffort, selectedServiceTier, canSelectModel, updateModelSelection,
     isConversationRunning, queuedStandbyItem, isCurrentStandby, statusLabel, clientConnected, supportsDirectWake, canCliRunNow,

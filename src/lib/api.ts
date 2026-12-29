@@ -404,6 +404,7 @@ export function addCustomSourceModel(
 }
 
 export function createConversationViaMailbox(body: {
+  createChannelId?: string;
   targetSource: Harness;
   targetCwd?: string;
   workspaceMode?: import("../../shared/types").CreateWorkspaceMode;
@@ -486,6 +487,7 @@ export interface ThemesCatalogResponse {
   themes: import("../../shared/theme").Md3eThemePackage[];
   errors: Array<{ id: string; error: string }>;
   themesDir?: string;
+  hasDefaultThemeArchive?: boolean;
 }
 
 export function fetchExternalThemes(): Promise<ThemesCatalogResponse> {

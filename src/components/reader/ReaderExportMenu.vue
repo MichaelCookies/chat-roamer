@@ -115,7 +115,7 @@ watch(
       </UiButton>
     </template>
 
-    <div class="md3e-menu-group">全部文本导出</div>
+    <div class="ui-menu-group">全部文本导出</div>
     <UiMenuItem
       v-for="exporter in sources.exporters.value"
       :key="exporter.id"
@@ -147,7 +147,7 @@ watch(
       <span>导出 PDF (.pdf)</span>
     </UiMenuItem>
 
-    <div class="md3e-menu-divider" />
+    <div class="ui-menu-divider" />
     <UiMenuItem
       class="reader-export-selective-item"
       :disabled="readerExport.isAnyExportBusy.value"
@@ -157,8 +157,8 @@ watch(
       <span>选择指定轮次 / 文本导出…</span>
     </UiMenuItem>
 
-    <div class="md3e-menu-divider" />
-    <div class="md3e-menu-group">导出选项</div>
+    <div class="ui-menu-divider" />
+    <div class="ui-menu-group">导出选项</div>
     <UiMenuItem
       v-for="opt in SHARED_EXPORT_OPTION_SPECS"
       :key="opt.key"
@@ -171,8 +171,8 @@ watch(
     </UiMenuItem>
 
     <template v-for="group in extraExporterOptionGroups" :key="`extra-${group.exporter.id}`">
-      <div class="md3e-menu-divider" />
-      <div class="md3e-menu-group">{{ group.exporter.name }} 选项</div>
+      <div class="ui-menu-divider" />
+      <div class="ui-menu-group">{{ group.exporter.name }} 选项</div>
       <UiMenuItem
         v-for="opt in group.options"
         :key="`${group.exporter.id}:${opt.key}`"
@@ -185,7 +185,7 @@ watch(
       </UiMenuItem>
     </template>
 
-    <div class="md3e-menu-divider" />
+    <div class="ui-menu-divider" />
     <UiMenuItem @click="menuOpen = false; openPluginsDialog()">
       <UiIcon name="puzzle" :size="15" />
       <span>管理导出格式插件…</span>

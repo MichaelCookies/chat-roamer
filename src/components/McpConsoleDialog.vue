@@ -450,8 +450,8 @@ function formatShortTime(iso: string): string {
                   </UiButton>
                 </template>
                 <template v-for="(plugin, pIdx) in snippetPlugins" :key="plugin.id">
-                  <div v-if="pIdx > 0" class="md3e-menu-divider" />
-                  <div class="md3e-menu-group">{{ plugin.name }}</div>
+                  <div v-if="pIdx > 0" class="ui-menu-divider" />
+                  <div class="ui-menu-group">{{ plugin.name }}</div>
                   <UiMenuItem
                     v-for="snip in plugin.capabilities.mcpSnippets"
                     :key="`${plugin.id}:${snip.key}`"

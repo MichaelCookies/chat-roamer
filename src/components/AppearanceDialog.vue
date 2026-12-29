@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { PRODUCT } from "../../shared/product";
+import { PRODUCT, resolveDefaultThemeDownload } from "../../shared/product";
 import type { ActiveTaskProbe } from "../../shared/types";
 import { fetchActiveTasks } from "../lib/api";
 import { useModelCatalog } from "../composables/useModelCatalog";
@@ -49,7 +49,6 @@ function handleResetAppearance() {
 const importMenuOpen = ref(false);
 const fileInputRef = ref<InstanceType<typeof UiFileTrigger> | null>(null);
 const actionBusy = ref(false);
-const actionNotice = ref("");
 const actionError = ref("");
 const confirmingRemovePackId = ref<string | null>(null);
 
@@ -76,11 +75,20 @@ const hasDesktopSystemSection = computed(
   () => Boolean(traySettings.value || storageInfo.value),
 );
 
-const defaultThemeDownloadUrl = computed(() => {
-  const custom = PRODUCT.themeRepositoryUrl?.trim();
-  if (custom) return custom;
-  return PRODUCT.repositoryUrl.trim();
+const defaultThemeMissing = computed(() =>
+  !theme.stylePacks.value.some(pack => pack.id === PRODUCT.defaultStyle),
+);
+const defaultThemeDownloadUrl = computed(() => theme.hasDefaultThemeArchive.value
+  ? "/api/themes/default.zip" : resolveDefaultThemeDownload(PRODUCT));
+const pendingRemoval = computed(() => {
+  const id = confirmingRemovePackId.value;
+  if (!id) return null;
+  return theme.stylePacks.value.find(pack => pack.packId === id) ??
+    theme.themes.value.find(item => item.packId === id) ?? null;
 });
+const removingCurrent = computed(() => Boolean(pendingRemoval.value &&
+  (theme.activeTheme.value.packId === pendingRemoval.value.packId ||
+    theme.surfaceStyle.value === pendingRemoval.value.packId)));
 
 const activeRemovableSchemePackId = computed(() => {
   const active = theme.availableThemes.value.find(
@@ -88,7 +96,6 @@ const activeRemovableSchemePackId = computed(() => {
   );
   if (
     active &&
-    active.origin === "user" &&
     active.packId &&
     active.packId !== active.targetStyle
   ) {
@@ -122,7 +129,6 @@ watch(
     confirmingRemovePackId.value = null;
     if (isOpen) {
       actionError.value = "";
-      actionNotice.value = "";
       storageError.value = "";
       void theme.reloadExternalThemes();
       void refreshDesktopSettings();
@@ -134,7 +140,6 @@ watch(
 function triggerPickFile() {
   importMenuOpen.value = false;
   actionError.value = "";
-  actionNotice.value = "";
   fileInputRef.value?.open();
 }
 
@@ -143,10 +148,8 @@ async function onFilesChanged(files: FileList | null) {
   if (!file || actionBusy.value) return;
   actionBusy.value = true;
   actionError.value = "";
-  actionNotice.value = "";
   try {
-    const packId = await theme.importThemeFromFile(file);
-    actionNotice.value = `已导入主题包：${packId}`;
+    await theme.importThemeFromFile(file);
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -158,13 +161,11 @@ async function triggerPickFolder() {
   importMenuOpen.value = false;
   if (!canPickLocalDir.value || actionBusy.value) return;
   actionError.value = "";
-  actionNotice.value = "";
   const picked = await window.archiveDesktop?.pickDirectory();
   if (!picked) return;
   actionBusy.value = true;
   try {
-    const packId = await theme.importThemeFromDirectory(picked);
-    actionNotice.value = `已导入主题包：${packId}`;
+    await theme.importThemeFromDirectory(picked);
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -185,23 +186,17 @@ async function handleOpenThemesDir() {
 async function handleReloadThemes() {
   importMenuOpen.value = false;
   actionError.value = "";
-  actionNotice.value = "";
   await theme.reloadExternalThemes();
 }
 
-async function handleRemovePack(packId: string | undefined) {
+async function handleRemovePack() {
+  const packId = pendingRemoval.value?.packId;
   if (!packId || actionBusy.value) return;
-  if (confirmingRemovePackId.value !== packId) {
-    confirmingRemovePackId.value = packId;
-    return;
-  }
   confirmingRemovePackId.value = null;
   actionBusy.value = true;
   actionError.value = "";
-  actionNotice.value = "";
   try {
     await theme.removeThemePack(packId);
-    actionNotice.value = `已移除主题包：${packId}`;
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : String(err);
   } finally {
@@ -327,17 +322,14 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
 
     <div style="display: grid; gap: 20px">
       <UiAlert
-        v-if="actionError || actionNotice"
+        v-if="actionError"
         role="status"
-        :tone="actionError ? 'error' : 'info'"
+        tone="error"
         closable
         close-label="关闭提示"
-        @close="
-          actionError = '';
-          actionNotice = '';
-        "
+        @close="actionError = ''"
       >
-        {{ actionError || actionNotice }}
+        {{ actionError }}
       </UiAlert>
 
       <section style="display: grid; gap: 10px">
@@ -376,10 +368,10 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               <UiIcon name="folder-plus" :size="16" />
               <span>选择本地主题文件夹</span>
             </UiMenuItem>
-            <div class="md3e-menu-divider" />
+            <div class="ui-menu-divider" />
             <UiMenuItem @click="handleOpenThemesDir">
               <UiIcon name="folder" :size="16" />
-              <span>打开外部主题目录</span>
+              <span>打开主题目录</span>
             </UiMenuItem>
             <UiMenuItem @click="handleReloadThemes">
               <UiIcon name="refresh" :size="16" />
@@ -403,48 +395,42 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
           </span>
         </UiAlert>
 
-        <UiCard
-          v-if="theme.stylePacks.value.length === 0"
-          shape="lg"
-          elevation="low"
-          style="padding: 13px 16px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
-        >
-          <span style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
-            当前未检测到主题包
-          </span>
+        <UiCard v-if="defaultThemeMissing" shape="lg" elevation="low" class="theme-recommendation">
+          <div>
+            <strong>未安装默认主题包</strong>
+            <p v-if="theme.activeTheme.value.origin === 'fallback'">当前使用基础蓝。下载后，选择「导入主题包」安装。</p>
+            <p v-else>下载后可通过「导入主题包」安装，不会切换当前主题。</p>
+          </div>
           <a
             v-if="defaultThemeDownloadUrl"
             :href="defaultThemeDownloadUrl"
-            target="_blank"
+            :download="theme.hasDefaultThemeArchive.value ? `${PRODUCT.defaultStyle}.zip` : undefined"
+            :target="theme.hasDefaultThemeArchive.value ? undefined : '_blank'"
             rel="noopener noreferrer"
-            class="reader-text-trigger is-primary"
-            style="text-decoration: none"
+            class="ui-text-trigger is-primary"
           >
-            <UiIcon name="github" :size="15" />
-            <span>下载默认主题包（WinUI3）</span>
-            <UiIcon name="external-link" :size="13" />
+            下载完整 {{ PRODUCT.defaultStyleName }} 主题包
+            <UiIcon v-if="!theme.hasDefaultThemeArchive.value" name="external-link" :size="13" />
           </a>
         </UiCard>
 
-        <div v-else class="appearance-grid-2">
-          <UiCard
-            v-for="pack in theme.stylePacks.value"
-            :key="pack.id"
-            role="button"
-            tabindex="0"
-            shape="lg"
-            interactive
-            :selected="theme.surfaceStyle.value === pack.id"
-            :elevation="theme.surfaceStyle.value === pack.id ? 'none' : 'low'"
-            class="appearance-option appearance-option--compact"
-            @click="
-              confirmingRemovePackId = null;
-              theme.setSurfaceStyle(pack.id);
-            "
-            @keydown.enter.prevent="theme.setSurfaceStyle(pack.id)"
-            @keydown.space.prevent="theme.setSurfaceStyle(pack.id)"
-          >
-            <div class="conversation-card-head">
+        <div
+          v-if="theme.stylePacks.value.length"
+          class="appearance-grid-2 theme-pack-grid"
+          aria-live="polite"
+          aria-relevant="additions removals"
+        >
+          <div v-for="pack in theme.stylePacks.value" :key="pack.id" class="theme-pack-row">
+            <UiCard
+              as="button"
+              shape="lg"
+              interactive
+              :selected="theme.surfaceStyle.value === pack.id"
+              :aria-pressed="theme.surfaceStyle.value === pack.id"
+              :elevation="theme.surfaceStyle.value === pack.id ? 'none' : 'low'"
+              class="appearance-option appearance-option--compact"
+              @click="theme.setSurfaceStyle(pack.id)"
+            >
               <span class="theme-title-group">
                 <img
                   v-if="pack.hasPreview && pack.packId"
@@ -453,29 +439,20 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
                   class="theme-preview-thumb"
                   aria-hidden="true"
                 />
-                <strong style="font-size: 14.5px">{{ pack.name }}</strong>
+                <strong>{{ pack.name }}</strong>
+                <UiIcon v-if="theme.surfaceStyle.value === pack.id" name="check" :size="17" />
               </span>
-              <span class="theme-card-actions">
-                <UiButton
-                  v-if="pack.origin === 'user' && pack.packId"
-                  variant="ghost"
-                  tone="danger"
-                  class="theme-remove-trigger"
-                  :disabled="actionBusy"
-                  @click.stop="handleRemovePack(pack.packId)"
-                >
-                  {{
-                    confirmingRemovePackId === pack.packId ? "确认移除？" : "移除"
-                  }}
-                </UiButton>
-                <UiIcon
-                  v-if="theme.surfaceStyle.value === pack.id"
-                  name="check"
-                  :size="17"
-                />
-              </span>
-            </div>
-          </UiCard>
+            </UiCard>
+            <UiButton
+              v-if="pack.packId"
+              variant="ghost"
+              tone="danger"
+              class="theme-remove-trigger"
+              :aria-label="`卸载 ${pack.name}`"
+              :disabled="actionBusy"
+              @click="confirmingRemovePackId = pack.packId"
+            >卸载</UiButton>
+          </div>
         </div>
 
         <div
@@ -517,13 +494,9 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
             tone="danger"
             class="theme-remove-trigger"
             :disabled="actionBusy"
-            @click="handleRemovePack(activeRemovableSchemePackId)"
+            @click="confirmingRemovePackId = activeRemovableSchemePackId"
           >
-            {{
-              confirmingRemovePackId === activeRemovableSchemePackId
-                ? "确认移除？"
-                : "移除此配色"
-            }}
+            卸载此配色
           </UiButton>
         </div>
       </section>
@@ -687,6 +660,19 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
         恢复默认外观
       </UiButton>
     </template>
+
+    <UiDialog
+      :open="Boolean(pendingRemoval)"
+      variant="confirm"
+      :title="`卸载「${pendingRemoval?.name ?? ''}」？`"
+      :confirm-action="{ label: '确认卸载', danger: true }"
+      prefer-cancel
+      :busy="actionBusy"
+      @confirm="handleRemovePack"
+      @close="confirmingRemovePackId = null"
+    >
+      <p>{{ removingCurrent ? "卸载后恢复默认蓝色。" : "当前外观不会改变。" }}可随时重新导入。</p>
+    </UiDialog>
 
     <RestartConfirmDialog
       :open="confirmState.open"

@@ -3,15 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost } from "../support/builtin-plugins";
 import { validatePluginManifest } from "../../core/plugin-manifest";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import {
   resolveClientConnectionStatus,
   type ResolveClientStateInput,
 } from "../../server/services/client-connection-state";
-import { ContextMailbox } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox } from "../../core/mailbox-engine";
 import * as hookConfigModule from "../../server/services/hook-config";
 import { enrichMailboxItems } from "../../server/services/mailbox-view";
 import { McpConfigStore } from "../../server/services/mcp-config";
@@ -280,7 +279,7 @@ test("契约净空 2：插件包与来源能力移除 capabilities 模糊联合�
   );
 
   const dataDir = makeTempDir(t, "roamer-stage2-registry-");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir });
+  const registry = new SourcePluginRegistry([], { dataDir });
   t.after(() => registry.pluginHost.dispose());
   const statusRes = registry.getStatusResponse();
   for (const src of statusRes.sources) {
@@ -401,7 +400,7 @@ test("契约净空 3：StandbyRegistry 独立内存驻留零写盘，StoredColla
   }
 
   // 接口视图层 enrichMailboxItems 正常派生 CollabTaskView 字段
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir });
+  const registry = new SourcePluginRegistry([], { dataDir });
   t.after(() => registry.pluginHost.dispose());
   const queuedItem = await mailbox.enqueue(
     {

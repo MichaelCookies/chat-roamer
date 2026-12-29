@@ -1,3 +1,5 @@
+import { runProtocolSession } from "./cli-protocol-session";
+import type { ProtocolPlan } from "../shared/cli-protocol";
 import { CliOutputReader, cliErrorSummary, safeCliSummary } from "./cli-output";
 export { extractConversationIdFromLine } from "./cli-output";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -6,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ContextMail, Harness } from "../shared/types";
 import { ExecutionInterrupted, mailText } from "./mailbox-engine";
-import { builtinHost, type PluginHost } from "./plugin-host";
+import type { PluginHost } from "./plugin-host";
 import type { CliSpec, CliWindowsNpmNativeSpec, WindowsNativeArch } from "./plugin-manifest";
 import type { CliQueryRequest, CliQueryResult, CreateCliPlan, WakeCliPlan } from "./plugin-toolbox";
 
@@ -322,8 +324,8 @@ function findFallbackCli(
 
 export function resolveCliCommand(
   source: Harness,
-  pathOrOpts?: string | ResolveCliOptions,
-  host = builtinHost,
+  pathOrOpts: string | ResolveCliOptions | undefined,
+  host: PluginHost,
 ): ResolvedCli | undefined {
   const spec = host.manifest(source)?.cli;
   if (!spec || !host.hasPermission(source, "spawn_cli")) return undefined;
@@ -365,7 +367,7 @@ export function resolveCliCommand(
   });
 }
 
-export function availableCli(host = builtinHost): Record<string, boolean> {
+export function availableCli(host: PluginHost): Record<string, boolean> {
   return Object.fromEntries(host.collaborators().map(({id}) => [id, Boolean(resolveCliCommand(id, undefined, host))]));
 }
 
@@ -373,7 +375,7 @@ export async function buildCliLaunchArgs(
   source: Harness,
   conversationId: string,
   text: string,
-  host = builtinHost,
+  host: PluginHost,
   modelConfig?: { targetModel?: string; targetEffort?: string; targetServiceTier?: string },
 ) {
   const plan = await host.invoke<WakeCliPlan>(source, "buildWakePlan", {
@@ -400,7 +402,7 @@ export async function buildCliCreatePlan(
     targetEffort?: string;
     targetServiceTier?: string;
   },
-  host = builtinHost,
+  host: PluginHost,
 ): Promise<CreateCliPlan> {
   const plan = await host.invoke<CreateCliPlan>(source, "buildCreatePlan", input);
   if (!plan || plan.commandKey !== host.manifest(source)?.cli?.commandKey || !host.hasPermission(source, "spawn_cli") ||
@@ -432,7 +434,7 @@ function killChildProcessTree(child: ReturnType<typeof spawn>) {
 
 export async function executeCliQuery(
   req: CliQueryRequest,
-  host = builtinHost,
+  host: PluginHost,
 ): Promise<CliQueryResult> {
   const plugin = host.collaborators().find(
     (entry) => entry.cli?.commandKey === req.commandKey && host.hasPermission(entry.id, "spawn_cli"),
@@ -573,7 +575,7 @@ export async function executeCliQuery(
 export function formatCliExitError(
   code: number | null,
   rawStderr: string,
-  rules = builtinHost.collaborators().flatMap(p => p.cli?.errors ?? []),
+  rules: CliSpec["errors"] = [],
   mode: "create" | "resume" = "resume",
 ): string {
   // 进程层无法确认信箱是否写盘，任务的可操作状态由信箱结算结果决定。
@@ -595,6 +597,7 @@ export class TaskCancelledByUserError extends Error {
 }
 
 export interface CliRunOptions {
+  protocolChannel?: string;
   cwd?: string;
   extraEnv?: Record<string, string>;
   signal?: AbortSignal;
@@ -607,7 +610,7 @@ export interface CliRunOptions {
   activityPollMs?: number;
   /** 外部会话活跃时间戳探测（用于静默等待工具/写盘时续命空闲计时器） */
   probeActivityTimestamp?: () => Promise<number | null>;
-  host?: PluginHost;
+  host: PluginHost;
   onConversationId?: (id: string) => void;
 }
 
@@ -635,7 +638,7 @@ export class CliSupervisor {
     return true;
   }
 
-  async run(item: ContextMail, options: CliRunOptions = {}) {
+  async run(item: ContextMail, options: CliRunOptions) {
     if (this.controller.signal.aborted) throw new Error("服务正在退出，任务已保留");
     const taskCtrl = new AbortController();
     this.taskControllers.set(item.id, taskCtrl);
@@ -660,11 +663,11 @@ export class CliSupervisor {
   }
 }
 
-export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
+export async function runCli(item: ContextMail, options: CliRunOptions) {
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
   const id = item.targetConversationId;
   if (!id || !/^[a-z0-9][a-z0-9_.-]{0,199}$/i.test(id)) throw new Error("CLI 续跑需要有效会话 ID");
-  const host = options.host ?? builtinHost;
+  const { host } = options;
   const resolved = resolveCliCommand(item.targetSource, undefined, host);
   if (!resolved) throw new Error(`未检测到 ${item.targetSource} CLI`);
   const text = mailText(item);
@@ -694,14 +697,14 @@ export async function runCli(item: ContextMail, options: CliRunOptions = {}) {
     env: mergedEnv,
     cwd,
     stdinText,
-    errors,
+    errors: errors ?? host.manifest(item.targetSource)?.cli?.errors,
     options,
   });
 }
 
-export async function runCliCreate(item: ContextMail, options: CliRunOptions = {}) {
+export async function runCliCreate(item: ContextMail, options: CliRunOptions) {
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
-  const host = options.host ?? builtinHost;
+  const { host } = options;
   const resolved = resolveCliCommand(item.targetSource, undefined, host);
   if (!resolved) throw new Error(`未检测到 ${item.targetSource} CLI`);
   const candidateCwd = options?.cwd || item.targetCwd;
@@ -714,19 +717,25 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
     }
     if (!cwd) throw new Error("目标工作区路径不是目录");
   }
-  const text = mailText(item);
-  const plan = await buildCliCreatePlan(item.targetSource, {
-    text,
-    cwd,
-    targetModel: item.targetModel,
-    targetEffort: item.targetEffort,
-    targetServiceTier: item.targetServiceTier,
-  }, host);
+  const input = {
+    text: mailText(item), cwd, targetModel: item.targetModel,
+    targetEffort: item.targetEffort, targetServiceTier: item.targetServiceTier,
+  };
+  const mergedEnv = options.extraEnv ? { ...(resolved.env ?? process.env), ...options.extraEnv } : resolved.env;
+  if (options.protocolChannel) {
+    const source = item.targetSource;
+    const channel = host.capabilities(source).channels?.find(ch => ch.id === options.protocolChannel);
+    if (!cwd || !channel?.supportsCreate || channel.createTransport !== "stdio-rpc") throw new Error("未授权的协议通道");
+    const plan = await host.invoke<ProtocolPlan>(source, "buildNativeCreatePlan", { ...input, channelId: channel.id });
+    return runProtocolSession(plan, {
+      ...options, source, ...resolved, cwd, env: mergedEnv,
+      idleTimeoutMs: options.idleTimeoutMs ?? DEFAULT_CLI_IDLE_TIMEOUT_MS,
+      hardTimeoutMs: options.hardTimeoutMs ?? DEFAULT_CLI_HARD_TIMEOUT_MS,
+      cancelled: () => new TaskCancelledByUserError(), killTree: killChildProcessTree,
+    });
+  }
+  const plan = await buildCliCreatePlan(item.targetSource, input, host);
   if (options.signal?.aborted) throw new Error("服务正在退出，任务已保留");
-  const mergedEnv =
-    options.extraEnv && Object.keys(options.extraEnv).length > 0
-      ? { ...(resolved.env ?? process.env), ...options.extraEnv }
-      : resolved.env;
   await executeCliProcess({
     mode: "create",
     preallocatedConversationId: plan.preallocatedConversationId,
@@ -735,7 +744,7 @@ export async function runCliCreate(item: ContextMail, options: CliRunOptions = {
     env: mergedEnv,
     cwd,
     stdinText: plan.stdinText,
-    errors: plan.errors,
+    errors: plan.errors ?? host.manifest(item.targetSource)?.cli?.errors,
     outputParse: plan.preallocatedConversationId ? undefined : plan.outputParse,
     options,
   });

@@ -539,9 +539,9 @@ const readPermDisabled = computed(
       </UiDisclosure>
     </template>
 
-    <div v-if="pkg.origin === 'external'" class="plugin-card-actions">
+    <div class="plugin-card-actions">
       <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
-        {{ pkg.author ? `作者 ${pkg.author}` : (pkg.sourceSpec || "外部扩展插件") }}
+        {{ pkg.author ? `作者 ${pkg.author}` : (pkg.sourceSpec || (pkg.origin === "builtin" ? "预装插件" : "外部扩展插件")) }}
       </span>
       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
         <UiButton

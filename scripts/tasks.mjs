@@ -205,7 +205,7 @@ if (task === "build:plugins") {
   await buildPlugins(targetDistDir, { version: product.version, bundledPlugins: product.bundledPlugins });
   console.log(`Built ${targetDistDir}/plugins`);
 } else if (task === "build:themes") {
-  const hasTargetProfile = Boolean(cliOpts.profile || cliOpts.outDir);
+  const hasTargetProfile = Boolean(cliOpts.profile || cliOpts.configPath || cliOpts.outDir);
   const targetDistDir = hasTargetProfile ? buildPaths.distDir : "dist";
   if (cliOpts.cleanAll) {
     applyBuildCleanup(root, resolveBuildPaths(root), { cleanAll: true });

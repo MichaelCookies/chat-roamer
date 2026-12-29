@@ -1,0 +1,15 @@
+{
+  "craft": { "dialogLayout": "choice-confirm" },
+  "ui": {
+    "shared": {
+      "--ui-confirm-radius": "17px",
+      "--ui-menu-item-min-height": "38px",
+      "--ui-btn-radius": "7px",
+      "--ui-card-radius-xl": "13px",
+      "--ui-segmented-radius": "11px"
+    },
+    "light": { "--ui-card-bg": "#FCFAF6" },
+    "dark": { "--ui-card-bg": "#202329" }
+  },
+  "capabilities": { "pointLight": false, "menuIndicator": "bar" }
+}

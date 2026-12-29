@@ -1,4 +1,7 @@
 export const THEME_CAPABILITY_CONTRACT = {
+  pointLight: { attr: "data-point-light", values: ["false", "true"] },
+  menuIndicator: { attr: "data-menu-indicator", values: ["bar", "check"] },
+  cardHover: { attr: "data-card-hover", values: ["overlay", "surface"] },
   surfaceMaterial: { attr: "data-surface-material", values: ["mica", "tonal", "flat", "immersive"] },
   controlChrome: { attr: "data-control-chrome", values: ["fluent", "md3"] },
   navChrome: { attr: "data-nav-chrome", values: ["rail-compact", "rail-pill"] },
@@ -14,6 +17,9 @@ export type ThemeCapabilityAttrName = (typeof THEME_CAPABILITY_CONTRACT)[ThemeCa
 export type ThemeCapabilityAttrs = Record<ThemeCapabilityAttrName, string>;
 
 export const THEME_CAPABILITY_ATTR_MAP: Readonly<Record<ThemeCapabilityAttrName, readonly string[]>> = {
+  "data-point-light": THEME_CAPABILITY_CONTRACT.pointLight.values,
+  "data-menu-indicator": THEME_CAPABILITY_CONTRACT.menuIndicator.values,
+  "data-card-hover": THEME_CAPABILITY_CONTRACT.cardHover.values,
   "data-surface-material": THEME_CAPABILITY_CONTRACT.surfaceMaterial.values,
   "data-control-chrome": THEME_CAPABILITY_CONTRACT.controlChrome.values,
   "data-nav-chrome": THEME_CAPABILITY_CONTRACT.navChrome.values,
@@ -102,7 +108,27 @@ export const CRAFT_COLOR_CSS_KEY: Readonly<Record<(typeof THEME_CRAFT_COLOR_KEYS
   headerSurface: "--craft-header-surface",
 };
 
+// 已迁移的组件只依赖中立系统令牌；其余组件仍从同一批值读取旧名称。
+export const SYSTEM_SHARED_ROLES = [
+  "backdrop-blur", "shadow-dialog", "shadow-menu",
+  "motion-effect-default", "motion-effect-default-duration", "motion-menu-easing",
+  "motion-menu-duration", "motion-menu-distance", "motion-menu-scale",
+  "motion-menu-exit-distance", "motion-menu-exit-scale", "motion-panel-easing",
+  "motion-panel-duration", "motion-panel-distance", "motion-panel-scale",
+  "motion-panel-exit-scale", "motion-exit-easing", "motion-exit-fast-duration", "motion-exit-default-duration",
+  "weight-label", "border-width", "control-radius", "flyout-radius", "card-opacity",
+  "shape-xs", "shape-sm", "shape-md", "shape-lg", "shape-xl", "shape-pill-btn", "shape-full",
+  "state-hover-opacity", "state-focus-opacity", "state-pressed-opacity",
+  "motion-effect-fast", "motion-effect-fast-duration", "motion-spatial-default", "motion-spatial-default-duration",
+] as const;
+export const SYSTEM_COLOR_KEYS = [
+  ...MD3_COLOR_ROLE_KEYS.map(role => `--sys-${role}`),
+  "--sys-menu-surface",
+  "--sys-card-selected-border",
+];
+
 export const TIER2_CORE_SHARED_VARS = [
+  ...SYSTEM_SHARED_ROLES.map(role => `--sys-${role}`),
   "--app-font",
   "--app-body-size",
   "--app-width",
@@ -169,6 +195,7 @@ export const TIER2_CORE_SHARED_VARS = [
 ] as const;
 
 export const TIER2_CORE_MODE_VARS = [
+  ...SYSTEM_COLOR_KEYS,
   ...MD3_COLOR_ROLE_KEYS.map((k) => `--m3-${k}`),
   ...THEME_CRAFT_COLOR_KEYS.map((k) => CRAFT_COLOR_CSS_KEY[k]),
   "--m3-atmosphere-bg",
@@ -181,6 +208,8 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-flyout-backdrop",
   "--ui-flyout-split-inner-radius",
   "--ui-menu-check-display",
+  "--ui-select-trigger-height",
+  "--ui-select-trigger-border",
   "--ui-menu-item-min-height",
   "--ui-menu-item-padding",
   "--ui-menu-item-radius",
@@ -198,7 +227,10 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-btn-sm-min-height",
   "--ui-dock-btn-height",
   "--ui-btn-sm-padding-x",
+  "--ui-btn-fab-radius",
+  "--ui-btn-fab-active-radius",
   "--ui-btn-radius",
+  "--ui-btn-toolbar-radius",
   "--ui-btn-weight",
   "--ui-btn-filled-border",
   "--ui-btn-filled-border-bottom",
@@ -280,6 +312,16 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-radio-checked-border-width",
   "--ui-radio-checked-bg",
   "--ui-radio-dot-display",
+  "--ui-dialog-title-size",
+  "--ui-confirm-width",
+  "--ui-confirm-border",
+  "--ui-confirm-content-padding",
+  "--ui-confirm-gap",
+  "--ui-confirm-title-size",
+  "--ui-confirm-title-weight",
+  "--ui-confirm-actions-padding",
+  "--ui-confirm-actions-border",
+  "--ui-confirm-radius",
   "--ui-dialog-radius",
   "--ui-dialog-border",
   "--ui-dialog-backdrop-bg",
@@ -301,6 +343,7 @@ export const UI_CONTRACT_SHARED_VARS = [
 ] as const;
 
 export const UI_CONTRACT_MODE_VARS = [
+  "--ui-select-trigger-bg",
   "--ui-flyout-bg",
   "--ui-flyout-border-color",
   "--ui-flyout-border-width",
@@ -326,6 +369,8 @@ export const UI_CONTRACT_MODE_VARS = [
   "--ui-selectable-bg",
   "--ui-selectable-hover-bg",
   "--ui-selectable-selected-bg",
+  "--ui-confirm-bg",
+  "--ui-confirm-actions-bg",
   "--ui-dialog-bg",
   "--ui-disclosure-border",
   "--ui-alert-info-bg",
@@ -510,7 +555,7 @@ export function validateCssVarReferences(
       ];
   const redeclCheckSource = styleBlocks.join("\n");
 
-  const redeclRe = /(?:^|[\s;{])(--ui-[A-Za-z0-9_-]+)\s*:/gm;
+  const redeclRe = /(?:^|[\s;{])(--(?:ui|sys)-[A-Za-z0-9_-]+)\s*:/gm;
   const redeclHit = redeclRe.exec(redeclCheckSource);
   if (redeclHit) {
     throw new ThemeContractError(

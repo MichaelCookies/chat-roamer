@@ -426,7 +426,10 @@ function mergeCraftTokens(
 
 export function createStylePackTemplate(
   styleId: SurfaceStyleId,
-  meta?: Partial<Pick<StylePackPackage, "name" | "description" | "defaultThemeId" | "colorSystem" | "origin" | "packId" | "hasPreview" | "author" | "version" | "order" | "revision">> & {
+  meta?: Partial<Pick<StylePackPackage,
+    "name" | "description" | "defaultThemeId" | "colorSystem" | "origin" | "packId" | "hasPreview" |
+    "author" | "version" | "order" | "revision" | "ui" | "capabilities"
+  >> & {
     craft?: CraftSeedSpec;
     shape?: Partial<Md3ShapeScale>;
     state?: Partial<Md3StateTokens>;
@@ -458,6 +461,8 @@ export function createStylePackTemplate(
       ...(meta?.craft ?? {}),
       surfaceStyle: styleId,
     },
+    ui: meta?.ui,
+    capabilities: meta?.capabilities,
     shape: { ...base.shape, ...(meta?.shape ?? {}) },
     state: { ...base.state, ...(meta?.state ?? {}) },
     elevation: { ...base.elevation, ...(meta?.elevation ?? {}) },
@@ -535,6 +540,8 @@ export function compileSchemeAgainstStylePack(
       light: [light.primary, light.secondary, light.tertiary],
       dark: [dark.primary, dark.secondary, dark.tertiary],
     },
+    ui: stylePack.ui,
+    capabilities: stylePack.capabilities,
     craft: mergeCraftTokens(stylePack.craft, derivedCraft, stylePack.craft, stylePack.id),
     shape: { ...stylePack.shape },
     state: { ...stylePack.state },
@@ -545,22 +552,23 @@ export function compileSchemeAgainstStylePack(
   };
 }
 
+export const DEFAULT_BLUE_SEED = {
+  name: "默认蓝",
+  description: "",
+  family: "indigo",
+  seed: "#0078D4",
+  secondarySeed: "#0F6CBD",
+  tertiarySeed: "#038387",
+  overrides: {
+    light: { primary: "#0067C0", "on-primary": "#FFFFFF" },
+    dark: { primary: "#60CDFF", "on-primary": "#00273D" },
+  },
+} satisfies Omit<ColorSchemeSeedSpec, "id" | "targetStyle">;
+
 export const FRAMEWORK_DEFAULT_COLOR_SEEDS: ReadonlyArray<
   Omit<ColorSchemeSeedSpec, "id" | "targetStyle"> & { suffix: string }
 > = [
-  {
-    suffix: "default",
-    name: "默认蓝",
-    description: "",
-    family: "indigo",
-    seed: "#0078D4",
-    secondarySeed: "#0F6CBD",
-    tertiarySeed: "#038387",
-    overrides: {
-      light: { primary: "#0067C0", "on-primary": "#FFFFFF" },
-      dark: { primary: "#60CDFF", "on-primary": "#00273D" },
-    },
-  },
+  { suffix: "default", ...DEFAULT_BLUE_SEED },
   {
     suffix: "teal",
     name: "海沫青",
@@ -618,7 +626,7 @@ export function defineMd3eTheme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
   const stylePack = createStylePackTemplate(styleId, {
     origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
     revision: spec.revision,
-    craft: { ...styleDefaults("material-you", "md3").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
+    craft: { ...styleDefaults(styleId, "md3").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
     shape: spec.shape,
     state: spec.state,
     elevation: spec.elevation,
@@ -654,7 +662,7 @@ export function defineFluent2Theme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
   const stylePack = createStylePackTemplate(styleId, {
     origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
     revision: spec.revision,
-    craft: { ...styleDefaults("winui3", "fluent").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
+    craft: { ...styleDefaults(styleId, "fluent").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
     shape: spec.shape,
     state: spec.state,
     elevation: spec.elevation,

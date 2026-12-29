@@ -36,6 +36,7 @@ export interface ProductConfig {
   bundledPlugins?: string[];
   bundledThemes?: string[];
   defaultStyle?: string;
+  defaultStyleName?: string;
   defaultThemeId?: string;
 }
 
@@ -51,6 +52,9 @@ export const DEFAULT_PRODUCT_CONFIG: ProductConfig = {
   copyrightYear: "2026",
   version: "2.0.0-beta1",
   logo: "public/logo.svg",
+  defaultStyle: "winui3",
+  defaultStyleName: "WinUI3",
+  defaultThemeId: "winui-blue",
   repositoryUrl: "https://github.com/MichaelCookies/chat-roamer",
 };
 
@@ -76,6 +80,16 @@ export function getProductConfig(): ProductConfig {
 }
 
 export const PRODUCT: ProductConfig = getProductConfig();
+
+// 裸发行版不携带主题文件；由发行配置指定直链，或从同版本发布附件下载。
+export function resolveDefaultThemeDownload(product: ProductConfig = getProductConfig()): string {
+  const custom = product.themeRepositoryUrl?.trim();
+  if (custom) return custom;
+  const repo = product.repositoryUrl.trim().replace(/\/+$/, "");
+  const id = product.defaultStyle;
+  if (!id || !/^https:\/\/github\.com\/[^/]+\/[^/]+$/i.test(repo)) return "";
+  return `${repo}/releases/download/v${encodeURIComponent(product.version)}/${encodeURIComponent(id)}.zip`;
+}
 
 export function formatProductCopyright(product: ProductConfig = getProductConfig()): string {
   return `©${product.author}, ${product.copyrightYear}`;

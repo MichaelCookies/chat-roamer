@@ -6,7 +6,6 @@ import test, { type TestContext } from "node:test";
 import { PluginHost } from "../../core/plugin-host";
 import { validatePluginManifest } from "../../core/plugin-manifest";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { PackageSource } from "../../server/providers/package-source";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import {
@@ -40,7 +39,7 @@ function makeTempDir(t: TestContext, prefix: string): string {
 
 test("插件声明式工作台排布契约（workbench）：四源差异化正向闭环与越权/逃生口负向拦截", (t) => {
   const dataDir = makeTempDir(t, "wb-contract-");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir });
+  const registry = new SourcePluginRegistry([], { dataDir });
   t.after(() => registry.pluginHost.dispose());
 
   const byId = new Map(registry.listPlugins().map((s) => [s.id, s.workbench]));

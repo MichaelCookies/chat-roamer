@@ -15,7 +15,7 @@ import type {
   MailboxView,
 } from "../../shared/types";
 import { CliSupervisor, TaskCancelledByUserError } from "../../core/cli-supervisor";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost } from "../support/builtin-plugins";
 import {
   clearProcessSnapshotCache,
   probeAllClientProcessSnapshots,
@@ -23,10 +23,9 @@ import {
 } from "../../server/services/client-process";
 import { evaluateSingleSession } from "../../server/services/mcp-session-tracker";
 import { startArchiveServerAsync } from "../../server/index";
-import { ContextMailbox } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox } from "../../core/mailbox-engine";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
 
@@ -48,7 +47,7 @@ function createIsolatedV2Fixture(prefix: string) {
   fs.writeFileSync(path.join(clientDistDir, "index.html"), "<!doctype html><title>test</title>", "utf8");
   fs.writeFileSync(stdioEntryPath, "// fake mcp entry\n", "utf8");
   fs.writeFileSync(hookBridgePath, "// fake hook bridge\n", "utf8");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: {
       HOME: homeDir,
       USERPROFILE: homeDir,
@@ -316,7 +315,7 @@ test("v2.0 进程探测异常保真（unknown）、僵尸桥接 410 吊销、锁
   assert.equal(codexSnap.state, "unknown");
   assert.equal(codexSnap.errorCode, "timeout");
 
-  const mailbox = new ContextMailbox(fx.dataDir);
+  const mailbox = new ContextMailbox(fx.dataDir, fx.registry.pluginHost);
   const mcpStore = new McpConfigStore(fx.dataDir);
   await mcpStore.updateConfig({
     enabled: true,
@@ -644,7 +643,7 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
     });
   });
 
-  const mailbox = new ContextMailbox(fx.dataDir);
+  const mailbox = new ContextMailbox(fx.dataDir, fx.registry.pluginHost);
   const mcpStore = new McpConfigStore(fx.dataDir);
   await mcpStore.updateConfig({
     enabled: true,
@@ -675,7 +674,7 @@ test("v2.0 CLI 任务全生命周期可控性：新建双阶段流转、后台�
         content: "请执行长耗时审计",
       },
       "mcp",
-      (mail, onConversationId) => supervisor.run(mail, { onConversationId }),
+      (mail, onConversationId) => supervisor.run(mail, { host: fx.registry.pluginHost, onConversationId }),
       4_000,
     );
     assert.equal(started.conversationId, emittedConvId);

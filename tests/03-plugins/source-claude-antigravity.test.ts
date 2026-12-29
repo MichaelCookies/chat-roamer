@@ -15,7 +15,7 @@ import {
 } from "../../plugins/claude/parser";
 import { LocalMetaStore } from "../../server/meta-store";
 import { AntigravityArchiveInstance } from "../support/reader-fixtures";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { BUILTIN_SOURCE_PLUGINS } from "../support/builtin-plugins";
 import { ClaudeArchiveInstance } from "../support/reader-fixtures";
 
 const require = createRequire(import.meta.url);

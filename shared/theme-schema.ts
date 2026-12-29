@@ -1,3 +1,5 @@
+import { assertAllowedKeys, assertPlainObject, assertThemeSchemaVersion } from "./theme-fields";
+import { validateCapabilities, validateUi } from "./theme-ui";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
 import {
   compileSchemeAgainstStylePack,
@@ -20,9 +22,7 @@ import {
   SAFE_FAMILY_RE,
   SAFE_ID_RE,
   STYLE_PACK_TOP_KEYS,
-  assertAllowedKeys,
   assertFiniteRange,
-  assertPlainObject,
   assertSafeString,
   validateCraft,
   validateElevation,
@@ -155,9 +155,7 @@ export function compileDeclarativeThemePack(
   options: CompileThemePackOptions = {},
 ): CompiledDeclarativeThemePack {
   const obj = assertPlainObject(raw, "theme.json");
-  if (obj.schemaVersion !== 1) {
-    throw new Error("theme.json 仅支持 schemaVersion: 1");
-  }
+  assertThemeSchemaVersion(obj.schemaVersion);
   const kind = obj.kind;
   if (kind !== "color-scheme" && kind !== "style-pack") {
     throw new Error('theme.json 的 kind 仅支持 "color-scheme" 或 "style-pack"');
@@ -172,7 +170,7 @@ export function compileDeclarativeThemePack(
     throw new Error(`主题 ID "${id}" 格式无效`);
   }
   if (options.forbidIds?.has(id)) {
-    throw new Error(`主题 ID "${id}" 与内置主题冲突，请使用独立标识`);
+    throw new Error(`主题 ID "${id}" 与其他已安装主题冲突，请使用独立标识`);
   }
 
   const name = assertSafeString(obj.name, "name", 64);
@@ -267,6 +265,18 @@ export function compileDeclarativeThemePack(
     (rawColorSystem as StyleColorSystemMode | undefined) ??
     (hasSchemesArray || hasTopSeed ? "custom" : "default");
 
+  const ui = validateUi(obj.ui);
+  const capabilities = validateCapabilities(obj.capabilities);
+  // v1 也曾有早期试用包；旧格式只接受当时可用的控件，不自动获得新增令牌的写入权。
+  if (obj.schemaVersion === 1) {
+    const legacyControl = /^--ui-(?:btn|dock-btn|card|selectable|segmented)-/;
+    const hasNewTokens = ui && [ui.shared, ui.light, ui.dark].some(map =>
+      Object.keys(map).some(key => !legacyControl.test(key)),
+    );
+    if (hasNewTokens || capabilities?.menuIndicator !== undefined) {
+      throw new Error("此主题包声明的格式版本过低，请使用新版格式重新打包。");
+    }
+  }
   const craft = validateCraft(obj.craft, explicitTargetStyle);
   const shape = validateShape(obj.shape);
   const state = validateState(obj.state);
@@ -291,6 +301,12 @@ export function compileDeclarativeThemePack(
       ...basePack,
       revision,
       origin,
+      ui: ui ? {
+        shared: { ...basePack.ui?.shared, ...ui.shared },
+        light: { ...basePack.ui?.light, ...ui.light },
+        dark: { ...basePack.ui?.dark, ...ui.dark },
+      } : basePack.ui,
+      capabilities: { ...basePack.capabilities, ...capabilities },
       craft: { ...basePack.craft, ...(craft ?? {}), surfaceStyle: explicitTargetStyle },
       shape: { ...basePack.shape, ...(shape ?? {}) },
       state: { ...basePack.state, ...(state ?? {}) },
@@ -351,6 +367,8 @@ export function compileDeclarativeThemePack(
     version,
     order,
     revision,
+    ui,
+    capabilities,
     craft,
     shape,
     state,
@@ -371,7 +389,7 @@ export function compileDeclarativeThemePack(
       assertAllowedKeys(itemObj, BUNDLED_SCHEME_KEYS, `schemes[${idx}]`);
       const seedSpec = parseColorSeedFields(itemObj, `${id}-scheme-${idx + 1}`, `schemes[${idx}]`);
       if (options.forbidIds?.has(seedSpec.id)) {
-        throw new Error(`配色 ID "${seedSpec.id}" 与内置主题冲突`);
+        throw new Error(`配色 ID "${seedSpec.id}" 与其他已安装主题冲突`);
       }
       if (seenIds.has(seedSpec.id)) {
         throw new Error(`schemes 中存在重复 ID：${seedSpec.id}`);

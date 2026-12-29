@@ -154,7 +154,7 @@ const showReferenceSplit = computed(
 function openExclusiveModal(target: ExclusiveGlobalModal | null) {
   tourSteps.value = [];
   if (typeof document !== "undefined") {
-    for (const dlg of document.querySelectorAll<HTMLDialogElement>("dialog.md3e-dialog[open]")) {
+    for (const dlg of document.querySelectorAll<HTMLDialogElement>("dialog.ui-dialog[open]")) {
       dlg.classList.add("is-instant-close");
       dlg.close();
     }

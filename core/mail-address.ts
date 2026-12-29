@@ -1,9 +1,9 @@
 import path from "node:path";
-import { builtinHost } from "./plugin-host";
+import type { PluginHost } from "./plugin-host";
 import { stripVerbatimPrefix } from "../shared/text-utils";
 import type { ContextMail, Harness, MailReference, MailTarget } from "../shared/types";
 
-export function harness(raw: unknown, host = builtinHost): Harness {
+export function harness(raw: unknown, host: PluginHost): Harness {
   if (typeof raw === "string" && host.isEnabled(raw) && host.manifest(raw)?.sourceCapabilities?.supportsCollaboration) return raw;
   throw new Error("不支持的目标客户端");
 }
@@ -24,7 +24,7 @@ export function normalizeCwd(raw: unknown): string {
   return path.posix.normalize(cwd).replace(/\/$/, "") || "/";
 }
 
-export function mailTarget(input: Record<string, unknown>, receiving = false, host = builtinHost): MailTarget {
+export function mailTarget(input: Record<string, unknown>, receiving = false, host: PluginHost): MailTarget {
   const targetSource = harness(input.targetSource, host);
   const prefixes = host.manifest(targetSource)?.sourceCapabilities?.deepLinkPrefixes ?? [];
   const raw = input.targetConversationId;
@@ -129,7 +129,7 @@ export function safeModelId(raw: unknown): string | undefined {
 
 export function normalizeMailLaunchFields(
   input: Record<string, unknown>,
-  host = builtinHost,
+  host: PluginHost,
 ): {
   targetModel?: string;
   targetEffort?: string;

@@ -2,7 +2,6 @@
 import { computed, inject } from "vue";
 import type { ActiveTaskProbe } from "../../shared/types";
 import { useSourcesStore } from "../stores/sources";
-import { useTheme } from "../theme/plugin";
 import { UiButton, UiCard, UiDialog, UiIcon } from "./ui";
 
 const props = defineProps<{
@@ -16,13 +15,8 @@ const emit = defineEmits<{
   confirm: [];
 }>();
 
-const theme = useTheme();
 const sources = useSourcesStore();
 const openQueueDialog = inject<() => void>("openQueueDialog", () => {});
-
-const dialogLayout = computed(
-  () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
-);
 
 const visibleRunning = computed(() =>
   (props.probe?.runningConversations ?? []).slice(0, 2).map((item) => ({
@@ -62,6 +56,10 @@ function handleInspectQueue() {
     variant="confirm"
     :open="open"
     title="仍有活跃任务正在执行"
+    :confirm-action="{ label: '中断并重启', danger: true }"
+    prefer-cancel
+    cancel-label="暂不重启"
+    @confirm="emit('confirm')"
     @close="emit('cancel')"
   >
     <p class="active-task-confirm-desc">
@@ -88,14 +86,14 @@ function handleInspectQueue() {
 
       <div
         v-if="extraRunningCount > 0"
-        class="active-task-summary-more md3e-tabular"
+        class="active-task-summary-more ui-tabular"
       >
         另有 {{ extraRunningCount }} 个对话正在生成回复
       </div>
 
       <div
         v-if="probe.pendingQueueCount > 0"
-        class="active-task-summary-more md3e-tabular"
+        class="active-task-summary-more ui-tabular"
       >
         当前共有 {{ probe.pendingQueueCount }} 条待发任务在队列中
       </div>
@@ -119,34 +117,5 @@ function handleInspectQueue() {
         <UiIcon name="chevron-right" :size="14" />
       </UiButton>
     </div>
-
-    <template #actions>
-      <template v-if="dialogLayout === 'command-bar'">
-        <UiButton
-          variant="outlined"
-          tone="danger"
-          size="md"
-          @click="emit('confirm')"
-        >
-          中断并重启
-        </UiButton>
-        <UiButton variant="filled" size="md" @click="emit('cancel')">
-          暂不重启
-        </UiButton>
-      </template>
-      <template v-else>
-        <UiButton
-          variant="text"
-          tone="danger"
-          size="md"
-          @click="emit('confirm')"
-        >
-          中断并重启
-        </UiButton>
-        <UiButton variant="filled" size="md" @click="emit('cancel')">
-          暂不重启
-        </UiButton>
-      </template>
-    </template>
   </UiDialog>
 </template>

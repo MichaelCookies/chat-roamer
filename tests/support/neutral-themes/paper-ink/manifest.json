@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 2,
+  "kind": "style-pack",
+  "id": "paper-ink",
+  "name": "纸墨",
+  "defaultScheme": "paper-ink-indigo",
+  "colorSystem": "custom"
+}

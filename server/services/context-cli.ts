@@ -4,7 +4,7 @@ import path from "node:path";
 import { resolveCliCommand, type CliRunOptions, type CliSupervisor } from "../../core/cli-supervisor";
 import { SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
 import type { ContextMail, SourceCapabilities } from "../../shared/types";
-import { harness, normalizeCwd, type ContextMailbox } from "./context-mailbox";
+import { harness, normalizeCwd, type MailboxEngine } from "../../core/mailbox-engine";
 import type { SourcePluginRegistry } from "../providers/registry";
 export * from "../../core/cli-supervisor";
 
@@ -30,7 +30,7 @@ export async function resolveMailWorkspaceCwd(
 export function supportsCliCreate(caps: SourceCapabilities, scratch = false): boolean {
   if (!caps.supportsCreateConversation || (scratch && !caps.supportsScratchWorkspace)) return false;
   return !caps.channels?.length || caps.channels.some(ch =>
-    ch.kind === "cli" && ch.supportsCreate && !ch.externalCreateSchemeTemplate && (!scratch || ch.supportsScratchWorkspace),
+    ch.kind === "cli" && ch.supportsCreate && !ch.createTransport && !ch.externalCreateSchemeTemplate && (!scratch || ch.supportsScratchWorkspace),
   );
 }
 
@@ -67,7 +67,7 @@ export function pruneEmptyStaleScratchDirs(sourceScratchBase: string, nowMs = Da
 /** HTTP 和 MCP 都交给同一个新建任务监督器，ID 绑定和结算由信箱负责。 */
 export async function createCliConversation(
   registry: SourcePluginRegistry,
-  mailbox: ContextMailbox,
+  mailbox: MailboxEngine,
   supervisor: CliSupervisor,
   input: Record<string, unknown>,
   origin: ContextMail["origin"],
@@ -77,7 +77,14 @@ export async function createCliConversation(
   const host = registry.pluginHost;
   const targetSource = harness(input.targetSource, host);
   const caps = registry.capabilities(targetSource);
-  if (!supportsCliCreate(caps) || !host.hasPermission(targetSource, "spawn_cli")) {
+  // 未指定通道的旧客户端和 MCP 继续使用原命令行行为，不自动重发到别的通道。
+  const channel = caps.channels?.find(ch => ch.id === input.createChannelId);
+  if (input.createChannelId !== undefined && (!channel?.supportsCreate || channel.externalCreateSchemeTemplate ||
+      (!channel.createTransport && channel.kind !== "cli"))) throw new Error("所选通道不支持直接新建对话");
+  if (channel && ((!channel.supportsModelSelection && (input.targetModel || input.targetServiceTier)) ||
+      (!channel.supportsEffortSelection && input.targetEffort))) throw new Error("所选通道不支持指定的模型参数");
+  const protocolChannel = channel?.createTransport === "stdio-rpc" ? channel.id : undefined;
+  if (!caps.supportsCreateConversation || (!protocolChannel && !supportsCliCreate(caps)) || !host.hasPermission(targetSource, "spawn_cli")) {
     throw new Error("当前选择的助手暂不支持直接新建对话");
   }
   if (!customRunner && !resolveCliCommand(targetSource, undefined, host)) {
@@ -90,7 +97,9 @@ export async function createCliConversation(
   const taskId = randomUUID();
   let cwd: string;
   if (input.workspaceMode === "scratch") {
-    if (!supportsCliCreate(caps, true)) throw new Error("当前助手暂不支持无工程临时聊天模式，请选择工程目录");
+    if (!caps.supportsScratchWorkspace || !(channel ? channel.supportsScratchWorkspace : supportsCliCreate(caps, true))) {
+      throw new Error("当前助手暂不支持无工程临时聊天模式，请选择工程目录");
+    }
     const sourceScratchBase = path.join(registry.dataDir, SCRATCH_WORKSPACE_DIRNAME, targetSource);
     fs.mkdirSync(sourceScratchBase, { recursive: true });
     pruneEmptyStaleScratchDirs(sourceScratchBase);
@@ -106,12 +115,14 @@ export async function createCliConversation(
       throw new Error("目标工作目录不存在，请重新选择");
     }
   }
+  const targetClientChannel = !channel || channel.kind === "cli" ? "cli" : channel.kind === "desktop" ? "desktop" : undefined;
   return mailbox.enqueueAndStartCreate(
-    { ...input, id: taskId, targetSource, targetCwd: cwd, targetClientChannel: "cli" },
+    { ...input, id: taskId, targetSource, targetCwd: cwd, targetClientChannel },
     origin,
     (mail, onConversationId) =>
       supervisor.run(mail, {
         ...cliTimeouts,
+        protocolChannel,
         cwd,
         extraEnv,
         host,
@@ -127,7 +138,7 @@ export async function createCliConversation(
  */
 export async function emitAutoCallbackOnDelivered(params: {
   settled: ContextMail;
-  mailbox: ContextMailbox;
+  mailbox: MailboxEngine;
   registry: SourcePluginRegistry;
   allowCallback: () => boolean;
 }): Promise<void> {

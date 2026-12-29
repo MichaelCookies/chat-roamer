@@ -1,3 +1,4 @@
+export { buildNativeCreatePlan, advanceProtocol } from "./interactive";
 import { configHooks } from "../lib/config";
 import { tomlFormat } from "./config";
 import { ReaderIO, type SourceSearchOptions } from "../lib/reader";

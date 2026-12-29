@@ -6,7 +6,7 @@ import { transientIO } from "./atomic-json-store";
 import { pruneMailboxItems, type MutableMailboxState } from "./mailbox-storage";
 import { DAY, MailboxRuns } from "./mailbox-runs";
 export { ExecutionInterrupted, isPidAlive } from "./mailbox-runs";
-import { builtinHost, type PluginHost } from "./plugin-host";
+import type { PluginHost } from "./plugin-host";
 import { StandbyRegistry } from "./standby-registry";
 
 import { identifier, mailTarget, normalizeCwd, normalizeMailLaunchFields, normalizeReferences, shortTextField } from "./mail-address";
@@ -49,7 +49,7 @@ export class MailboxEngine extends MailboxRuns {
     }
   }
 
-  constructor(dir: string, private readonly host: PluginHost = builtinHost) { super(dir); }
+  constructor(dir: string, private readonly host: PluginHost) { super(dir); }
 
   async list() {
     let { items } = this.store.readSync().data;

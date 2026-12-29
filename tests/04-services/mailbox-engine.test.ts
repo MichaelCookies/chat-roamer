@@ -14,10 +14,10 @@ import {
 } from "../../server/services/hook-config";
 import { resolveCliCommand } from "../../server/services/context-cli";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { ContextMailbox, mailText, normalizeCwd } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox, mailText, normalizeCwd } from "../../core/mailbox-engine";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { builtinHost } from "../support/builtin-plugins";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
 import { writeRuntimeInfo } from "../../server/runtime-discovery";
@@ -33,7 +33,7 @@ const message = { ...target, content: "测试正文", deliveryMode: "wake_on_sto
 
 test("信箱持久化、并发互斥认领、深链和 Windows 目录匹配", async (t) => {
   const dir = temporary(t);
-  const box = new ContextMailbox(dir);
+  const box = new ContextMailbox(dir, builtinHost);
   const item = await box.enqueue({ ...message, targetConversationId: "codex://threads/THREAD-1" }, "web");
   assert.equal(item.hopCount, 0);
   assert.equal(item.maxHops, 3);
@@ -55,7 +55,7 @@ test("信箱持久化、并发互斥认领、深链和 Windows 目录匹配", as
 
 test("唤醒链递增、防重入、到期清理与撤销", async (t) => {
   const dir = temporary(t);
-  const box = new ContextMailbox(dir);
+  const box = new ContextMailbox(dir, builtinHost);
   const first = await box.enqueue(message, "mcp");
   const relay = { ...message, chainId: first.chainId, hopCount: 1 };
   assert.equal((await box.enqueue(relay, "mcp")).hopCount, 2);
@@ -87,7 +87,7 @@ test("唤醒链递增、防重入、到期清理与撤销", async (t) => {
 });
 
 test("CLI 在执行期间独占条目，失败保留，成功才标记送达", async (t) => {
-  const box = new ContextMailbox(temporary(t));
+  const box = new ContextMailbox(temporary(t), builtinHost);
   const item = await box.enqueue(message, "web");
   await assert.rejects(box.resume(item.id, async () => { throw new Error("failure"); }));
   assert.equal((await box.list())[0].status, "queued");
@@ -110,11 +110,11 @@ async function serve(t: TestContext, server: http.Server, dir: string) {
 }
 async function fixture(t: TestContext) {
   const dir = temporary(t);
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: dir, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir), metaStore: new LocalMetaStore(dir),
   });
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
   const config = new McpConfigStore(dir);
   const { server, mcpGateway } = createArchiveHttpServerWithContext({
     registry,
@@ -239,7 +239,7 @@ for (const source of ["codex", "claude", "antigravity"] as const) {
     const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: false };
     fs.writeFileSync(launch.entry, "");
     const input = { harness: source, scope: "global" };
-    const preview = await configureHooks(input, launch, "install", false, home);
+    const preview = await configureHooks(input, launch, "install", false, home, builtinHost);
     const file = preview.files[0].path;
     assert.equal(fs.existsSync(file), false);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -248,10 +248,10 @@ for (const source of ["codex", "claude", "antigravity"] as const) {
     fs.writeFileSync(file, JSON.stringify(previous));
     const toml = "# original\r\n[features]\r\nother = true\r\ncodex_hooks = false # user setting\r\n[mcp_servers.x]\r\ncommand='tool'\r\n";
     if (source === "codex") fs.writeFileSync(preview.files[1].path, toml);
-    await assert.rejects(() => configureHooks({ ...input, revision: preview.revision }, launch, "install", true, home), /预览/);
+    await assert.rejects(() => configureHooks({ ...input, revision: preview.revision }, launch, "install", true, home, builtinHost), /预览/);
     const change = async (action: "install" | "uninstall") => {
-      const plan = await configureHooks(input, launch, action, false, home);
-      return await configureHooks({ ...input, revision: plan.revision }, launch, action, true, home);
+      const plan = await configureHooks(input, launch, action, false, home, builtinHost);
+      return await configureHooks({ ...input, revision: plan.revision }, launch, action, true, home, builtinHost);
     };
     const installed = await change("install");
     assert.match(installed.files[0].diff, /hook-bridge\.(?:mjs|cmd)/);
@@ -271,7 +271,7 @@ test("工作区白名单、允许工作区目录联接与异常 JSON 拒绝写�
   const workspace = temporary(t);
   const launch = { dataDir: home, entry: path.join(home, "hook-bridge.mjs"), executable: process.execPath, electron: true };
   const input = { harness: "codex", scope: "workspace", workspace };
-  const plan = await configureHooks(input, launch, "install", false, home);
+  const plan = await configureHooks(input, launch, "install", false, home, builtinHost);
   assert.equal(plan.files.length, 1);
   assert.equal(plan.files[0].path, path.join(workspace, ".codex/hooks.json"));
   if (process.platform === "win32") {
@@ -280,15 +280,15 @@ test("工作区白名单、允许工作区目录联接与异常 JSON 拒绝写�
     assert.match(plan.files[0].snippet, /ELECTRON_RUN_AS_NODE/);
   }
   assert.doesNotMatch(plan.files[0].snippet, /powershell\.exe/i);
-  await assert.rejects(() => configureHooks({ ...input, workspace: "../" }, launch, "install", false, home));
+  await assert.rejects(() => configureHooks({ ...input, workspace: "../" }, launch, "install", false, home, builtinHost));
   const linkedCodex = path.join(workspace, "linked-codex");
   fs.mkdirSync(linkedCodex);
   fs.symlinkSync(linkedCodex, path.join(workspace, ".codex"), "junction");
-  const linkedPlan = await configureHooks(input, launch, "install", false, home);
+  const linkedPlan = await configureHooks(input, launch, "install", false, home, builtinHost);
   assert.equal(linkedPlan.files.length, 1);
   fs.mkdirSync(path.join(workspace, ".agents"));
   fs.writeFileSync(path.join(workspace, ".agents/hooks.json"), "{not json}");
-  await assert.rejects(() => configureHooks({ ...input, harness: "antigravity" }, launch, "install", false, home));
+  await assert.rejects(() => configureHooks({ ...input, harness: "antigravity" }, launch, "install", false, home, builtinHost));
 });
 
 test("Codex 首次安装和已有 true、空表、末尾无换行时卸载均保留原值", async (t) => {
@@ -297,8 +297,8 @@ test("Codex 首次安装和已有 true、空表、末尾无换行时卸载均保
   fs.writeFileSync(launch.entry, "");
   const options = { harness: "codex", scope: "global" };
   const commit = async (action: "install" | "uninstall") => {
-    const { revision } = await configureHooks(options, launch, action, false, home);
-    return await configureHooks({ ...options, revision }, launch, action, true, home);
+    const { revision } = await configureHooks(options, launch, action, false, home, builtinHost);
+    return await configureHooks({ ...options, revision }, launch, action, true, home, builtinHost);
   };
   const file = (await commit("install")).files[1].path;
   assert.match(fs.readFileSync(file, "utf8"), /codex_hooks = true/);
@@ -314,7 +314,7 @@ test("Codex 首次安装和已有 true、空表、末尾无换行时卸载均保
 
 test("损坏的信箱不被覆盖，超时的 Hook 不会消费条目", async (t) => {
   const dir = temporary(t);
-  const box = new ContextMailbox(dir);
+  const box = new ContextMailbox(dir, builtinHost);
   await box.enqueue(message, "web");
   assert.equal(await box.claim(target, "stop", () => false), null);
   assert.equal((await box.list())[0].status, "queued");
@@ -325,7 +325,7 @@ test("损坏的信箱不被覆盖，超时的 Hook 不会消费条目", async (t
 
 test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Windows .cmd CLI 与 cmd 桥接命令", async (t) => {
   const dir = temporary(t);
-  const box = new ContextMailbox(dir);
+  const box = new ContextMailbox(dir, builtinHost);
   const seed = await box.enqueue(message, "web");
   assert.ok(await box.claim(target, "stop"));
   const hop1 = await box.enqueue({ ...message, deliveryMode: "wake_on_stop" }, "mcp");
@@ -347,7 +347,7 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
       path.join(binDir, "codex.cmd"),
       `@ECHO off\r\n"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`,
     );
-    const resolved = resolveCliCommand("codex", binDir);
+    const resolved = resolveCliCommand("codex", binDir, builtinHost);
     assert.ok(resolved);
     assert.equal(resolved.command, process.execPath);
     assert.deepEqual(resolved.prefixArgs, [entry]);
@@ -374,13 +374,13 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
       "utf8",
     );
 
-    const preview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "install", false, dir);
+    const preview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "install", false, dir, builtinHost);
     const installed = await configureHooks(
       { harness: "codex", scope: "workspace", workspace: srvDir, revision: preview.revision },
       launch,
       "install",
       true,
-      dir,
+      dir, builtinHost,
     );
     const wrapperPath = windowsHookWrapperPath(dataSubDir);
     const wrapperText = fs.readFileSync(wrapperPath, "utf8");
@@ -438,13 +438,13 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
       });
     }
 
-    const uninstallPreview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "uninstall", false, dir);
+    const uninstallPreview = await configureHooks({ harness: "codex", scope: "workspace", workspace: srvDir }, launch, "uninstall", false, dir, builtinHost);
     await configureHooks(
       { harness: "codex", scope: "workspace", workspace: srvDir, revision: uninstallPreview.revision },
       launch,
       "uninstall",
       true,
-      dir,
+      dir, builtinHost,
     );
     assert.deepEqual(JSON.parse(fs.readFileSync(hooksFile, "utf8")), {});
   }
@@ -452,7 +452,7 @@ test("缺失 chainId 的停笔续传沿用近期唤醒链防循环，支持 Wind
 
 test("结构化 references、来源标签与目标标题持久化和 mailText 混合投影", async (t) => {
   const dir = temporary(t);
-  const box = new ContextMailbox(dir);
+  const box = new ContextMailbox(dir, builtinHost);
   const plain = await box.enqueue(message, "web");
   assert.ok(!mailText(plain).includes("【参考对话索引"));
 
@@ -515,14 +515,14 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
     "utf8",
   );
 
-  const initialStatus = await inspectClientConnections(home);
+  const initialStatus = await inspectClientConnections(home, builtinHost);
   assert.equal(initialStatus.codex.connected, false);
   assert.equal(initialStatus.claude.connected, false);
   assert.equal(initialStatus.antigravity.connected, false);
 
   const endpoint1 = "http://127.0.0.1:18180/mcp";
   for (const client of ["codex", "claude", "antigravity"] as const) {
-    const res = await connectClientGlobal(client, launch, endpoint1, "install", home);
+    const res = await connectClientGlobal(client, launch, endpoint1, "install", home, builtinHost);
     assert.equal(res.clients[client].configState, "valid");
     assert.equal(res.clients[client].hookState, "valid");
     assert.equal(res.clients[client].configured, true);
@@ -556,12 +556,12 @@ test("三端全局一键连接（MCP + Hook）、端口同步与安全卸载", a
     JSON.stringify({ mcpServers: { custom: { url: "http://127.0.0.1:9999/mcp" }, "chat-roamer": { url: endpoint1 } } }, null, 2),
     "utf8",
   );
-  const driftedHttp = await inspectClientConnections(home, undefined, { expectedLaunch: launch, expectedEndpoint: endpoint2 });
+  const driftedHttp = await inspectClientConnections(home, builtinHost, { expectedLaunch: launch, expectedEndpoint: endpoint2 });
   assert.equal(driftedHttp.antigravity.viewStatus, "drifted");
 
   // 卸载全部客户端后配置与连接状态均回落为 false，且保留无关键值
   for (const client of ["codex", "claude", "antigravity"] as const) {
-    const res = await connectClientGlobal(client, launch, endpoint2, "uninstall", home);
+    const res = await connectClientGlobal(client, launch, endpoint2, "uninstall", home, builtinHost);
     assert.equal(res.clients[client].configured, false);
     assert.equal(res.clients[client].connected, false);
   }
@@ -594,12 +594,12 @@ test("HTTP 接口 /api/clients/status、/api/clients/connect 与 /api/system/act
     "utf-8",
   );
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: codexHome, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir),
     metaStore: new LocalMetaStore(dir),
   });
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
   const config = new McpConfigStore(dir);
   const { server } = createArchiveHttpServerWithContext({
     registry,
@@ -695,7 +695,7 @@ function connectionHome(t: TestContext) {
   const config = path.join(home, ".gemini", "config");
   const hooks = path.join(config, "hooks.json");
   const mcp = path.join(config, "mcp_config.json");
-  const connect = (action: "install" | "uninstall") => connectClientGlobal("antigravity", launch, firstEndpoint, action, home);
+  const connect = (action: "install" | "uninstall") => connectClientGlobal("antigravity", launch, firstEndpoint, action, home, builtinHost);
   return { home, launch, config, hooks, mcp, connect };
 }
 
@@ -729,7 +729,7 @@ test("全局连接保留 CC-Switch 零字节硬链接，重新同步和卸载均
   verify();
   assert.equal(entry().command, process.execPath);
   assert.ok(Array.isArray(entry().args) && entry().args.includes("--client=antigravity"));
-  const resynced = await connectClientGlobal("antigravity", launch, nextEndpoint, "install", home);
+  const resynced = await connectClientGlobal("antigravity", launch, nextEndpoint, "install", home, builtinHost);
   assert.equal(resynced.clients.antigravity.configured, true);
   assert.equal(resynced.clients.antigravity.connected, false);
   verify();
@@ -863,17 +863,17 @@ test("工作区允许硬链接保 inode 写入，全局预览后内容变更须�
   fs.linkSync(hooks, wsHooks);
   const verify = checkHardLinkPair(hooks, wsHooks);
   const input = { harness: "antigravity", scope: "workspace", workspace };
-  const wsPreview = await configureHooks(input, launch, "install", false, home);
-  const wsCommitted = await configureHooks({ ...input, revision: wsPreview.revision }, launch, "install", true, home);
+  const wsPreview = await configureHooks(input, launch, "install", false, home, builtinHost);
+  const wsCommitted = await configureHooks({ ...input, revision: wsPreview.revision }, launch, "install", true, home, builtinHost);
   assert.ok(
     wsCommitted.files[0].backup?.startsWith(path.join(path.resolve(launch.dataDir), "backups", "antigravity")) &&
       wsCommitted.files[0].backup?.endsWith(".bak"),
   );
   verify();
   const global = { harness: "antigravity", scope: "global" };
-  const { revision } = await configureHooks(global, launch, "install", false, home);
+  const { revision } = await configureHooks(global, launch, "install", false, home, builtinHost);
   fs.writeFileSync(hooks, '{"changed":true}');
-  await assert.rejects(() => configureHooks({ ...global, revision }, launch, "install", true, home), /重新预览/);
+  await assert.rejects(() => configureHooks({ ...global, revision }, launch, "install", true, home, builtinHost), /重新预览/);
   assert.equal(fs.readFileSync(hooks, "utf8"), '{"changed":true}');
 });
 
@@ -886,7 +886,7 @@ test("Codex 全局连接对共用的硬链接 TOML 只保留单一滚动备份�
   fs.writeFileSync(alias, original);
   fs.linkSync(alias, toml);
   const verify = checkHardLinkPair(toml, alias);
-  const installed = await connectClientGlobal("codex", launch, firstEndpoint, "install", home);
+  const installed = await connectClientGlobal("codex", launch, firstEndpoint, "install", home, builtinHost);
   assert.equal(installed.backups.length, 1);
   assert.ok(
     installed.backups[0].startsWith(path.join(path.resolve(launch.dataDir), "backups", "codex")) &&
@@ -898,7 +898,7 @@ test("Codex 全局连接对共用的硬链接 TOML 只保留单一滚动备份�
   verify();
   assert.match(fs.readFileSync(alias, "utf8"), /--client=codex/);
   verify();
-  await connectClientGlobal("codex", launch, nextEndpoint, "uninstall", home);
+  await connectClientGlobal("codex", launch, nextEndpoint, "uninstall", home, builtinHost);
   assert.equal(fs.readFileSync(alias, "utf8"), original);
   verify();
 });

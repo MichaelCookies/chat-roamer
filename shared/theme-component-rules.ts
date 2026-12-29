@@ -225,7 +225,7 @@ export function collectVueTemplateViolations(
       );
     }
 
-    // 5. 禁止业务层直接使用受管原语 CSS 类名（md3e-btn/card/badge/switch...）
+    // 5. 禁止业务层直接使用受管原语 CSS 类名（ui-btn/card/badge/switch...）
     for (const clsMatch of attrs.matchAll(/(?:^|\s)(?::|v-bind:)?class\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
       const clsValue = clsMatch[1] ?? clsMatch[2] ?? "";
       const hit = PRIMITIVE_CLASS_RE.exec(clsValue);
@@ -380,7 +380,7 @@ export function validateDockCssHeightConsistency(
         hasUnifiedDockHeightRule = true;
       }
       const targetsDockButton =
-        selector.includes(".reader-floating-fab") ||
+        selector.includes(".ui-btn--fab") ||
         selector.includes(".reader-floating-toolbar") ||
         selector.includes(".reader-dock-continuation") ||
         selector.includes(".reader-toolbar-icon-btn");

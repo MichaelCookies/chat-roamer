@@ -9,12 +9,12 @@ import {
   runCliCreate,
   type CliRunOptions,
 } from "./context-cli";
-import { ContextMailbox } from "./context-mailbox";
+import { MailboxEngine } from "../../core/mailbox-engine";
 import { buildTargetActivityProbe } from "./mailbox-view";
 
 export interface CollabTaskServiceOptions {
   registry: SourcePluginRegistry;
-  mailbox?: ContextMailbox;
+  mailbox?: MailboxEngine;
   cli?: CliSupervisor;
   cliCreateRunner?: (mail: ContextMail, options: CliRunOptions) => Promise<void>;
   wakeRunner?: (item: ContextMail) => Promise<void>;
@@ -25,13 +25,13 @@ export interface CollabTaskServiceOptions {
 
 /**
  * L3 跨助手协作任务领域服务：
- * 统一托管 ContextMailbox、后台回复 CliSupervisor 与会话新建 CliSupervisor，
+ * 统一托管 MailboxEngine、后台回复 CliSupervisor 与会话新建 CliSupervisor，
  * 供上层 HTTP REST 路由（L4:http-routes）、MCP 协议网关（L4:mcp-adapter）与 CLI（L4:cli）同级复用，
  * 彻底切断 HTTP 路由横向穿过 McpGateway 调任务生命周期的耦合。
  */
 export class CollabTaskService {
   readonly registry: SourcePluginRegistry;
-  readonly mailbox: ContextMailbox;
+  readonly mailbox: MailboxEngine;
   readonly cli: CliSupervisor;
   cliCreateRunner?: CollabTaskServiceOptions["cliCreateRunner"];
   readonly createCli: CliSupervisor;
@@ -47,12 +47,12 @@ export class CollabTaskService {
     this.createCli = new CliSupervisor((mail, opts) =>
       (this.cliCreateRunner ?? runCliCreate)(mail, {
         ...this.getCliTimeouts?.(),
+        ...opts,
         host: this.registry.pluginHost,
-        ...(opts ?? {}),
       }),
     );
     this.mailbox =
-      options.mailbox ?? new ContextMailbox(undefined, options.registry.pluginHost);
+      options.mailbox ?? new MailboxEngine(this.registry.dataDir, this.registry.pluginHost);
 
     this.wakeRunner =
       options.wakeRunner ??
@@ -67,7 +67,6 @@ export class CollabTaskService {
         await this.executeCli(mail, {
           cwd,
           extraEnv,
-          host: this.registry.pluginHost,
           probeActivityTimestamp: buildTargetActivityProbe(this.registry, mail),
         });
       });
@@ -113,10 +112,11 @@ export class CollabTaskService {
     );
   }
 
-  executeCli(mail: ContextMail, options?: CliRunOptions): Promise<void> {
+  executeCli(mail: ContextMail, options?: Omit<CliRunOptions, "host">): Promise<void> {
     return this.cli.run(mail, {
       ...this.getCliTimeouts?.(),
-      ...(options ?? {}),
+      ...options,
+      host: this.registry.pluginHost,
     });
   }
 

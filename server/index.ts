@@ -30,10 +30,9 @@ import {
   type StartupAutoSyncResult,
 } from "./services/hook-config";
 import { sendJson, tryServeStatic } from "./http-utils";
-import { ContextMailbox } from "./services/context-mailbox";
+import { MailboxEngine } from "../core/mailbox-engine";
 import { readPreferredPort, type McpConfigStore } from "./services/mcp-config";
 import { McpGateway } from "./mcp/gateway";
-import { BUILTIN_SOURCE_PLUGINS } from "./providers/builtin";
 import { SourcePluginRegistry } from "./providers/registry";
 import { handleCollabRoutes } from "./routes/collab-routes";
 import { handlePluginsAndSourcesRoutes } from "./routes/plugins-sources-routes";
@@ -43,7 +42,7 @@ import { guardLocalHttpRequest } from "./security";
 export interface ArchiveHttpServerOptions {
   registry?: SourcePluginRegistry;
   githubOptions?: GithubOptions;
-  mailbox?: ContextMailbox;
+  mailbox?: MailboxEngine;
   mcpConfigStore?: McpConfigStore;
   mcpGateway?: McpGateway;
   serveStatic?: boolean;
@@ -72,7 +71,15 @@ export interface ArchiveHttpServerOptions {
   autoSyncClients?: boolean;
 }
 
-function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
+function createSourceRegistry(options: ArchiveHttpServerOptions) {
+  return new SourcePluginRegistry([], {
+    dataDir: options.dataDir,
+    builtinDir: options.builtinPluginsDir,
+    cliQueryRunner: options.cliQueryRunner,
+  });
+}
+
+function resolveBridgeLaunch(options: ArchiveHttpServerOptions, dataDir: string) {
   const stdioEntry = path.resolve(options.stdioEntryPath || resolveDefaultStdioEntryPath());
   return {
     executable: options.stdioCommand || process.execPath,
@@ -82,7 +89,7 @@ function resolveBridgeLaunch(options: ArchiveHttpServerOptions) {
     stdioArgs: options.stdioArgs,
     stdioEnv: options.stdioEnv,
     electron: Boolean(process.versions.electron || options.stdioEnv?.ELECTRON_RUN_AS_NODE === "1"),
-    dataDir: options.dataDir ?? resolveAppDataDir(),
+    dataDir,
   };
 }
 
@@ -108,24 +115,15 @@ export function createArchiveHttpServerWithContext(
     Number(
       process.env.PORT ||
         (serveStatic
-          ? process.env.WEB_DEV_PORT || readPreferredPort()
+          ? process.env.WEB_DEV_PORT || readPreferredPort(options.dataDir ?? options.registry?.dataDir)
           : process.env.API_PORT || 18181),
     );
   const userHome = options.userHome ?? os.homedir();
   const clientDistDir = options.clientDistDir ?? resolveClientDistDir();
   const ownsRegistry = !options.registry;
-  const registry =
-    options.registry ??
-    new SourcePluginRegistry(
-      options.builtinPluginsDir ? [] : BUILTIN_SOURCE_PLUGINS,
-      {
-        dataDir: options.dataDir,
-        builtinDir: options.builtinPluginsDir,
-        cliQueryRunner: options.cliQueryRunner,
-      },
-    );
+  const registry = options.registry ?? createSourceRegistry(options);
   const cliRunner = options.cliRunner;
-  const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
+  const dataDir = options.dataDir ?? registry.dataDir;
   const appLogger = options.appLogger ?? new AppLogger(dataDir);
   const usageStats = options.usageStats ?? new UsageStatsStore(dataDir);
   const userPreferences = new UserPreferencesStore(dataDir);
@@ -154,9 +152,9 @@ export function createArchiveHttpServerWithContext(
     new McpGateway({
       registry,
       modelCatalog,
-      cli: cliRunner ? new CliSupervisor((mail, opts) => cliRunner(mail, opts ?? {})) : undefined,
+      cli: cliRunner ? new CliSupervisor(cliRunner) : undefined,
       configStore: options.mcpConfigStore,
-      mailbox: options.mailbox ?? new ContextMailbox(options.dataDir, registry.pluginHost),
+      mailbox: options.mailbox ?? new MailboxEngine(dataDir, registry.pluginHost),
       stdioEntryPath: options.stdioEntryPath ?? resolveDefaultStdioEntryPath(),
       stdioCommand: options.stdioCommand,
       stdioArgs: options.stdioArgs,
@@ -169,7 +167,7 @@ export function createArchiveHttpServerWithContext(
   const collabService = mcpGateway.collabService;
   const mailbox = collabService.mailbox;
   const executeCli = collabService.executeCli.bind(collabService);
-  const launch = resolveBridgeLaunch(options);
+  const launch = resolveBridgeLaunch(options, dataDir);
   const isIsolatedUserHome =
     path.resolve(userHome).toLowerCase() !== path.resolve(os.homedir()).toLowerCase();
   const clientProcessDriver =
@@ -361,21 +359,12 @@ export async function startArchiveServerAsync(
     Number(
       process.env.PORT ||
         (serveStatic
-          ? process.env.WEB_DEV_PORT || readPreferredPort()
+          ? process.env.WEB_DEV_PORT || readPreferredPort(options.dataDir ?? options.registry?.dataDir)
           : process.env.API_PORT || 18181),
     );
   const ownsRegistry = !options.registry;
-  const registry =
-    options.registry ??
-    new SourcePluginRegistry(
-      options.builtinPluginsDir ? [] : BUILTIN_SOURCE_PLUGINS,
-      {
-        dataDir: options.dataDir,
-        builtinDir: options.builtinPluginsDir,
-        cliQueryRunner: options.cliQueryRunner,
-      },
-    );
-  const dataDir = options.dataDir ?? registry.pluginHost.dataDir ?? resolveAppDataDir();
+  const registry = options.registry ?? createSourceRegistry(options);
+  const dataDir = options.dataDir ?? registry.dataDir;
   const sharedUsageStats = options.usageStats ?? new UsageStatsStore(dataDir);
   const sharedAppLogger = options.appLogger ?? new AppLogger(dataDir);
   const sharedModelCatalog = options.modelCatalog ?? new ModelCatalogStore({
@@ -442,7 +431,7 @@ export async function startArchiveServerAsync(
   }
 
   await bound.mcpGateway.mailbox.recoverStaleRunning().catch(() => undefined);
-  const launch = resolveBridgeLaunch(options);
+  const launch = resolveBridgeLaunch(options, dataDir);
   if (fs.existsSync(resolveMcpStdioEntry(launch))) {
     try {
       writeStagedMcpBridge(launch);
@@ -522,12 +511,11 @@ export function startArchiveServer(options: ArchiveHttpServerOptions = {}): http
     Number(
       process.env.PORT ||
         (serveStatic
-          ? process.env.WEB_DEV_PORT || readPreferredPort()
+          ? process.env.WEB_DEV_PORT || readPreferredPort(options.dataDir ?? options.registry?.dataDir)
           : process.env.API_PORT || 18181),
     );
   const ownsRegistry = !options.registry;
-  const registry =
-    options.registry ?? new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir: options.dataDir });
+  const registry = options.registry ?? createSourceRegistry(options);
   const server = createArchiveHttpServer({ ...options, registry, bindAddress, port });
   if (ownsRegistry) {
     server.once("close", () => registry.pluginHost.dispose());

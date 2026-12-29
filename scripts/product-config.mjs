@@ -262,6 +262,9 @@ export function validateProductConfig(candidate) {
   if (typeof candidate.defaultStyle === "string" && candidate.defaultStyle.trim()) {
     out.defaultStyle = assertSafeIdentifier(candidate.defaultStyle, "defaultStyle");
   }
+  if (typeof candidate.defaultStyleName === "string" && candidate.defaultStyleName.trim()) {
+    out.defaultStyleName = candidate.defaultStyleName.trim();
+  }
   if (typeof candidate.defaultThemeId === "string" && candidate.defaultThemeId.trim()) {
     out.defaultThemeId = assertSafeIdentifier(candidate.defaultThemeId, "defaultThemeId");
   }

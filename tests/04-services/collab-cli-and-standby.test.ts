@@ -4,14 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { validatePluginManifest } from "../../core/plugin-manifest";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { builtinHost } from "../support/builtin-plugins";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
 import { LocalMetaStore } from "../../server/meta-store";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { McpGateway } from "../../server/mcp/gateway";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { ContextMailbox, isPidAlive } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox, isPidAlive } from "../../core/mailbox-engine";
 import {
   buildCliLaunchArgs,
   collectPathEnv,
@@ -65,7 +65,7 @@ test("collectPathEnv 与 resolveCliCommand 兼容 Windows Path 大小写及桌�
     env: { Path: pathBin },
     platform: "win32",
     userHome,
-  });
+  }, builtinHost);
   assert.equal(foundFromPath?.command, pathClaudeExe);
 
   const emptyEnv = {
@@ -79,21 +79,21 @@ test("collectPathEnv 与 resolveCliCommand 兼容 Windows Path 大小写及桌�
     env: emptyEnv,
     platform: "win32",
     userHome,
-  });
+  }, builtinHost);
   assert.equal(codexFound?.command, codexNewExe);
 
   const agyFound = resolveCliCommand("antigravity", {
     env: emptyEnv,
     platform: "win32",
     userHome,
-  });
+  }, builtinHost);
   assert.equal(agyFound?.command, agyExe);
 
   const claudeFound = resolveCliCommand("claude", {
     env: emptyEnv,
     platform: "win32",
     userHome,
-  });
+  }, builtinHost);
   assert.equal(claudeFound?.command, claudeExe);
 });
 
@@ -124,7 +124,7 @@ test("resolveCliCommand 在 Windows 下将 npm .cmd 垫片直接解包为原生 
     platform: "win32",
     arch: "x64",
     userHome: path.join(tmpDir, "home"),
-  });
+  }, builtinHost);
   assert.ok(nestedResolved);
   assert.equal(nestedResolved.command, nestedExe);
   assert.deepEqual(nestedResolved.prefixArgs, []);
@@ -167,7 +167,7 @@ test("resolveCliCommand 在 Windows 下将 npm .cmd 垫片直接解包为原生 
     platform: "win32",
     arch: "arm64",
     userHome: path.join(tmpDir, "home"),
-  });
+  }, builtinHost);
   assert.ok(hoistedResolved);
   assert.equal(hoistedResolved.command, hoistedExe);
   assert.deepEqual(hoistedResolved.prefixArgs, []);
@@ -179,7 +179,7 @@ test("resolveCliCommand 在 Windows 下将 npm .cmd 垫片直接解包为原生 
     platform: "win32",
     arch: "x64",
     userHome: path.join(tmpDir, "home"),
-  });
+  }, builtinHost);
   assert.ok(fallbackResolved);
   assert.equal(fallbackResolved.command, process.execPath);
   assert.deepEqual(fallbackResolved.prefixArgs, [hoistedJsEntry]);
@@ -209,7 +209,7 @@ test("resolveCliCommand 在 Windows 下将 npm .cmd 垫片直接解包为原生 
 
 test("ContextMailbox 执行租约、同会话互斥、陈旧回调防护与已确认死亡进程恢复提醒", async (t) => {
   const dir = createTempDir(t, "archive-recover-");
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, builtinHost);
   const convId = "01a26daa-c495-7c61-9ac2-d790ad8c089c";
   const itemA = await mailbox.enqueue(
     {
@@ -244,7 +244,7 @@ test("ContextMailbox 执行租约、同会话互斥、陈旧回调防护与已�
   );
 
   // 存活进程（当前 PID）运行中的任务，第二个实例启动恢复不得抢跑重置
-  const freshMailbox = new ContextMailbox(dir);
+  const freshMailbox = new ContextMailbox(dir, builtinHost);
   const skippedLive = await freshMailbox.recoverStaleRunning();
   assert.equal(skippedLive, 0);
   const afterSkip = (await freshMailbox.list()).find((m) => m.id === itemA.id);
@@ -352,12 +352,12 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
     "utf-8",
   );
 
-  const mailbox = new ContextMailbox(dir);
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: codexHome, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir),
     metaStore: new LocalMetaStore(dir),
   });
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
   const wokeIds: string[] = [];
   let releaseWake!: () => void;
   const wakeDone = new Promise<void>((resolve) => {
@@ -527,7 +527,7 @@ test("McpConfigStore allowAutoWake 默认关闭并支持持久化，McpGateway �
 });
 
 test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-check 与 stdin 并摘要 stderr", async (t) => {
-  const codexCmd = await buildCliLaunchArgs("codex", "01a26daa-c495-7c61-9ac2-d790ad8c089c", "第一行\n第二行");
+  const codexCmd = await buildCliLaunchArgs("codex", "01a26daa-c495-7c61-9ac2-d790ad8c089c", "第一行\n第二行", builtinHost);
   assert.deepEqual(codexCmd.args, [
     "exec",
     "resume",
@@ -537,11 +537,11 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
   ]);
   assert.equal(codexCmd.stdinText, "第一行\n第二行");
 
-  const claudeCmd = await buildCliLaunchArgs("claude", "sess-1", "hi");
+  const claudeCmd = await buildCliLaunchArgs("claude", "sess-1", "hi", builtinHost);
   assert.deepEqual(claudeCmd.args, ["--resume", "sess-1", "-p"]);
   assert.equal(claudeCmd.stdinText, "hi");
 
-  const agyCmd = await buildCliLaunchArgs("antigravity", "conv-1", "hi");
+  const agyCmd = await buildCliLaunchArgs("antigravity", "conv-1", "hi", builtinHost);
   assert.deepEqual(agyCmd.args, ["--conversation", "conv-1", "-p"]);
   assert.equal(agyCmd.stdinText, "hi");
 
@@ -553,13 +553,15 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
     formatCliExitError(
       1,
       "Error: thread/resume: thread/resume failed: thread 01a26daa already has an active writer (code -32600)",
+      codexCmd.errors,
     ),
-    "本地助手续跑失败（退出码 1）：当前会话正在 Codex 窗口中打开，无法同时从后台接管。可直接切回 Codex 窗口发任意消息自动带入，或先关闭 Codex 窗口后再点「立即运行」",
+    "本地助手续跑失败（退出码 1）：另一个 Codex 进程正在占用此会话。请在原会话中继续，或等它释放写入权后重试。",
   );
   assert.equal(
     formatCliExitError(
       1,
       "error: failed to send message: not_found: trajectory not found: 875fe95d: not found",
+      agyCmd.errors,
     ),
     "本地助手续跑失败（退出码 1）：该会话属于 Antigravity IDE 对话，无法由命令行直接接管。切回 Antigravity 窗口发任意消息（或复制收件口令）即可自动带入",
   );
@@ -592,12 +594,12 @@ test("buildCliLaunchArgs 与 formatCliExitError 为 Codex 传 --skip-git-repo-ch
     "utf-8",
   );
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: codexRoot, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir),
     metaStore: new LocalMetaStore(dir),
   });
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
   const mail = await mailbox.enqueue(
     { targetSource: "codex", targetConversationId: threadId, content: "ping" },
     "web",
@@ -641,7 +643,7 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
     );
   }
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: codexRoot, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir),
     metaStore: new LocalMetaStore(dir),
@@ -658,7 +660,7 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
       "roamer_standby",
     ],
   });
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
   const { server } = createArchiveHttpServerWithContext({
     registry,
     mailbox,
@@ -897,7 +899,7 @@ test("自动协作待命：实时追踪等待与宽限期、MCP 双方状态感�
 
 test("ContextMailbox P0 可靠性：运行期跨 TTL 保活、PID 复用超期兜底、落盘重试不重跑 CLI 与人工核对结单", async (t) => {
   const dir = createTempDir(t, "archive-p0-reliability-");
-  const mailbox = new ContextMailbox(dir);
+  const mailbox = new ContextMailbox(dir, builtinHost);
   const convId = "01a26daa-c495-7c61-9ac2-d790ad8c1111";
 
   // 1. 运行中的任务即使跨过初始 expiresAt，在后续事务中也不得被清理丢失互斥记录
@@ -956,7 +958,7 @@ test("ContextMailbox P0 可靠性：运行期跨 TTL 保活、PID 复用超期�
   diskStuck.leaseExpiresAt = new Date(Date.now() - 4 * 120_000).toISOString();
   fs.writeFileSync(mailboxPath, JSON.stringify(rawDisk), "utf-8");
 
-  const inspector = new ContextMailbox(dir);
+  const inspector = new ContextMailbox(dir, builtinHost);
   const recoveredOverdue = await inspector.recoverStaleRunning();
   assert.equal(recoveredOverdue, 1);
   assert.equal(
@@ -1032,7 +1034,12 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
   );
 
   // 单常驻服务共享同一 ContextMailbox 实例（待命态纯内存，不落盘 standbyLeases）
-  const mailbox = new ContextMailbox(dir);
+  const registry = new SourcePluginRegistry([], {
+    env: { CODEX_HOME: codexHome, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
+    configStore: new SourceConfigStore(dir),
+    metaStore: new LocalMetaStore(dir),
+  });
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
 
   const waitTask = mailbox.waitForClaim(
     {
@@ -1059,11 +1066,6 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
     allowInjection: true,
     allowAutoWake: true,
     exposedSources: ["codex"],
-  });
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
-    env: { CODEX_HOME: codexHome, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
-    configStore: new SourceConfigStore(dir),
-    metaStore: new LocalMetaStore(dir),
   });
   let autoWakeRuns = 0;
   const gateway = new McpGateway({
@@ -1200,13 +1202,13 @@ test("单服务内存待命态、停止标记立即生效、待命优先抑制 a
 
 test("HTTP 202 非阻塞 enqueue-and-run / resume、待命自动转交、原子结对与旧控制消息自动作废", async (t) => {
   const dir = createTempDir(t, "archive-http-202-");
-  const mailbox = new ContextMailbox(dir);
-  const store = new McpConfigStore(path.join(dir, "mcp.json"));
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: dir, CLAUDE_HOME: dir, AGY_DIR: dir, AISTUDIO_ARCHIVE_DIR: dir },
     configStore: new SourceConfigStore(dir),
     metaStore: new LocalMetaStore(dir),
   });
+  const mailbox = new ContextMailbox(dir, registry.pluginHost);
+  const store = new McpConfigStore(path.join(dir, "mcp.json"));
 
   const targetA = "01a26daa-c495-7c61-9ac2-d790ad8c4444";
   const targetB = "01a26daa-c495-7c61-9ac2-d790ad8c5555";

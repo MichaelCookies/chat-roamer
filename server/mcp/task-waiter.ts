@@ -6,7 +6,7 @@ import type {
   McpEffectiveSourceSummary,
   PeerStatusProbeResult,
 } from "../../shared/types";
-import { type ContextMailbox, isPidAlive } from "../services/context-mailbox";
+import { type MailboxEngine, isPidAlive } from "../../core/mailbox-engine";
 import type { McpConfigStore } from "../services/mcp-config";
 import { type McpExecutionScope, readConversationForMcp } from "../services/archive-query-service";
 
@@ -17,10 +17,10 @@ export interface ModelCatalogSummaryForMcp {
 }
 
 export interface DispatchServices {
-  mailbox: ContextMailbox;
+  mailbox: MailboxEngine;
   configStore: McpConfigStore;
   getEffectiveSources(config: McpConfig): McpEffectiveSourceSummary[];
-  createConversation(input: Record<string, unknown>): ReturnType<ContextMailbox["enqueueAndStartCreate"]>;
+  createConversation(input: Record<string, unknown>): ReturnType<MailboxEngine["enqueueAndStartCreate"]>;
   renameConversation(source: Harness, id: string, title: string): Promise<{ id: string; title: string } | null>;
   updateWorkspaceAlias(source: Harness, cwd: string, name: string): Promise<Record<string, string>>;
   wakeRunner(mail: ContextMail): Promise<void>;

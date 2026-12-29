@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost } from "../support/builtin-plugins";
 import { DEFAULT_PLUGIN_ICON } from "../../core/plugin-manifest";
 import {
   DEFAULT_TYPOGRAPHY_TOKENS,
@@ -107,7 +107,7 @@ test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
     }
     assert.ok(
       !/v-for\s*=\s*["'][^"']*["'][\s\S]{0,180}?md3e-checkbox-input/.test(template),
-      `${path.relative(ROOT, file)} 禁止使用 md3e-checkbox-input 构成复选框列表排阵（卡片与列表多选请使用 .md3e-selectable）`,
+      `${path.relative(ROOT, file)} 禁止使用 md3e-checkbox-input 构成复选框列表排阵（卡片与列表多选请使用 .ui-selectable）`,
     );
   }
 });
@@ -143,8 +143,9 @@ test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () 
 
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   for (const selector of [
-    ".md3e-btn {",
-    ".md3e-btn--sm {",
+    ".ui-btn {",
+    ".ui-text-trigger {",
+    ".ui-btn--sm {",
     ".md3e-chip {",
     ".md3e-checkbox {",
     ".md3e-radio-row {",
@@ -154,12 +155,6 @@ test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () 
     const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
     assert.ok(/line-height\s*:\s*1\b/.test(body), `${selector} 须声明 line-height: 1 保持水平中轴线居中`);
   }
-
-  const dialogsCss = readStripCssComments(path.join(ROOT, "src/styles/dialogs.css"));
-  const triggerIdx = dialogsCss.indexOf(".reader-text-trigger {");
-  assert.ok(triggerIdx >= 0, "dialogs.css 缺少 .reader-text-trigger");
-  const { body: triggerBody } = extractBalancedBlock(dialogsCss, dialogsCss.indexOf("{", triggerIdx));
-  assert.ok(/line-height\s*:\s*1\b/.test(triggerBody), ".reader-text-trigger 须声明 line-height: 1 保持水平中轴线居中");
 });
 
 test("动画关键帧须位于顶层（@layer 外）、不耦合定位偏移且带 both 填充", () => {
@@ -193,9 +188,9 @@ test("动画关键帧须位于顶层（@layer 外）、不耦合定位偏移且�
 
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   for (const selector of [
-    ".md3e-menu-surface",
-    ".md3e-menu-surface.is-up",
-    ".md3e-menu-surface.is-contained",
+    ".ui-menu-surface",
+    ".ui-menu-surface.is-up",
+    ".ui-menu-surface.is-contained",
   ]) {
     const idx = componentsCss.indexOf(`${selector} {`);
     assert.ok(idx >= 0, `缺少 ${selector} 样式块`);
@@ -213,9 +208,9 @@ test("禁用普通组件点按圆角塌缩、过冲曲线、hover 上浮位移�
 
     // 1. 禁止普通按钮、标签与卡片在 :active 时改变 border-radius
     for (const selRe of [
-      /\.md3e-btn:active[^{]*\{/g,
+      /\.ui-btn:active[^{]*\{/g,
       /\.md3e-chip:active[^{]*\{/g,
-      /\.md3e-card--interactive:active[^{]*\{/g,
+      /\.ui-card--interactive:active[^{]*\{/g,
     ]) {
       for (const m of css.matchAll(selRe)) {
         const braceIdx = css.indexOf("{", m.index!);
@@ -255,8 +250,8 @@ test("禁用普通组件点按圆角塌缩、过冲曲线、hover 上浮位移�
   assert.ok(rmIdx >= 0, "components.css 缺少 prefers-reduced-motion 适配");
   const { body: rmBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", rmIdx));
   for (const requiredSelector of [
-    ".md3e-dialog",
-    ".md3e-menu-surface",
+    ".ui-dialog",
+    ".ui-menu-surface",
     ".md3e-collapse",
     ".md3e-popover-enter-active",
     ".md3e-page-enter-active",
@@ -390,9 +385,9 @@ test("交互遮罩伪元素须继承圆角，且组件样式表无重复或废�
   }
 
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
-  const menuItemDefs = [...componentsCss.matchAll(/\.md3e-menu-item\s*\{/g)];
-  assert.equal(menuItemDefs.length, 1, "components.css 中的 .md3e-menu-item 定义必须唯一");
-  assert.ok(!/\.md3e-menu\s*\{/.test(componentsCss), "components.css 不得保留已淘汰的 .md3e-menu");
+  const menuItemDefs = [...componentsCss.matchAll(/\.ui-menu-item\s*\{/g)];
+  assert.equal(menuItemDefs.length, 1, "components.css 中的 .ui-menu-item 定义必须唯一");
+  assert.ok(!/\.ui-menu\s*\{/.test(componentsCss), "components.css 不得保留已淘汰的 .ui-menu");
   assert.ok(!componentsCss.includes(".md3e-select--pill"), "components.css 不得保留已淘汰的 .md3e-select--pill");
 
   const spinnerIdx = componentsCss.indexOf(".md3e-spinner {");
@@ -404,14 +399,14 @@ test("交互遮罩伪元素须继承圆角，且组件样式表无重复或废�
 
 test("浮层菜单表面须自适应内容宽度、裁剪溢出且模板禁止写死固定宽度", () => {
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
-  const surfaceIdx = componentsCss.indexOf(".md3e-menu-surface {");
-  assert.ok(surfaceIdx >= 0, "components.css 缺少 .md3e-menu-surface 样式块");
+  const surfaceIdx = componentsCss.indexOf(".ui-menu-surface {");
+  assert.ok(surfaceIdx >= 0, "components.css 缺少 .ui-menu-surface 样式块");
   const { body: surfaceBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", surfaceIdx));
-  assert.ok(/width\s*:\s*max-content\b/i.test(surfaceBody), ".md3e-menu-surface 须声明 width: max-content");
-  assert.ok(/overflow\s*:\s*hidden\b/i.test(surfaceBody), ".md3e-menu-surface 须声明 overflow: hidden");
+  assert.ok(/width\s*:\s*max-content\b/i.test(surfaceBody), ".ui-menu-surface 须声明 width: max-content");
+  assert.ok(/overflow\s*:\s*hidden\b/i.test(surfaceBody), ".ui-menu-surface 须声明 overflow: hidden");
 
   const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
-  for (const selector of [".source-dropdown-menu {", ".app-select-menu {"]) {
+  for (const selector of [".app-select-menu {"]) {
     const idx = layoutCss.indexOf(selector);
     assert.ok(idx >= 0, `layout.css 缺少 ${selector}`);
     const { body } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", idx));
@@ -422,7 +417,7 @@ test("浮层菜单表面须自适应内容宽度、裁剪溢出且模板禁止�
   const vueFiles = [...listFiles("src/components", ".vue"), ...listFiles("src/pages", ".vue")];
   for (const file of vueFiles) {
     const template = extractTemplate(fs.readFileSync(file, "utf8"));
-    for (const tag of template.match(/<div\b[^>]*md3e-menu-surface[^>]*>/gi) ?? []) {
+    for (const tag of template.match(/<div\b[^>]*ui-menu-surface[^>]*>/gi) ?? []) {
       const styleMatch = tag.match(/style\s*=\s*"([^"]*)"/i);
       if (styleMatch) {
         assert.ok(
@@ -520,31 +515,31 @@ test("总览页受控 KeepAlive 保活、停用态路由守卫与按帧渐进挂
   );
 });
 
-test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
+test("去胶囊化与分段控件原语守卫", () => {
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
-  const groupIdx = componentsCss.indexOf(".md3e-connected-group {");
-  assert.ok(groupIdx >= 0, "components.css 缺少 .md3e-connected-group 样式块");
+  const groupIdx = componentsCss.indexOf(".ui-segmented {");
+  assert.ok(groupIdx >= 0, "components.css 缺少 .ui-segmented 样式块");
   const { body: groupBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", groupIdx));
-  assert.ok(/gap\s*:\s*2px\b/i.test(groupBody), ".md3e-connected-group 须使用 2px 细缝");
+  assert.ok(/gap\s*:\s*2px\b/i.test(groupBody), ".ui-segmented 须使用 2px 细缝");
 
-  const activeIdx = componentsCss.indexOf(".md3e-connected-item.is-active {");
-  assert.ok(activeIdx >= 0, "components.css 缺少 .md3e-connected-item.is-active 样式块");
+  const activeIdx = componentsCss.indexOf(".ui-segmented-item.is-active {");
+  assert.ok(activeIdx >= 0, "components.css 缺少 .ui-segmented-item.is-active 样式块");
   const { body: activeBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", activeIdx));
   assert.ok(
     /border-radius\s*:\s*var\(--ui-segmented-item-radius\)/i.test(activeBody),
-    ".md3e-connected-item.is-active 须使用有界契约半径 --ui-segmented-item-radius 实现平滑圆角形变",
+    ".ui-segmented-item.is-active 须使用有界契约半径 --ui-segmented-item-radius 实现平滑圆角形变",
   );
   assert.ok(
-    !/var\(--m3-shape-full\)|9999px/i.test(activeBody),
-    ".md3e-connected-item.is-active 不得使用 9999px/--m3-shape-full 以免浏览器跳过圆角插值动画",
+    !/var\(--(?:sys|m3)-shape-full\)|9999px/i.test(activeBody),
+    ".ui-segmented-item.is-active 不得使用 9999px/--m3-shape-full 以免浏览器跳过圆角插值动画",
   );
   assert.ok(
     componentsCss.includes(".md3e-tab-panel-enter-active"),
     "components.css 缺少 .md3e-tab-panel-enter-active Tab 内容过渡",
   );
   assert.ok(
-    componentsCss.includes(".md3e-connected-item,\n") || componentsCss.includes(".md3e-connected-item,"),
-    "prefers-reduced-motion 须覆盖 .md3e-connected-item",
+    componentsCss.includes(".ui-segmented-item,\n") || componentsCss.includes(".ui-segmented-item,"),
+    "prefers-reduced-motion 须覆盖 .ui-segmented-item",
   );
 
   const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
@@ -563,8 +558,8 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     const pluginsSrc = fs.readFileSync(fullPath, "utf8");
     const relPath = path.relative(ROOT, fullPath).replace(/\\/g, "/");
     assert.ok(
-      !pluginsSrc.includes("md3e-btn--outlined"),
-      `${relPath} 不得使用带边框胶囊按钮 md3e-btn--outlined`,
+      !pluginsSrc.includes("ui-btn--outlined"),
+      `${relPath} 不得使用带边框胶囊按钮 ui-btn--outlined`,
     );
   }
 
@@ -579,8 +574,8 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   ]) {
     const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
     assert.ok(
-      src.includes("md3e-connected-group") || src.includes("UiSegmented"),
-      `${relPath} 必须使用 UiSegmented / .md3e-connected-group`,
+      src.includes("ui-segmented") || src.includes("UiSegmented"),
+      `${relPath} 必须使用 UiSegmented / .ui-segmented`,
     );
   }
 
@@ -592,12 +587,12 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     assert.ok(src.includes("PendingMailCard"), `${relPath} 必须复用共享组件 PendingMailCard`);
   }
 
-  const btnIdx = componentsCss.indexOf(".md3e-btn {");
-  assert.ok(btnIdx >= 0, "components.css 缺少 .md3e-btn");
+  const btnIdx = componentsCss.indexOf(".ui-btn {");
+  assert.ok(btnIdx >= 0, "components.css 缺少 .ui-btn");
   const { body: btnBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", btnIdx));
   assert.ok(
     /flex-shrink\s*:\s*0\b/i.test(btnBody),
-    "components.css 中 .md3e-btn 须设置 flex-shrink: 0 防止 Flex 压缩裁剪按钮文字",
+    "components.css 中 .ui-btn 须设置 flex-shrink: 0 防止 Flex 压缩裁剪按钮文字",
   );
 
   const mcpConsoleSrc = fs.readFileSync(path.join(ROOT, "src/components/McpConsoleDialog.vue"), "utf8");
@@ -607,9 +602,9 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
   );
   const mcpCombinedSrc = `${mcpConsoleSrc}\n${mcpConnectSrc}`;
   assert.ok(
-    !mcpCombinedSrc.includes("md3e-btn--outlined") &&
-      !mcpCombinedSrc.includes("md3e-btn--filled") &&
-      !mcpCombinedSrc.includes("md3e-btn--tonal"),
+    !mcpCombinedSrc.includes("ui-btn--outlined") &&
+      !mcpCombinedSrc.includes("ui-btn--filled") &&
+      !mcpCombinedSrc.includes("ui-btn--tonal"),
     "McpConsoleDialog.vue / McpClientConnectSection.vue 不得使用带边框/填充胶囊按钮，须使用无边框文字触发器",
   );
   assert.ok(
@@ -680,14 +675,15 @@ test("去胶囊化与 MD3E 连接按钮组原语守卫", () => {
     "WorkspaceCwdPicker.vue 须使用无边框「选择其他目录」文字动作",
   );
 
-  const chatCss = readStripCssComments(path.join(ROOT, "src/styles/chat.css"));
-  const fabIdx = chatCss.indexOf(".reader-floating-fab {");
-  const fabActiveIdx = chatCss.indexOf(".reader-floating-fab.is-active {");
-  assert.ok(fabIdx >= 0 && fabActiveIdx >= 0, "chat.css 缺少 .reader-floating-fab 及其展开态");
-  const { body: fabBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", fabIdx));
-  const { body: fabActiveBody } = extractBalancedBlock(chatCss, chatCss.indexOf("{", fabActiveIdx));
-  assert.ok(/border-radius\s*:\s*25px\b/i.test(fabBody), ".reader-floating-fab 默认态须为 25px 胶囊圆角");
-  assert.ok(/border-radius\s*:\s*16px\b/i.test(fabActiveBody), ".reader-floating-fab.is-active 须形变为 16px 圆角");
+  for (const [selector, token] of [
+    [".ui-btn--fab", "--ui-btn-fab-radius"],
+    [".ui-btn--fab.is-active", "--ui-btn-fab-active-radius"],
+  ]) {
+    const index = componentsCss.indexOf(`${selector} {`);
+    assert.ok(index >= 0, `components.css 缺少 ${selector}`);
+    const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", index));
+    assert.ok(body.includes(`border-radius: var(${token})`), `${selector} 必须消费包内圆角声明`);
+  }
 });
 
 test("前后端核心模块（core / server / src）零硬编码具体数据源或助手 ID，且内置图标全部通过净化", () => {
@@ -763,7 +759,7 @@ test("壳层唯一入口、层叠 z-index 序列与桌面特权协议静态门�
   const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
   const thumbRuleMatch = componentsCss.match(/\.md3e-overlay-scrollbar-thumb\s*\{[^}]*z-index:\s*(\d+)/);
   const headerRuleMatch = layoutCss.match(/\.app-header\s*\{[^}]*z-index:\s*(\d+)/);
-  const menuRuleMatch = layoutCss.match(/\.source-dropdown-menu\s*\{[^}]*z-index:\s*(\d+)/);
+  const menuRuleMatch = layoutCss.match(/\.app-select-menu\s*\{[^}]*z-index:\s*(\d+)/);
   assert.ok(thumbRuleMatch && headerRuleMatch && menuRuleMatch, "须显式声明悬浮滚动条、顶栏与下拉菜单的 z-index");
   const thumbZ = Number(thumbRuleMatch[1]);
   const headerZ = Number(headerRuleMatch[1]);
@@ -811,15 +807,15 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   const fluentCss = readStripCssComments(path.join(ROOT, "src/styles/fluent2.css"));
   assert.ok(
-    !componentsCss.includes(".md3e-dialog--sm") && !fluentCss.includes(".md3e-dialog--sm"),
-    "禁止在样式表中私造 .md3e-dialog--sm 绕过 UiDialog confirm 官方变体",
+    !componentsCss.includes(".ui-dialog--sm") && !fluentCss.includes(".ui-dialog--sm"),
+    "禁止在样式表中私造 .ui-dialog--sm 绕过 UiDialog confirm 官方变体",
   );
   assert.ok(
-    !componentsCss.includes(".md3e-confirm-task-warn") && !fluentCss.includes(".md3e-confirm-task-warn"),
-    "旧版 .md3e-confirm-task-warn 告警条已由新版任务摘要卡取代，禁止残留死样式",
+    !componentsCss.includes(".ui-confirm-task-warn") && !fluentCss.includes(".ui-confirm-task-warn"),
+    "旧版 .ui-confirm-task-warn 告警条已由新版任务摘要卡取代，禁止残留死样式",
   );
 
-  // 1) 四个确认弹窗统一禁止内联 style，且 ClientRestartDialog 活跃任务复用 active-task-summary-card、command-bar 单强调色
+  // 1) 四个确认弹窗统一禁止内联 style，且 ClientRestartDialog 活跃任务复用 active-task-summary-card
   for (const relPath of [
     "src/components/ClosePromptDialog.vue",
     "src/components/RestartConfirmDialog.vue",
@@ -839,33 +835,15 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     clientRestartTpl.includes("active-task-summary-card"),
     "ClientRestartDialog.vue 活跃任务提示须复用统一 UiCard active-task-summary-card",
   );
-  const cmdBarMatch = clientRestartTpl.match(
-    /dialogLayout === 'command-bar'[\s\S]*?<template v-else>/,
-  );
-  assert.ok(cmdBarMatch, "ClientRestartDialog.vue 须区分 WinUI 3 command-bar 与 MD3 choice 底栏");
-  const accentCountInCmdBar = (
-    cmdBarMatch[0].match(/:?tone="(?:danger|primary|primaryTone)"/g) ?? []
-  ).length;
-  assert.equal(
-    accentCountInCmdBar,
-    1,
-    "WinUI 3 ContentDialog command-bar 底栏最多只能有一个强调色主按钮，禁止双红按钮并排",
-  );
-  const stopConfirmTpl = extractTemplate(
-    fs.readFileSync(path.join(ROOT, "src/components/StopTaskConfirmDialog.vue"), "utf8"),
-  );
-  const stopCmdBarMatch = stopConfirmTpl.match(
-    /dialogLayout === 'command-bar'[\s\S]*?<template v-else>/,
-  );
-  assert.ok(stopCmdBarMatch, "StopTaskConfirmDialog.vue 须区分 WinUI 3 command-bar 与 MD3 choice 底栏");
-  const stopAccentCount = (
-    stopCmdBarMatch[0].match(/:?tone="(?:danger|primary|primaryTone)"/g) ?? []
-  ).length;
-  assert.equal(
-    stopAccentCount,
-    1,
-    "StopTaskConfirmDialog.vue command-bar 底栏最多只能有一个强调色主按钮",
-  );
+  // 业务只声明动作。按钮顺序、强调数量和 Enter 语义在真实挂载测试中验证。
+  for (const name of ["ClientRestartDialog", "ClosePromptDialog", "RestartConfirmDialog",
+    "StopTaskConfirmDialog", "AppearanceDialog", "QueueDialog"]) {
+    const source = fs.readFileSync(path.join(ROOT, `src/components/${name}.vue`), "utf8");
+    assert.doesNotMatch(source, /dialogLayout|command-bar|choice-confirm|data-dialog-layout/, name);
+    const confirm = source.match(/<UiDialog\b[^>]*variant="confirm"[\s\S]*?<\/UiDialog>/)?.[0];
+    assert.ok(confirm?.includes(":confirm-action="), `${name} 须向 UiDialog 声明确认动作`);
+    assert.doesNotMatch(confirm!, /#actions|<UiRadioGroup\b/, `${name} 不得自己拼装确认栏或选择器`);
+  }
 
   // 2) .md3e-alert--info / --success / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*
   for (const alertMod of [

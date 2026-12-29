@@ -10,7 +10,7 @@ import { SourcePluginRegistry } from "../../server/providers/registry";
 import { exportConversationToMarkdown } from "../../shared/markdown-export";
 import { messageBodyText } from "../../shared/text-utils";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { BUILTIN_SOURCE_PLUGINS } from "../support/builtin-plugins";
 const CodexSourcePlugin = BUILTIN_SOURCE_PLUGINS.find(p => p.id === "codex")!;
 import {
   extractAntigravityUserText,

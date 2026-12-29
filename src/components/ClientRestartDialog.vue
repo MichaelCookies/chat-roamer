@@ -2,8 +2,7 @@
 import { computed } from "vue";
 import type { ActiveTaskProbe } from "../../shared/types";
 import { useSourcesStore } from "../stores/sources";
-import { useTheme } from "../theme/plugin";
-import { UiAlert, UiButton, UiCard, UiDialog } from "./ui";
+import { UiAlert, UiCard, UiDialog } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -36,11 +35,7 @@ const emit = defineEmits<{
   declineRestart: [];
 }>();
 
-const theme = useTheme();
 const sources = useSourcesStore();
-const dialogLayout = computed(
-  () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
-);
 
 const isImmediateForce = computed(() => Boolean(props.forceFallback));
 
@@ -57,10 +52,6 @@ const primaryLabel = computed(() => {
   if (props.busy) return "正在重启…";
   return isImmediateForce.value ? "强制重启" : "重启软件";
 });
-
-const primaryTone = computed(() =>
-  isImmediateForce.value ? ("danger" as const) : ("primary" as const),
-);
 
 const deferLabel = computed(() =>
   props.mode === "lock" ? "取消" : "稍后重启",
@@ -103,6 +94,12 @@ const hasRunningWarning = computed(() =>
     variant="confirm"
     :open="open"
     :title="dialogTitle"
+    :confirm-action="canRestartClient ? { label: primaryLabel, danger: isImmediateForce } : undefined"
+    :alternative-action="{ label: '断开并清理' }"
+    :cancel-label="deferLabel"
+    :busy="busy"
+    @confirm="emit('confirmRestart', isImmediateForce)"
+    @alternative="emit('declineRestart')"
     @close="emit('cancel')"
   >
     <p class="active-task-confirm-desc">
@@ -139,14 +136,14 @@ const hasRunningWarning = computed(() =>
 
       <div
         v-if="extraRunningCount > 0"
-        class="active-task-summary-more md3e-tabular"
+        class="active-task-summary-more ui-tabular"
       >
         另有 {{ extraRunningCount }} 个对话正在生成回复
       </div>
 
       <div
         v-if="activeProbe.pendingQueueCount > 0"
-        class="active-task-summary-more md3e-tabular"
+        class="active-task-summary-more ui-tabular"
       >
         当前共有 {{ activeProbe.pendingQueueCount }} 条待发任务在队列中
       </div>
@@ -162,67 +159,5 @@ const hasRunningWarning = computed(() =>
     <UiAlert v-if="feedbackError" tone="error">
       {{ feedbackError }}
     </UiAlert>
-
-    <template #actions>
-      <template v-if="dialogLayout === 'command-bar'">
-        <UiButton
-          v-if="canRestartClient"
-          variant="filled"
-          :tone="primaryTone"
-          size="md"
-          :disabled="busy"
-          @click="emit('confirmRestart', isImmediateForce)"
-        >
-          {{ primaryLabel }}
-        </UiButton>
-        <UiButton
-          variant="outlined"
-          size="md"
-          :disabled="busy"
-          @click="emit('declineRestart')"
-        >
-          断开并清理
-        </UiButton>
-        <UiButton
-          variant="outlined"
-          size="md"
-          :disabled="busy"
-          @click="emit('cancel')"
-        >
-          {{ deferLabel }}
-        </UiButton>
-      </template>
-      <template v-else>
-        <UiButton
-          variant="text"
-          tone="neutral"
-          size="md"
-          class="confirm-action-split-start"
-          :disabled="busy"
-          @click="emit('declineRestart')"
-        >
-          断开并清理
-        </UiButton>
-        <UiButton
-          variant="text"
-          tone="neutral"
-          size="md"
-          :disabled="busy"
-          @click="emit('cancel')"
-        >
-          {{ deferLabel }}
-        </UiButton>
-        <UiButton
-          v-if="canRestartClient"
-          variant="filled"
-          :tone="primaryTone"
-          size="md"
-          :disabled="busy"
-          @click="emit('confirmRestart', isImmediateForce)"
-        >
-          {{ primaryLabel }}
-        </UiButton>
-      </template>
-    </template>
   </UiDialog>
 </template>

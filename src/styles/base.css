@@ -103,6 +103,7 @@
     font-size: 14px;
     overflow-wrap: anywhere;
   }
+  .ui-tabular,
   .md3e-tabular {
     font-variant-numeric: tabular-nums;
   }

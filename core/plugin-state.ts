@@ -27,6 +27,7 @@ function fingerprint(file: string) {
 
 export class PluginStateStore {
   private stamp?: string;
+  private preloadedIds?: Set<string>;
   private locked = false;
   private readonly file: string;
   constructor(dataDir: string) { this.file = path.join(dataDir, "plugins-registry.json"); }
@@ -46,9 +47,45 @@ export class PluginStateStore {
           (item.grantedPermissions !== undefined && (!Array.isArray(item.grantedPermissions) ||
             item.grantedPermissions.some(p => !permissions.includes(p))))) throw new Error(`插件注册记录无效：${id}`);
     }
+    if (doc.preloadedIds !== undefined) {
+      if (!Array.isArray(doc.preloadedIds)) throw new Error("插件预装清单损坏");
+      for (const id of doc.preloadedIds) {
+        if (typeof id !== "string") throw new Error("插件预装清单损坏");
+        assertPluginId(id);
+      }
+    }
+    this.preloadedIds = doc.preloadedIds === undefined ? undefined : new Set(doc.preloadedIds);
     this.stamp = stamp;
     return doc.plugins;
   }
+
+  // 首次登记与卸载共用同一个原子文件。空清单也必须记住；升级不补装。
+  // preloadedIds 只用于隔离同名的未登记目录，绝不据此给外部脚本授权。
+  initialize(discover: () => string[]): PluginStates {
+    return this.transaction(() => {
+      const states = this.readChanged() ?? {};
+      if (this.preloadedIds) return states;
+      const preloads = new Set(discover());
+      for (const [id, state] of Object.entries(states)) {
+        if (state.installMode === "builtin") preloads.add(id);
+      }
+      for (const id of preloads) {
+        if (!states[id]?.installMode) states[id] = { ...states[id], installMode: "builtin" };
+      }
+      this.preloadedIds = preloads;
+      try {
+        this.write(states);
+      } catch (error) {
+        // CLI 与桌面端同时首次启动时，已有的成功登记优先。
+        const current = this.readChanged();
+        if (current && this.preloadedIds) return current;
+        throw error;
+      }
+      return states;
+    });
+  }
+
+  wasPreloaded(id: string) { return this.preloadedIds?.has(id) ?? false; }
 
   transaction<T>(fn: () => T): T {
     if (this.locked) return fn();
@@ -59,7 +96,7 @@ export class PluginStateStore {
 
   write(plugins: PluginStates) {
     if (!this.locked || fingerprint(this.file) !== this.stamp) throw new Error("插件设置已由其他进程更新，请重试");
-    writeAtomicJsonSync(this.file, { version: 1, plugins });
+    writeAtomicJsonSync(this.file, { version: 1, preloadedIds: [...(this.preloadedIds ?? [])], plugins });
     this.stamp = fingerprint(this.file);
   }
 }

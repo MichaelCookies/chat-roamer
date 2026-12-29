@@ -42,6 +42,31 @@
     "supportsWorkspaceCwd": true,
     "supportsScratchWorkspace": true,
     "channelInterop": "shared",
+    "channels": [
+      {
+        "id": "app-server",
+        "kind": "desktop",
+        "label": "交互对话",
+        "description": "通过 Codex App Server 创建，首轮结束后释放会话",
+        "createTransport": "stdio-rpc",
+        "supportsCreate": true,
+        "supportsResume": false,
+        "supportsModelSelection": true,
+        "supportsEffortSelection": true,
+        "supportsScratchWorkspace": true
+      },
+      {
+        "id": "cli",
+        "kind": "cli",
+        "label": "命令行任务",
+        "description": "使用命令行执行，不一定出现在 Codex 列表中",
+        "supportsCreate": true,
+        "supportsResume": true,
+        "supportsModelSelection": true,
+        "supportsEffortSelection": true,
+        "supportsScratchWorkspace": true
+      }
+    ],
     "supportsToolCalls": true,
     "supportsCreateConversation": true,
     "supportsModelSelection": true,
@@ -128,7 +153,7 @@
     "errors": [
       {
         "contains": "already has an active writer",
-        "message": "当前会话正在 Codex 窗口中打开，无法同时从后台接管。可直接切回 Codex 窗口发任意消息自动带入，或先关闭 Codex 窗口后再点「立即运行」（消息已保留）"
+        "message": "另一个 Codex 进程正在占用此会话。请在原会话中继续，或等它释放写入权后重试。"
       }
     ]
   },

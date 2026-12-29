@@ -16,7 +16,7 @@ import type {
 import { cleanupClientBridgeProcesses } from "./bridge-process-cleaner";
 import { resolveClientConnectionStatus } from "./client-connection-state";
 import type { EvaluatedClientSession } from "./mcp-session-tracker";
-import { builtinHost, type PluginHost } from "../../core/plugin-host";
+import type { PluginHost } from "../../core/plugin-host";
 import {
   ConfigFileLockError,
   configRoot,
@@ -556,7 +556,7 @@ function hookCommandMatches(configuredCommand: string, launch: BridgeLaunch): bo
 
 export async function inspectClientConnections(
   home = os.homedir(),
-  host = builtinHost,
+  host: PluginHost,
   runtimeContext?: InspectClientRuntimeContext,
 ): Promise<Record<Harness, ClientConnectionStatus>> {
   const root = fs.existsSync(home) ? fs.realpathSync.native(home) : home;
@@ -729,7 +729,7 @@ export async function connectClientGlobal(
   endpoint: string,
   action: Action,
   home = os.homedir(),
-  host = builtinHost,
+  host: PluginHost,
   activeClientIds?: ReadonlySet<string>,
   runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
   connectOptions?: { reloadNonce?: string; clearDisabled?: boolean },
@@ -777,7 +777,7 @@ export async function declineClientRestartAndCleanup(
   launch: BridgeLaunch,
   endpoint: string,
   home = os.homedir(),
-  host = builtinHost,
+  host: PluginHost,
   activeClientIds?: ReadonlySet<string>,
   runtimeContext?: Omit<InspectClientRuntimeContext, "expectedEndpoint" | "expectedLaunch" | "activeClientIds">,
 ): Promise<{
@@ -827,7 +827,7 @@ export async function autoSyncConnectedClientsOnStartup(
   launch: BridgeLaunch,
   endpoint: string,
   home = os.homedir(),
-  host = builtinHost,
+  host: PluginHost,
   driver?: ClientProcessDriver,
 ): Promise<StartupAutoSyncResult> {
   const syncedClients = new Set<string>();
@@ -867,7 +867,7 @@ export async function autoSyncConnectedClientsOnStartup(
 }
 
 export async function configureHooks(input: Record<string, unknown>, launch: BridgeLaunch,
-  action: Action, commit = false, home = os.homedir(), host = builtinHost): Promise<HookPreview> {
+  action: Action, commit = false, home = os.homedir(), host: PluginHost): Promise<HookPreview> {
   if (typeof input.harness !== "string") throw new Error("不支持的目标客户端");
   const mode = input.scope;
   if (mode !== "global" && mode !== "workspace") throw new Error("配置作用域无效");

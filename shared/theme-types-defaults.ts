@@ -1,3 +1,4 @@
+import type { ThemePresentation } from "./theme-ui";
 import {
   TonalPalette,
   hexFromArgb,
@@ -128,7 +129,7 @@ export interface StylePackSummary {
   revision?: number;
 }
 
-export interface StylePackPackage extends StylePackSummary {
+export interface StylePackPackage extends StylePackSummary, ThemePresentation {
   colorSystem: StyleColorSystemMode;
   origin: ThemePackOrigin;
   revision: number;
@@ -279,7 +280,7 @@ export interface Md3eThemeSeedSpec {
   motion?: Md3MotionSeedSpec;
 }
 
-export interface Md3eThemePackage {
+export interface Md3eThemePackage extends ThemePresentation {
   id: string;
   name: string;
   description: string;
@@ -602,11 +603,7 @@ export function styleDefaults(
   styleId: SurfaceStyleId,
   controlChrome?: ThemeControlChrome,
 ) {
-  if (
-    controlChrome === "md3" ||
-    styleId === "material-you" ||
-    styleId === "md3e"
-  ) {
+  if (controlChrome === "md3") {
     return {
       craft: {
         surfaceStyle: styleId,
@@ -625,7 +622,7 @@ export function styleDefaults(
         headerChrome: "elevated" as ThemeHeaderChrome,
         turnLayout: "cards" as ThemeTurnLayout,
         settingsLayout: "separated" as ThemeSettingsLayout,
-        dialogLayout: "choice-confirm" as ThemeDialogLayout,
+        dialogLayout: "command-bar" as ThemeDialogLayout,
         focusRingStyle: "md3-outline" as ThemeFocusRingStyle,
       },
       shape: DEFAULT_SHAPE_SCALE,

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_BLUE_SEED,
   compileSchemeAgainstStylePack,
   createStylePackTemplate,
   isValidSurfaceStyleId,
@@ -9,6 +10,7 @@ import {
   type StylePackSummary,
   type SurfaceStyleId,
 } from "./theme-core";
+import { PRODUCT } from "./product";
 
 export const DEFAULT_SURFACE_STYLE: SurfaceStyleId = "default";
 export const DEFAULT_THEME_ID = "default";
@@ -32,7 +34,7 @@ const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
 };
 
 /**
- * 框架渲染层默认基线（ID 统一为 "default"，仅在未加载任何主题包时提供基础云母蓝 Token，绝不混入已安装主题包列表）。
+ * 产品蓝色基线：首屏和缺包时可独立渲染，绝不混入已安装主题包列表。
  */
 export const fallbackStylePack: StylePackPackage = createStylePackTemplate(
   DEFAULT_SURFACE_STYLE,
@@ -46,32 +48,16 @@ export const fallbackStylePack: StylePackPackage = createStylePackTemplate(
   },
 );
 
-export const fluentWindowsBlueTheme: Md3eThemePackage =
-  compileSchemeAgainstStylePack(
-    {
-      id: DEFAULT_THEME_ID,
-      name: "默认蓝",
-      description: "",
-      targetStyle: DEFAULT_SURFACE_STYLE,
-      family: "indigo",
-      seed: "#0078D4",
-      secondarySeed: "#0F6CBD",
-      tertiarySeed: "#038387",
-      origin: "fallback",
-      revision: 1,
-      overrides: {
-        light: {
-          primary: "#0067C0",
-          "on-primary": "#FFFFFF",
-        },
-        dark: {
-          primary: "#60CDFF",
-          "on-primary": "#00273D",
-        },
-      },
-    },
-    fallbackStylePack,
-  );
+export const fluentWindowsBlueTheme: Md3eThemePackage = compileSchemeAgainstStylePack(
+  {
+    ...DEFAULT_BLUE_SEED,
+    id: DEFAULT_THEME_ID,
+    targetStyle: DEFAULT_SURFACE_STYLE,
+    origin: "fallback",
+    revision: 1,
+  },
+  fallbackStylePack,
+);
 
 export const fallbackTheme: Md3eThemePackage = fluentWindowsBlueTheme;
 export const defaultTheme: Md3eThemePackage = fallbackTheme;
@@ -199,12 +185,13 @@ export function resolveThemePackage(
     const found = themes.find((t) => t.id === normalizedId);
     if (found) return found;
   }
-  const firstStyle = stylePacks[0];
-  if (firstStyle) {
-    const styleDefault = themes.find((t) => t.id === firstStyle.defaultThemeId);
-    if (styleDefault) return styleDefault;
-  }
-  return themes[0] ?? fallbackTheme;
+  // 只在选择阶段按产品配置寻找随附配色。目录顺序和同名用户包都不能改变默认外观。
+  const styleId = normalizeLegacyStyleId(PRODUCT.defaultStyle ?? "");
+  const defaultId = normalizeLegacyThemeId(PRODUCT.defaultThemeId ?? "");
+  const installed = stylePacks.find(p => p.id === styleId && p.origin === "bundled");
+  if (!installed) return fallbackTheme;
+  return themes.find(t => t.id === defaultId && t.targetStyle === installed.id && t.origin === "bundled")
+    ?? fallbackTheme;
 }
 
 export function resolveCounterpartThemeId(

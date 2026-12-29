@@ -333,7 +333,7 @@ test("/api/themes loads bundled style-packs, blocks unsafe packs, tracks revisio
     );
     assert.ok(compileThemeCss(amber1).includes("--craft-surface-stroke:"));
 
-    // 校验已内置主题包在全量模式下禁止被外部同名包覆盖
+    // 同名的独立配色不能覆盖已安装的风格包，预装和手动安装规则相同
     const bundledConflictRes = await fetch(`${server.url}/api/themes/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: server.url },

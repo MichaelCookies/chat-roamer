@@ -3,6 +3,7 @@ import {
   inject,
   readonly,
   ref,
+  shallowRef,
   watch,
   type App,
   type ComputedRef,
@@ -10,12 +11,10 @@ import {
   type Ref,
 } from "vue";
 import {
-  DEFAULT_SURFACE_STYLE,
   DEFAULT_THEME_ID,
   compileThemeCss,
   defaultTheme,
   fallbackStylePack,
-  fallbackTheme,
   isRegisteredSurfaceStyle,
   normalizeLegacyStyleId,
   normalizeLegacyThemeId,
@@ -27,7 +26,6 @@ import {
   type StylePackPackage,
   type SurfaceStyleId,
 } from "../../shared/theme";
-import { PRODUCT } from "../../shared/product";
 import {
   fetchExternalThemes,
   importThemeDirectory,
@@ -62,6 +60,7 @@ export interface Md3eThemeRuntime {
   readonly surfaceStyle: ComputedRef<SurfaceStyleId>;
   readonly themes: ComputedRef<readonly Md3eThemePackage[]>;
   readonly availableThemes: ComputedRef<readonly Md3eThemePackage[]>;
+  readonly hasDefaultThemeArchive: ComputedRef<boolean>;
   readonly externalThemeErrors: ComputedRef<ReadonlyArray<{ id: string; error: string }>>;
   readonly preference: Readonly<Ref<ThemePreference>>;
   readonly activeThemeId: Readonly<Ref<string>>;
@@ -141,41 +140,6 @@ function safeRemove(key: string, legacyKey?: string): void {
   }
 }
 
-function readCachedThemeSnapshot(expectedId: string | null): Md3eThemePackage | null {
-  if (!expectedId) return null;
-  const raw = safeGet(THEME_SNAPSHOT_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Md3eThemePackage;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      parsed.id === expectedId &&
-      parsed.palette?.light &&
-      parsed.palette?.dark &&
-      parsed.craft?.surfaceStyle
-    ) {
-      compileThemeCss(parsed);
-      return parsed;
-    }
-  } catch {
-    // 忽略损坏的本地主题快照
-  }
-  return null;
-}
-
-function saveThemeSnapshot(pkg: Md3eThemePackage): void {
-  if (pkg.id === fallbackTheme.id && pkg.origin === "fallback") {
-    safeRemove(THEME_SNAPSHOT_KEY);
-    return;
-  }
-  try {
-    safeSet(THEME_SNAPSHOT_KEY, JSON.stringify(pkg));
-  } catch {
-    // 忽略序列化或配额错误
-  }
-}
-
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 8192;
@@ -199,13 +163,6 @@ function ensureStyleElement(): HTMLStyleElement | null {
 }
 
 export function createMd3eTheme(): Md3eThemeRuntime {
-  const defaultStyle: SurfaceStyleId = PRODUCT.defaultStyle?.trim()
-    ? normalizeLegacyStyleId(PRODUCT.defaultStyle.trim())
-    : DEFAULT_SURFACE_STYLE;
-  const initialDefaultThemeId = PRODUCT.defaultThemeId?.trim()
-    ? normalizeLegacyThemeId(PRODUCT.defaultThemeId.trim())
-    : DEFAULT_THEME_ID;
-
   const savedPref = safeGetWithLegacy(VARIANT_KEY, LEGACY_VARIANT_KEY);
   const preference = ref<ThemePreference>(
     savedPref === "light" || savedPref === "dark" || savedPref === "auto"
@@ -213,24 +170,13 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       : "auto",
   );
 
-  const rawSavedTheme = safeGetWithLegacy(THEME_KEY, LEGACY_THEME_KEY);
-  const savedTheme = rawSavedTheme ? normalizeLegacyThemeId(rawSavedTheme) : null;
-  const cachedSnapshot = readCachedThemeSnapshot(savedTheme);
-
-  const loadedStylePacks = ref<StylePackPackage[]>([]);
-  const loadedThemes = ref<Md3eThemePackage[]>(
-    cachedSnapshot ? [cachedSnapshot] : [],
-  );
-  const externalThemeErrors = ref<Array<{ id: string; error: string }>>([]);
-
-  const stylePacks = computed<readonly StylePackPackage[]>(
-    () => loadedStylePacks.value,
-  );
-  const allThemes = computed<readonly Md3eThemePackage[]>(
-    () => loadedThemes.value,
-  );
-
-  const activeThemeId = ref<string>(savedTheme ?? initialDefaultThemeId);
+  // 选择是偏好，不是渲染结果。目录确认前不从过期快照恢复已被物理删除的主题。
+  const savedTheme = safeGetWithLegacy(THEME_KEY, LEGACY_THEME_KEY);
+  const selectedId = ref(savedTheme ? normalizeLegacyThemeId(savedTheme) : null);
+  const catalog = shallowRef<ThemesCatalogResponse>({ stylePacks: [], themes: [], errors: [] });
+  const stylePacks = computed(() => catalog.value.stylePacks);
+  const allThemes = computed(() => catalog.value.themes);
+  let catalogRequest = 0;
 
   const savedMotion = safeGetWithLegacy(MOTION_KEY, LEGACY_MOTION_KEY);
   const motionScheme = ref<MotionScheme>(
@@ -256,8 +202,9 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   const systemVariant = ref<ThemeVariant>(resolveSystemVariant());
 
   const activeTheme = computed<Md3eThemePackage>(() =>
-    resolveThemePackage(activeThemeId.value, allThemes.value, stylePacks.value),
+    resolveThemePackage(selectedId.value, allThemes.value, stylePacks.value),
   );
+  const activeThemeId = computed(() => activeTheme.value.id);
 
   // surfaceStyle 始终由 activeTheme.craft.surfaceStyle 单源派生
   const surfaceStyle = computed<SurfaceStyleId>(
@@ -273,18 +220,18 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       : systemVariant.value,
   );
 
-  let lastCompiledKey = "";
-  let lastValidTheme: Md3eThemePackage = defaultTheme;
+  let appliedTheme: Md3eThemePackage | undefined;
   let themeSwitchTimer: number | null = null;
 
   function applyDomSync() {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
-    let theme = activeTheme.value;
+    const theme = activeTheme.value;
     const variant = resolvedVariant.value;
-    const compileKey = `${theme.id}@${theme.revision}`;
+    // 目录刷新会提供新对象，即使 ID 与 revision 相同，声明也可能已经变更。
+    const needsCompile = appliedTheme !== theme;
     const isSwitchingSurface =
-      (lastCompiledKey !== "" && lastCompiledKey !== compileKey) ||
+      (appliedTheme && needsCompile) ||
       (Boolean(root.dataset.themeVariant) && root.dataset.themeVariant !== variant);
     if (isSwitchingSurface && typeof window !== "undefined") {
       root.dataset.themeSwitching = "1";
@@ -295,30 +242,13 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       }, 48);
     }
     const styleEl = ensureStyleElement();
-    if (styleEl && lastCompiledKey !== compileKey) {
-      try {
-        const cssText = compileThemeCss(theme);
-        styleEl.dataset.md3eTheme = theme.id;
-        styleEl.dataset.themeRevision = String(theme.revision);
-        styleEl.textContent = cssText;
-        lastCompiledKey = compileKey;
-        lastValidTheme = theme;
-      } catch {
-        // 外部主题编译失败时原子回退到上一个已验证主题
-        theme = lastValidTheme;
-        activeThemeId.value = theme.id;
-      }
-    } else {
-      lastValidTheme = theme;
+    if (styleEl && needsCompile) {
+      styleEl.textContent = compileThemeCss(theme);
+      styleEl.dataset.md3eTheme = theme.id;
+      styleEl.dataset.themeRevision = String(theme.revision);
+      appliedTheme = theme;
     }
-    let capAttrs: Record<string, string>;
-    try {
-      capAttrs = resolveThemeCapabilityAttrs(theme);
-    } catch {
-      theme = lastValidTheme;
-      activeThemeId.value = theme.id;
-      capAttrs = resolveThemeCapabilityAttrs(theme);
-    }
+    const capAttrs = resolveThemeCapabilityAttrs(theme);
     root.dataset.surfaceStyle = theme.craft.surfaceStyle;
     for (const [attrName, attrValue] of Object.entries(capAttrs)) {
       root.setAttribute(attrName, attrValue);
@@ -359,15 +289,12 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     mediaQuery.addEventListener("change", onSystemChange);
   }
 
-  function persistThemeChoice(pkg: Md3eThemePackage) {
+  function selectTheme(id: string | null) {
+    selectedId.value = id;
     safeRemove(LEGACY_STYLE_KEY);
-    const defaultPkgId = stylePacks.value[0]?.defaultThemeId ?? DEFAULT_THEME_ID;
-    if (pkg.id === DEFAULT_THEME_ID || pkg.id === defaultPkgId) {
-      safeRemove(THEME_KEY, LEGACY_THEME_KEY);
-    } else {
-      safeSet(THEME_KEY, pkg.id, LEGACY_THEME_KEY);
-    }
-    saveThemeSnapshot(pkg);
+    safeRemove(THEME_SNAPSHOT_KEY);
+    if (id) safeSet(THEME_KEY, id, LEGACY_THEME_KEY);
+    else safeRemove(THEME_KEY, LEGACY_THEME_KEY);
   }
 
   function setPreference(next: ThemePreference) {
@@ -389,27 +316,33 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   }
 
   function setTheme(themeId: string) {
-    if (allThemes.value.length === 0) {
-      activeThemeId.value = DEFAULT_THEME_ID;
-      safeRemove(THEME_KEY, LEGACY_THEME_KEY);
-      safeRemove(THEME_SNAPSHOT_KEY);
-      return;
-    }
     const normalized = normalizeLegacyThemeId(themeId);
-    const pkg = allThemes.value.find((t) => t.id === normalized);
-    if (!pkg) return;
-    activeThemeId.value = pkg.id;
-    persistThemeChoice(pkg);
+    if (normalized === DEFAULT_THEME_ID) selectTheme(null);
+    else if (allThemes.value.some(t => t.id === normalized)) selectTheme(normalized);
   }
 
   function registerExternalThemes(
-    packs: readonly Md3eThemePackage[],
+    incoming: readonly Md3eThemePackage[],
     errors: ReadonlyArray<{ id: string; error: string }> = [],
     nextStylePacks?: readonly StylePackPackage[],
+    hasDefaultThemeArchive = false,
   ) {
-    const prevStyle = normalizeLegacyStyleId(lastValidTheme.craft.surfaceStyle);
+    // 对磁盘索引和 API 数据做同样的编译检查。先剔除无效配色，再一次性发布目录，
+    // 避免同步 watcher 将新主题身份、旧 CSS 和已移除的风格包混在同一帧。
+    const issues = [...errors];
+    const packs = incoming.filter(theme => {
+      try {
+        compileThemeCss(theme);
+        return true;
+      } catch (error) {
+        issues.push({ id: theme?.id ?? "", error: error instanceof Error ? error.message : String(error) });
+        return false;
+      }
+    });
+    let styles: StylePackPackage[];
     if (nextStylePacks !== undefined) {
-      loadedStylePacks.value = [...nextStylePacks];
+      const used = new Set(packs.map(t => t.targetStyle));
+      styles = nextStylePacks.filter(p => used.has(p.id));
     } else {
       const packMap = new Map<string, StylePackPackage>();
       for (const t of packs) {
@@ -420,6 +353,8 @@ export function createMd3eTheme(): Md3eThemeRuntime {
             name: t.targetStyle,
             defaultThemeId: t.id,
             origin: t.origin ?? "user",
+            ui: t.ui,
+            capabilities: t.capabilities,
             craft: t.craft,
             shape: t.shape,
             state: t.state,
@@ -430,96 +365,28 @@ export function createMd3eTheme(): Md3eThemeRuntime {
           });
         }
       }
-      loadedStylePacks.value = Array.from(packMap.values());
+      styles = Array.from(packMap.values());
     }
-
-    loadedThemes.value = [...packs];
-    externalThemeErrors.value = [...errors];
-
-    if (loadedThemes.value.length === 0) {
-      activeThemeId.value = DEFAULT_THEME_ID;
-      safeRemove(THEME_SNAPSHOT_KEY);
-      return;
-    }
-
-    const normalizedActive = normalizeLegacyThemeId(activeThemeId.value);
-    const matched =
-      normalizedActive !== DEFAULT_THEME_ID
-        ? allThemes.value.find((t) => t.id === normalizedActive)
-        : undefined;
-    if (matched) {
-      activeThemeId.value = matched.id;
-      saveThemeSnapshot(matched);
-      return;
-    }
-
-    const preferredStyle =
-      (prevStyle !== DEFAULT_SURFACE_STYLE &&
-      stylePacks.value.some((p) => p.id === prevStyle)
-        ? prevStyle
-        : undefined) ??
-      (defaultStyle !== DEFAULT_SURFACE_STYLE &&
-      stylePacks.value.some((p) => p.id === defaultStyle)
-        ? defaultStyle
-        : undefined) ??
-      stylePacks.value[0]?.id ??
-      DEFAULT_SURFACE_STYLE;
-
-    const fallbackId = resolveCounterpartThemeId(
-      initialDefaultThemeId,
-      preferredStyle,
-      allThemes.value,
-      stylePacks.value,
-    );
-    const resolvedPkg = resolveThemePackage(
-      fallbackId,
-      allThemes.value,
-      stylePacks.value,
-    );
-    activeThemeId.value = resolvedPkg.id;
-    persistThemeChoice(resolvedPkg);
+    catalogRequest++;
+    catalog.value = { themes: packs, stylePacks: styles, errors: issues, hasDefaultThemeArchive };
+    const selected = selectedId.value;
+    selectTheme(selected && packs.some(t => t.id === selected) ? selected : null);
   }
 
   function applyCatalogResponse(res: ThemesCatalogResponse) {
-    registerExternalThemes(
-      res.themes ?? [],
-      res.errors ?? [],
-      res.stylePacks ?? [],
-    );
-  }
-
-  function activateImportedPack(importedPackId: string) {
-    const matchingStyle = stylePacks.value.find(
-      (sp) => sp.packId === importedPackId || sp.id === importedPackId,
-    );
-    if (matchingStyle) {
-      setSurfaceStyle(matchingStyle.id);
-      return;
-    }
-    const inCurrentStyle = allThemes.value.find(
-      (t) =>
-        (t.packId === importedPackId || t.id === importedPackId) &&
-        t.targetStyle === surfaceStyle.value,
-    );
-    if (inCurrentStyle) {
-      setTheme(inCurrentStyle.id);
-      return;
-    }
-    const anyTheme = allThemes.value.find(
-      (t) => t.packId === importedPackId || t.id === importedPackId,
-    );
-    if (anyTheme) {
-      setTheme(anyTheme.id);
-    }
+    // 请求失败或缺字段不是“空目录”，不能据此丢弃用户偏好。
+    if (!Array.isArray(res.themes) || !Array.isArray(res.stylePacks)) return;
+    registerExternalThemes(res.themes, res.errors, res.stylePacks, res.hasDefaultThemeArchive);
   }
 
   async function reloadExternalThemes() {
     if (typeof fetch !== "function") return;
+    const request = ++catalogRequest;
     try {
       const res = await fetchExternalThemes();
-      applyCatalogResponse(res);
+      if (request === catalogRequest) applyCatalogResponse(res);
     } catch {
-      // 保留当前已加载主题快照，防止瞬时网络异常导致界面闪烁
+      // 网络暂不可用时保留已确认的目录和选择。
     }
   }
 
@@ -531,14 +398,12 @@ export function createMd3eTheme(): Md3eThemeRuntime {
       contentBase64,
     });
     applyCatalogResponse(res);
-    activateImportedPack(res.importedPackId);
     return res.importedPackId;
   }
 
   async function importThemeFromDirectory(dirPath: string): Promise<string> {
     const res = await importThemeDirectory(dirPath);
     applyCatalogResponse(res);
-    activateImportedPack(res.importedPackId);
     return res.importedPackId;
   }
 
@@ -577,21 +442,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
 
   function resetAppearance() {
     setPreference("auto");
-    safeRemove(LEGACY_STYLE_KEY);
-    safeRemove(THEME_SNAPSHOT_KEY);
-    safeRemove(THEME_KEY, LEGACY_THEME_KEY);
-    const preferredStyle =
-      defaultStyle !== DEFAULT_SURFACE_STYLE &&
-      stylePacks.value.some((p) => p.id === defaultStyle)
-        ? defaultStyle
-        : stylePacks.value[0]?.id ?? DEFAULT_SURFACE_STYLE;
-    const targetId = resolveCounterpartThemeId(
-      initialDefaultThemeId,
-      preferredStyle,
-      allThemes.value,
-      stylePacks.value,
-    );
-    setTheme(targetId);
+    selectTheme(null);
     setMotionScheme("expressive");
     setReadingSize("comfortable");
     setRenderUserMarkdown(false);
@@ -599,7 +450,12 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   }
 
   function dispose() {
+    catalogRequest++;
     stopWatch();
+    if (themeSwitchTimer !== null) {
+      window.clearTimeout(themeSwitchTimer);
+      delete document.documentElement.dataset.themeSwitching;
+    }
     mediaQuery?.removeEventListener("change", onSystemChange);
   }
 
@@ -612,9 +468,10 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     surfaceStyle,
     themes: allThemes,
     availableThemes,
-    externalThemeErrors: computed(() => externalThemeErrors.value),
+    hasDefaultThemeArchive: computed(() => Boolean(catalog.value.hasDefaultThemeArchive)),
+    externalThemeErrors: computed(() => catalog.value.errors),
     preference: readonly(preference),
-    activeThemeId: readonly(activeThemeId),
+    activeThemeId,
     activeTheme,
     resolvedVariant,
     motionScheme: readonly(motionScheme),

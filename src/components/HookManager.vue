@@ -150,19 +150,19 @@ async function copy(text: string) {
         </template>
         <UiMenuItem
           style="justify-content: space-between"
+          role="menuitemradio"
           :selected="action === 'install'"
           @click="action = 'install'; actionMenuOpen = false"
         >
           <span>安装连接</span>
-          <UiIcon v-if="action === 'install'" name="check" :size="15" class="md3e-menu-item-check" />
         </UiMenuItem>
         <UiMenuItem
           style="justify-content: space-between"
+          role="menuitemradio"
           :selected="action === 'uninstall'"
           @click="action = 'uninstall'; actionMenuOpen = false"
         >
           <span>移除连接</span>
-          <UiIcon v-if="action === 'uninstall'" name="check" :size="15" class="md3e-menu-item-check" />
         </UiMenuItem>
       </UiFlyout>
       <UiButton

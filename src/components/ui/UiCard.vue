@@ -31,19 +31,19 @@ const uiAttrs = useUiComponent("card", () => ({
 const classes = computed(() => {
   if (props.selectable) {
     return [
-      "md3e-selectable",
+      "ui-selectable",
       {
         "is-selected": props.selected,
       },
     ];
   }
   return [
-    "md3e-card",
-    props.elevation !== "none" ? `md3e-card--elevation-${props.elevation}` : "",
-    `md3e-card--shape-${props.shape}`,
+    "ui-card",
+    props.elevation !== "none" ? `ui-card--elevation-${props.elevation}` : "",
+    `ui-card--shape-${props.shape}`,
     {
-      "md3e-card--interactive": props.interactive,
-      "md3e-card--selected": props.selected,
+      "ui-card--interactive": props.interactive,
+      "ui-card--selected": props.selected,
     },
   ];
 });

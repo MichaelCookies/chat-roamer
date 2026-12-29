@@ -6,7 +6,6 @@ import { mailTarget } from "../../core/mail-address";
 import { CliSupervisor, resolveCliCommand } from "../../core/cli-supervisor";
 import type { SendModePreference } from "../../shared/types";
 import { resolveAppDataDir } from "../env";
-import { BUILTIN_SOURCE_PLUGINS } from "../providers/builtin";
 import { SourcePluginRegistry } from "../providers/registry";
 import { probeConversationActivityForMcp, type McpExecutionScope } from "./archive-query-service";
 import { resolveMailWorkspaceCwd } from "./context-cli";
@@ -25,7 +24,7 @@ export class ChatRoamerCore {
     const dataDir = path.resolve(options.dataDir ?? resolveAppDataDir());
     const env = { ...(options.env ?? process.env), ARCHIVE_DATA_DIR: dataDir };
     this.host = new PluginHost({ dataDir });
-    this.registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir, pluginHost: this.host, env });
+    this.registry = new SourcePluginRegistry([], { dataDir, pluginHost: this.host, env });
     this.installer = new PluginInstaller(this.host, options.githubOptions);
     this.mailbox = new MailboxEngine(dataDir, this.host);
     this.config = new McpConfigStore(dataDir);

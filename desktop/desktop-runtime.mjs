@@ -667,6 +667,7 @@ export function registerDesktopStorageAndTrayIpc({
       "preferences.json",
       "usage-stats.json",
       "plugins-registry.json",
+      "theme-preloads.json",
       "model-catalog.json",
     ]) {
       const srcFile = path.join(paths.dataDir, filename);

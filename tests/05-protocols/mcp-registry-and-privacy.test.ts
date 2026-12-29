@@ -19,7 +19,6 @@ import {
 } from "../../server/services/archive-query-service";
 import { LocalMetaStore } from "../../server/meta-store";
 import { SourcePluginRegistry } from "../../server/providers/registry";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import type { ArchiveSourcePlugin } from "../../server/providers/types";
 import { SourceConfigStore } from "../../server/source-config";
 
@@ -564,7 +563,7 @@ test("MCP roamer_search 对 Codex 精确线程 UUID 严格执行隐私过滤，�
     "utf-8",
   );
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: codexHome, CLAUDE_HOME: tempDir, AGY_DIR: tempDir, AISTUDIO_ARCHIVE_DIR: tempDir },
     configStore: new SourceConfigStore(path.join(tempDir, "sources.json")),
     metaStore: new LocalMetaStore(path.join(tempDir, "meta.json")),

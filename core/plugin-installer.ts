@@ -163,13 +163,14 @@ export class PluginInstaller {
   }
 
   removePlugin(id: string) {
-    this.checkId(id);
+    assertPluginId(id);
     return this.host.transaction(() => this.removeRegistered(id));
   }
 
   private removeRegistered(id: string) {
     const state = this.host.installation(id);
-    if (state?.installMode === "link") {
+    // 预装与开发链接只撤销当前数据目录的登记，不改发行文件或开发目录。
+    if (state?.installMode === "builtin" || state?.installMode === "link") {
       this.host.unregister(id);
       return id;
     }

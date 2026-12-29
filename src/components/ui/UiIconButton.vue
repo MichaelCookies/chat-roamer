@@ -40,13 +40,13 @@ const classes = computed(() => {
     ];
   }
   return [
-    "md3e-btn",
-    "md3e-btn--icon",
-    props.variant === "outlined" ? "md3e-btn--outlined" : props.variant === "surface" ? "md3e-btn--text" : "md3e-btn--tonal",
+    "ui-btn",
+    "ui-btn--icon",
+    props.variant === "outlined" ? "ui-btn--outlined" : props.variant === "surface" ? "ui-btn--text" : "ui-btn--tonal",
     {
-      "md3e-btn--sm": props.size === "sm" || props.size === "xs",
-      "md3e-btn--tone-neutral": props.tone === "neutral",
-      "md3e-btn--tone-error": props.tone === "danger",
+      "ui-btn--sm": props.size === "sm" || props.size === "xs",
+      "ui-btn--tone-neutral": props.tone === "neutral",
+      "ui-btn--tone-error": props.tone === "danger",
       "is-active": props.active,
     },
   ];

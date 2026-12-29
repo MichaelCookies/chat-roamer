@@ -1,4 +1,3 @@
-import { builtinHost } from "../../core/plugin-host";
 import { normalizeWorkspaceCwdKey } from "../meta-store";
 import { summaryActivity } from "../providers/activity";
 import { afterCursor, messageCursor } from "../live";
@@ -30,8 +29,6 @@ export interface McpExecutionScope {
   allowedSourceIds: SourceId[];
   privacy: McpPrivacyPolicy;
 }
-
-const collaboratorSourceIds = () => builtinHost.collaborators().map((p) => p.id);
 
 const referencesSchema = {
   type: "array",
@@ -184,7 +181,6 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
       properties: {
         source: {
           type: "string",
-          enum: collaboratorSourceIds(),
           description: "Target assistant source ID.",
         },
         prompt: {
@@ -314,7 +310,6 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         },
         source: {
           type: "string",
-          enum: collaboratorSourceIds(),
           description: "Your own assistant source ID.",
         },
         conversationId: {
@@ -350,7 +345,6 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
         },
         source: {
           type: "string",
-          enum: collaboratorSourceIds(),
           description: "Assistant source ID.",
         },
         idOrCwd: {
@@ -370,7 +364,7 @@ export const UNIFIED_MCP_TOOLS: McpToolDefinition[] = [
 export function buildEffectiveMcpTools(
   enabledTools: McpToolName[],
   effectiveSourceIds: SourceId[],
-  collaborators = collaboratorSourceIds(),
+  collaborators: SourceId[],
   policy?: { allowInjection: boolean; createSources: SourceId[]; renameSources?: SourceId[] },
 ): McpToolDefinition[] {
   const toolSet = new Set(enabledTools);

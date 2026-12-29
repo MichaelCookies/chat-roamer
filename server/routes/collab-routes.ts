@@ -31,7 +31,7 @@ import {
 } from "../services/hook-config";
 import { readJsonBody, sendJson } from "../http-utils";
 import { liveUpdate } from "../live";
-import { harness, isPidAlive, mailTarget, mailText, type ContextMailbox } from "../services/context-mailbox";
+import { harness, isPidAlive, mailTarget, mailText, type MailboxEngine } from "../../core/mailbox-engine";
 import { buildTargetActivityProbe, enrichMailboxItems } from "../services/mailbox-view";
 import type { SourcePluginRegistry } from "../providers/registry";
 import type { LocalHttpGuardResult } from "../security";
@@ -50,9 +50,9 @@ export interface CollabRouteContext {
   registry: SourcePluginRegistry;
   sessionControl: McpSessionControlPort;
   collabService: CollabTaskService;
-  mailbox: ContextMailbox;
+  mailbox: MailboxEngine;
   launch: BridgeLaunch;
-  executeCli: (mail: ContextMail, options?: CliRunOptions) => Promise<void>;
+  executeCli: (mail: ContextMail, options?: Omit<CliRunOptions, "host">) => Promise<void>;
   clientProcessDriver: ClientProcessDriver;
   startupSyncState: StartupAutoSyncResult;
   restartingUntilByClient?: Map<string, number>;
@@ -650,7 +650,6 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
             await executeCli(mail, {
               cwd,
               extraEnv,
-              host: registry.pluginHost,
               probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
             });
           };
@@ -704,7 +703,6 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
           await executeCli(mail, {
             cwd,
             extraEnv,
-            host: registry.pluginHost,
             probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
           });
         });
@@ -727,7 +725,6 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         await executeCli(mail, {
           cwd,
           extraEnv,
-          host: registry.pluginHost,
           probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
         });
       };
@@ -745,7 +742,6 @@ export async function handleCollabRoutes(ctx: CollabRouteContext): Promise<boole
         await executeCli(mail, {
           cwd,
           extraEnv,
-          host: registry.pluginHost,
           probeActivityTimestamp: buildTargetActivityProbe(registry, mail),
         });
       };

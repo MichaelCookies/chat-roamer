@@ -12,11 +12,11 @@ import { PluginHost, type PluginHostOptions } from "../../core/plugin-host";
 import { DEFAULT_PLUGIN_ICON, sanitizePluginSvg, validatePluginManifest, type PluginManifest } from "../../core/plugin-manifest";
 import { createPluginToolbox } from "../../core/plugin-toolbox";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { ContextMailbox, mailTarget } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox, mailTarget } from "../../core/mailbox-engine";
 import { buildEffectiveMcpTools } from "../../server/services/archive-query-service";
 import { packageSource } from "../../server/providers/package-source";
 import { McpConfigStore } from "../../server/services/mcp-config";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { BUILTIN_SOURCE_PLUGINS } from "../support/builtin-plugins";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { encodeConversationId, parseAiStudioJson } from "../../plugins/aistudio/parser";
 import type { ArchiveListResponse, ConversationDetail, ConversationSummary, SearchHit } from "../../shared/types";
@@ -295,7 +295,7 @@ test("真实回环 HTTP 与 MCP 沿用原 ID、旧批注和隐私范围，目录
   const config = new McpConfigStore(dataDir);
   await config.updateConfig({ enabled: true, exposedSources: ["aistudio"], privacy: { allowThoughts: false } });
   const { server } = createArchiveHttpServerWithContext({
-    dataDir, userHome: dataDir, registry, mailbox: new ContextMailbox(dataDir), mcpConfigStore: config, serveStatic: false, port: 0,
+    dataDir, userHome: dataDir, registry, mailbox: new ContextMailbox(dataDir, pluginHost), mcpConfigStore: config, serveStatic: false, port: 0,
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -515,7 +515,7 @@ test("同级白名单严格限定单段名称，允许合法目录联接且主�
 test("HTTP 公布清单能力，附件拒绝链接重定向，撤权立即更新两个列表和读取入口", async t => {
   const { dataDir, root, start } = fixture(t);
   const pluginHost = start();
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir, pluginHost, env: { CODEX_HOME: root, AGY_DIR: root, CLAUDE_HOME: root, AISTUDIO_ARCHIVE_DIR: root },
   });
   const { server } = createArchiveHttpServerWithContext({ dataDir, userHome: dataDir, registry,

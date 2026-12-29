@@ -88,7 +88,7 @@ export class SourcePluginRegistry {
     this.metaStore = options.metaStore ?? new LocalMetaStore(this.configStore.dataDir);
     this.env = options.env ?? process.env;
     for (const plugin of initialPlugins) this.registerPlugin(plugin);
-    for (const pkg of this.pluginHost.listPlugins()) {
+    for (const pkg of this.pluginHost.listPlugins().sort((a, b) => (a.order ?? 100) - (b.order ?? 100))) {
       if (pkg.kind === "source" && !this.plugins.has(pkg.id)) this.syncPackage(pkg.id, "refresh");
     }
     this.pluginHost.onChange((id, event) => this.syncPackage(id, event));

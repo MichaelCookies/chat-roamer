@@ -21,6 +21,8 @@ const props = defineProps<{
   hasUpdates: boolean;
   isLocalAssistant: boolean;
   canCreateAny?: boolean;
+  hasSelection?: boolean;
+  queueSelection?: boolean;
   manualRefreshing: boolean;
   isDockHidden: boolean;
   composerOpen: boolean;
@@ -160,12 +162,11 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
         </template>
         <UiMenuItem
           role="menuitemcheckbox"
-          :active="theme.renderUserMarkdown.value"
+          :checked="theme.renderUserMarkdown.value"
           @click="theme.setRenderUserMarkdown(!theme.renderUserMarkdown.value); emit('update:viewMenuOpen', false)"
         >
           <UiIcon name="document" :size="16" />
           <span>用户消息 Markdown</span>
-          <UiIcon v-if="theme.renderUserMarkdown.value" name="check" :size="16" style="margin-inline-start: auto; color: var(--m3-primary)" />
         </UiMenuItem>
         <UiMenuItem v-if="hasToolCalls" @click="emit('toggleTools'); emit('update:viewMenuOpen', false)">
           <UiIcon name="terminal" :size="16" />
@@ -224,21 +225,24 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
         tone="neutral"
         size="sm"
         class="reader-dock-quote-btn"
+        @mousedown="hasSelection && $event.preventDefault()"
         @click="emit('openCreateFromRef')"
       >
         <UiIcon name="plus" :size="15" />
-        <span>引用并新建对话</span>
+        <span>{{ hasSelection ? "用选段新建对话" : "引用并新建对话" }}</span>
       </UiButton>
 
       <UiButton
         v-if="isLocalAssistant"
         variant="fab"
         class="reader-composer-trigger"
+        @mousedown="hasSelection && $event.preventDefault()"
         :active="composerOpen"
         @click="emit('toggleComposer')"
       >
         <UiIcon name="send" :size="16" />
-        <span>{{ hasRunningTask ? "排队继续提问" : "继续提问" }}</span>
+        <span v-if="hasSelection">{{ queueSelection || hasRunningTask ? "引用并排队" : "引用追问" }}</span>
+        <span v-else>{{ hasRunningTask ? "排队继续提问" : "继续提问" }}</span>
         <span v-if="tailPendingCount > 0" class="reader-fab-badge">{{ tailPendingCount }}</span>
       </UiButton>
     </div>

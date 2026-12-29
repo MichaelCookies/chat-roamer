@@ -114,7 +114,7 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
     () =>
       validateVueTemplateGovernance(
         "src/pages/SourceOverviewPage.vue",
-        '<template><div><button class="md3e-btn md3e-btn--text">野生按钮</button></div></template>',
+        '<template><div><button class="ui-btn ui-btn--text">野生按钮</button></div></template>',
       ),
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_RAW_HTML_CONTROL",
@@ -156,9 +156,9 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
       err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_UNSTYLED_ESCAPE_HATCH",
   );
 
-  // 5. 业务组件退回受管原语 CSS 类名（md3e-card / md3e-badge / md3e-switch）
+  // 5. 业务组件退回受管原语 CSS 类名（ui-card / md3e-badge / md3e-switch）
   for (const rawClassSnippet of [
-    '<template><div class="md3e-card md3e-card--shape-xl">退回卡片</div></template>',
+    '<template><div class="ui-card ui-card--shape-xl">退回卡片</div></template>',
     '<template><span class="md3e-badge">退回徽章</span></template>',
     '<template><label class="md3e-switch">退回开关</label></template>',
   ]) {
@@ -314,7 +314,7 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
   assert.throws(
     () =>
       validateDockCssHeightConsistency({
-        "chat.css": ".reader-floating-dock .md3e-btn { height: var(--ui-dock-btn-height); } .reader-floating-fab { height: 38px; }",
+        "chat.css": ".reader-floating-dock .ui-btn { height: var(--ui-dock-btn-height); } .ui-btn--fab { height: 38px; }",
       }),
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "DOCK_HEIGHT_MISMATCH",
@@ -322,7 +322,7 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
   assert.throws(
     () =>
       validateDockCssHeightConsistency({
-        "fluent2.css": "html[data-control-chrome=\"fluent\"] .reader-floating-toolbar .md3e-btn--sm { height: var(--ui-btn-sm-min-height); }",
+        "fluent2.css": "html[data-control-chrome=\"fluent\"] .reader-floating-toolbar .ui-btn--sm { height: var(--ui-btn-sm-min-height); }",
       }),
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "DOCK_HEIGHT_MISMATCH",

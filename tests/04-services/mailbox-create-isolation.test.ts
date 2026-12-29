@@ -1,3 +1,4 @@
+import { builtinHost } from "../support/builtin-plugins";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -15,7 +16,7 @@ import type { ContextMail } from "../../shared/types";
 
 function fixture(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "roamer-create-"));
-  const box = new MailboxEngine(root);
+  const box = new MailboxEngine(root, builtinHost);
   const file = path.join(root, "mailbox.json");
   const read = (): ContextMail[] => JSON.parse(fs.readFileSync(file, "utf8")).items;
   const input = { targetSource: "antigravity", targetCwd: root, content: "仅用于新会话" };
@@ -42,7 +43,7 @@ test("旧版新建任务即使已过期也不会被同目录 Hook、MCP pull/wai
   assert.equal(isAutoClaimableMail(legacy), false);
   assert.equal(matchesMailAddress(legacy, { ...addr, targetCwd: normalizeCwd(root) }), false);
   fs.writeFileSync(file, JSON.stringify({ version: 1, items: [legacy, bound] }));
-  const restarted = new MailboxEngine(root);
+  const restarted = new MailboxEngine(root, builtinHost);
   for (const by of ["pre_invocation", "stop", "mcp"] as const) {
     assert.equal(await restarted.claim({ ...addr, workspacePaths: [root] }, by), null);
     assert.equal(await restarted.claim({ ...addr, targetConversationId: "old-id" }, by), null);

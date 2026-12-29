@@ -21,7 +21,7 @@ import {
 } from "../../server/services/hook-config";
 import { startArchiveServerAsync } from "../../server/index";
 import { McpConfigStore } from "../../server/services/mcp-config";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost } from "../support/builtin-plugins";
 import type {
   ClientConnectionsResponse,
   ClientDeclineRestartResult,

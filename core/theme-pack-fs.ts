@@ -1,3 +1,4 @@
+import { assertThemeSchemaVersion } from "../shared/theme-fields";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -57,6 +58,8 @@ const STYLE_FILE_ALLOWED_KEYS = new Set([
   "typography",
   "layout",
   "motion",
+  "ui",
+  "capabilities",
 ]);
 
 export interface LoadedThemePackBundle {
@@ -291,6 +294,8 @@ export function assembleThemePackFromEntries(
     jsonEntries.get("manifest.json")!,
     "manifest.json",
   );
+  const schemaVersion = manifestObj.schemaVersion === undefined ? 1 : manifestObj.schemaVersion;
+  assertThemeSchemaVersion(schemaVersion);
   for (const key of Object.keys(manifestObj)) {
     if (!MANIFEST_ALLOWED_KEYS.has(key)) {
       throw new Error(`manifest.json 包含未授权的字段：${key}`);
@@ -303,7 +308,7 @@ export function assembleThemePackFromEntries(
     manifestObj.kind !== undefined ? manifestObj.kind : "style-pack";
 
   const assembled: Record<string, unknown> = {
-    schemaVersion: manifestObj.schemaVersion ?? 1,
+    schemaVersion,
     kind,
   };
   for (const field of [
@@ -368,6 +373,8 @@ export function assembleThemePackFromEntries(
       "typography",
       "layout",
       "motion",
+      "ui",
+      "capabilities",
     ] as const) {
       if (styleObj[section] !== undefined) {
         assembled[section] = styleObj[section];

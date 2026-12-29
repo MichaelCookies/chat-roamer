@@ -51,38 +51,61 @@ export class PluginHost {
   readonly dataDir?: string;
   private readonly entries = new Map<string, PluginEntry>();
   private readonly errors = new Map<string, string>();
-  private readonly reserved = new Set<string>();
+  private readonly distributionDir: string;
   private readonly store?: PluginStateStore;
   private states: PluginStates = {};
   private readonly listeners = new Set<(id: string, event: PluginEvent) => void>();
   private closed = false;
 
   constructor(private readonly options: PluginHostOptions) {
+    this.distributionDir = path.resolve(options.builtinDir ?? builtinDir);
     if (options.dataDir) {
       this.dataDir = path.resolve(options.dataDir);
       this.store = new PluginStateStore(this.dataDir);
-      this.states = this.store.readChanged() ?? {};
+      this.states = this.store.initialize(() => this.distributionIds());
+    } else {
+      // 无用户目录的只读清单用于离线检查，不代表任何用户的安装集合。
+      for (const id of this.distributionIds()) this.states[id] = { installMode: "builtin" };
     }
-    this.discover(options.builtinDir ?? builtinDir, "builtin");
-    if (this.dataDir) {
-      for (const [id, state] of Object.entries(this.states)) {
-        if (!this.reserved.has(id) && state.installMode === "link") this.load(id, state.localDir!, "external");
-      }
-      this.discover(path.join(this.dataDir, "plugins"), "external");
-      for (const [id, state] of Object.entries(this.states)) {
-        if (state.installedAt && !this.entries.has(id) && !this.errors.has(id)) this.errors.set(id, "插件目录不存在");
-      }
-    }
+    for (const [id, state] of Object.entries(this.states)) this.loadRegistered(id, state);
+    if (this.dataDir) this.discoverUnregistered(path.join(this.dataDir, "plugins"));
   }
 
-  private discover(root: string, origin: PluginEntry["origin"]) {
+  private distributionIds() {
+    const bundled: string[] = [];
+    if (fs.lstatSync(this.distributionDir, { throwIfNoEntry: false })?.isDirectory()) {
+      for (const dir of fs.readdirSync(this.distributionDir, { withFileTypes: true })) {
+        if (!dir.isDirectory() || dir.name.startsWith(".")) continue;
+        try { assertPluginId(dir.name); bundled.push(dir.name); }
+        catch (error) { this.errors.set(dir.name, String(error)); }
+      }
+    }
+    return bundled;
+  }
+
+  // 任何带内置权限的代码都必须来自真实发行目录，不能跟随用户目录中的链接。
+  private distributionPath(id: string) {
+    const dir = path.join(this.distributionDir, id);
+    return fs.lstatSync(this.distributionDir, { throwIfNoEntry: false })?.isDirectory() &&
+      fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : undefined;
+  }
+
+  private loadRegistered(id: string, state: PluginState) {
+    if (state.installMode === "builtin") {
+      const dir = this.distributionPath(id);
+      if (!dir) return;
+      this.load(id, dir, "builtin");
+      return;
+    }
+    this.load(id, state.installMode === "link" ? state.localDir! : path.join(this.dataDir!, "plugins", id), "external");
+  }
+
+  private discoverUnregistered(root: string) {
     if (!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return;
     for (const dir of fs.readdirSync(root, { withFileTypes: true })) {
       const id = dir.name;
-      if (id.startsWith(".")) continue;
-      if (origin === "builtin") this.reserved.add(id);
-      else if (this.reserved.has(id) || this.states[id]?.installMode === "link") continue;
-      if (dir.isDirectory() || dir.isSymbolicLink()) this.load(id, path.join(root, id), origin);
+      if (id.startsWith(".") || this.states[id] || this.store?.wasPreloaded(id)) continue;
+      if (dir.isDirectory() || dir.isSymbolicLink()) this.load(id, path.join(root, id), "external");
     }
   }
 
@@ -147,10 +170,9 @@ export class PluginHost {
       this.entries.delete(id);
       this.errors.delete(id);
       const state = states[id];
-      if (this.reserved.has(id)) this.load(id, path.join(this.options.builtinDir ?? builtinDir, id), "builtin");
-      else if (state) this.load(id, state.installMode === "link" ? state.localDir! : path.join(this.dataDir!, "plugins", id), "external");
+      if (state) this.loadRegistered(id, state);
       const entry = this.entries.get(id);
-      if (entry && old && state?.installedAt === previous[id]?.installedAt) {
+      if (entry && old && old.origin === entry.origin && state?.installedAt === previous[id]?.installedAt) {
         entry.rootDir = old.rootDir;
         entry.extraRootDirs = [...old.extraRootDirs];
         entry.disabledProfileIds = [...old.disabledProfileIds];
@@ -195,7 +217,10 @@ export class PluginHost {
     });
   }
 
-  isBuiltin(id: string) { return this.reserved.has(id); }
+  isBuiltin(id: string) {
+    this.refresh(false);
+    return this.entries.get(id)?.origin === "builtin";
+  }
   installation(id: string) {
     this.refresh(false);
     const state = this.states[id];
@@ -210,7 +235,8 @@ export class PluginHost {
   }
   unregister(id: string) {
     assertPluginId(id);
-    if (this.isBuiltin(id)) throw new Error("不能卸载内置插件");
+    if (!this.store) throw new Error("请指定插件数据目录");
+    this.refresh(false);
     if (!this.entries.has(id) && !this.states[id]) throw new Error("未知插件");
     this.publish(id, undefined, "remove");
   }
@@ -459,10 +485,11 @@ export class PluginHost {
     const entry = this.entries.get(id);
     const state = this.states[id];
     if (!entry && !this.errors.has(id) && !state) throw new Error(`未知插件：${id}`);
-    const builtin = this.isBuiltin(id);
-    const dir = entry?.dir ?? (builtin ? path.join(this.options.builtinDir ?? builtinDir, id) :
-      state?.installMode === "link" ? state.localDir! : path.join(this.dataDir!, "plugins", id));
+    const builtin = state?.installMode === "builtin";
     try {
+      const dir = builtin ? this.distributionPath(id) : entry?.dir ??
+        (state?.installMode === "link" ? state.localDir! : path.join(this.dataDir!, "plugins", id));
+      if (!dir) throw new Error("预装插件目录无效");
       const pkg = readPluginPackage(dir, !!state?.installedAt || state?.installMode === "link");
       if (pkg.manifest.id !== id || (entry && pkg.manifest.kind !== entry.manifest.kind)) {
         throw new Error("插件 ID 或类型与原记录不一致");
@@ -558,17 +585,3 @@ export class PluginHost {
     for (const entry of this.entries.values()) disposeEntryRunners(entry);
   }
 }
-
-let lazyBuiltinHost: PluginHost | null = null;
-function ensureBuiltinHost(): PluginHost {
-  return (lazyBuiltinHost ??= new PluginHost({}));
-}
-
-// 惰性初始化只读内置清单宿主，消除模块导入期同步磁盘扫描副作用。
-export const builtinHost: PluginHost = new Proxy({} as PluginHost, {
-  get(_target, prop) {
-    const instance = ensureBuiltinHost();
-    const val = Reflect.get(instance, prop, instance);
-    return typeof val === "function" ? val.bind(instance) : val;
-  },
-});

@@ -407,7 +407,7 @@ defineExpose({
 
 <template>
   <div style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px">
-    <div ref="modelAnchorRef" class="md3e-menu-anchor">
+    <div ref="modelAnchorRef" class="ui-menu-anchor">
       <UiButton
         variant="ghost"
         :class="{ 'is-open': openMenu === 'model' }"
@@ -443,13 +443,9 @@ defineExpose({
             @click="selectModel(m.id)"
           >
             <span class="model-item-title">{{ optionDisplayName(m) }}</span>
-            <span v-if="showRawParams && distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m))" class="model-raw-id">{{ distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m)) }}</span>
-            <UiIcon
-              v-else-if="effectiveModelId.toLowerCase() === m.id.toLowerCase()"
-              name="check"
-              :size="15"
-              class="md3e-menu-item-check"
-            />
+            <template v-if="showRawParams && distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m))" #meta>
+              <span class="model-raw-id">{{ distinctRawLabel(optionDisplayName(m), rawModelIdForOption(m)) }}</span>
+            </template>
           </UiMenuItem>
 
           <div v-if="displayModels.length === 0 && catalogEntry.loading" style="padding: 8px 12px; font-size: 12.5px; color: var(--m3-on-surface-variant)">
@@ -485,7 +481,7 @@ defineExpose({
       </div>
     </div>
 
-    <div v-if="plannerOptions.length > 0 || effortOptions.length > 0" ref="effortAnchorRef" class="md3e-menu-anchor">
+    <div v-if="plannerOptions.length > 0 || effortOptions.length > 0" ref="effortAnchorRef" class="ui-menu-anchor">
       <UiButton
         variant="ghost"
         :class="{ 'is-open': openMenu === 'effort' }"
@@ -522,8 +518,9 @@ defineExpose({
               @click="selectPlanner(pl.value)"
             >
               <span class="model-item-title">{{ pl.label }}</span>
-              <span v-if="showRawParams && distinctRawLabel(pl.label, pl.model)" class="model-raw-id">{{ distinctRawLabel(pl.label, pl.model) }}</span>
-              <UiIcon v-else-if="activePlanner?.value === pl.value" name="check" :size="15" class="md3e-menu-item-check" />
+              <template v-if="showRawParams && distinctRawLabel(pl.label, pl.model)" #meta>
+                <span class="model-raw-id">{{ distinctRawLabel(pl.label, pl.model) }}</span>
+              </template>
             </UiMenuItem>
           </template>
 
@@ -537,8 +534,9 @@ defineExpose({
               @click="selectEffort(ef.value)"
             >
               <span class="model-item-title">{{ ef.label }}</span>
-              <span v-if="showRawParams && distinctRawLabel(ef.label, ef.value)" class="model-raw-id">{{ distinctRawLabel(ef.label, ef.value) }}</span>
-              <UiIcon v-else-if="effectiveEffort === ef.value" name="check" :size="15" class="md3e-menu-item-check" />
+              <template v-if="showRawParams && distinctRawLabel(ef.label, ef.value)" #meta>
+                <span class="model-raw-id">{{ distinctRawLabel(ef.label, ef.value) }}</span>
+              </template>
             </UiMenuItem>
           </template>
         </div>
@@ -558,7 +556,7 @@ defineExpose({
       </div>
     </div>
 
-    <div v-if="serviceTiers.length > 0" ref="tierAnchorRef" class="md3e-menu-anchor">
+    <div v-if="serviceTiers.length > 0" ref="tierAnchorRef" class="ui-menu-anchor">
       <UiButton
         variant="ghost"
         :class="{ 'is-open': openMenu === 'tier' }"
@@ -592,8 +590,9 @@ defineExpose({
             @click="selectTier('')"
           >
             <span class="model-item-title">默认速度</span>
-            <span v-if="showRawParams" class="model-raw-id">standard</span>
-            <UiIcon v-else-if="!serviceTier" name="check" :size="15" class="md3e-menu-item-check" />
+            <template v-if="showRawParams" #meta>
+              <span class="model-raw-id">standard</span>
+            </template>
           </UiMenuItem>
           <UiMenuItem
             v-for="tier in serviceTiers"
@@ -604,8 +603,9 @@ defineExpose({
             @click="selectTier(tier.value)"
           >
             <span class="model-item-title">{{ tier.label }}</span>
-            <span v-if="showRawParams && distinctRawLabel(tier.label, tier.value)" class="model-raw-id">{{ distinctRawLabel(tier.label, tier.value) }}</span>
-            <UiIcon v-else-if="serviceTier === tier.value" name="check" :size="15" class="md3e-menu-item-check" />
+            <template v-if="showRawParams && distinctRawLabel(tier.label, tier.value)" #meta>
+              <span class="model-raw-id">{{ distinctRawLabel(tier.label, tier.value) }}</span>
+            </template>
           </UiMenuItem>
         </div>
 

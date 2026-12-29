@@ -31,19 +31,19 @@ const uiAttrs = useUiComponent("button", () => ({
 
 const classes = computed(() => {
   if (props.variant === "bare") return [{ "is-active": props.active }];
-  if (props.variant === "fab") return ["reader-floating-fab", { "is-active": props.active }];
+  if (props.variant === "fab") return ["ui-btn--fab", { "is-active": props.active }];
   if (props.variant === "segment") {
     return [
-      "md3e-connected-item",
+      "ui-segmented-item",
       {
-        "md3e-connected-item--sm": props.size === "sm",
+        "ui-segmented-item--sm": props.size === "sm",
         "is-active": props.active,
       },
     ];
   }
   if (props.variant === "ghost") {
     return [
-      "reader-text-trigger",
+      "ui-text-trigger",
       {
         "is-primary": props.tone === "primary",
         "is-danger": props.tone === "danger",
@@ -52,12 +52,12 @@ const classes = computed(() => {
     ];
   }
   return [
-    "md3e-btn",
-    `md3e-btn--${props.variant}`,
+    "ui-btn",
+    `ui-btn--${props.variant}`,
     {
-      "md3e-btn--sm": props.size === "sm",
-      "md3e-btn--tone-neutral": props.tone === "neutral",
-      "md3e-btn--tone-error": props.tone === "danger",
+      "ui-btn--sm": props.size === "sm",
+      "ui-btn--tone-neutral": props.tone === "neutral",
+      "ui-btn--tone-error": props.tone === "danger",
       "is-active": props.active,
     },
   ];
@@ -67,6 +67,7 @@ const classes = computed(() => {
 <template>
   <button
     v-bind="uiAttrs"
+    data-ui-slot="root"
     :type="type"
     :class="classes"
     :style="block ? { width: '100%' } : undefined"

@@ -20,7 +20,7 @@ const props = withDefaults(
     checked: undefined,
     disabled: false,
     role: "menuitem",
-    showCheck: false,
+    showCheck: true,
     type: "button",
     variant: "standard",
     tone: "default",
@@ -41,7 +41,7 @@ const uiAttrs = useUiComponent("menu-item", () => ({
     v-bind="uiAttrs"
     :type="type"
     :class="[
-      variant === 'bare' ? '' : 'md3e-menu-item',
+      variant === 'bare' ? '' : 'ui-menu-item',
       {
         'is-selected': selected,
         'is-active': active,
@@ -62,18 +62,20 @@ const uiAttrs = useUiComponent("menu-item", () => ({
     <slot />
     <span
       v-if="isCheckboxItem()"
-      class="md3e-menu-item-checkbox-mark"
+      class="ui-menu-item-checkbox-mark"
       aria-hidden="true"
     >
       <UiIcon v-if="checked" name="check" :size="15" />
     </span>
-    <span
-      v-else-if="showCheck && isHighlighted()"
-      class="md3e-menu-item-check"
-      data-ui-slot="check"
-      aria-hidden="true"
-    >
-      <UiIcon name="check" :size="15" />
-    </span>
+    <slot v-else name="meta">
+      <span
+        v-if="showCheck && isHighlighted()"
+        class="ui-menu-item-check"
+        data-ui-slot="check"
+        aria-hidden="true"
+      >
+        <UiIcon name="check" :size="15" />
+      </span>
+    </slot>
   </button>
 </template>

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { parse as parseToml } from "smol-toml";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost } from "../support/builtin-plugins";
 import {
   connectClientGlobal,
   inspectClientConnections,

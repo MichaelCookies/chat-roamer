@@ -42,6 +42,24 @@ export async function handleThemeRoutes(ctx: ThemeRouteContext): Promise<boolean
     return true;
   }
 
+  if (method === "GET" && pathname === "/api/themes/default.zip") {
+    const archive = themeLoader.defaultArchive();
+    if (!archive) {
+      sendJson(res, 404, { error: "当前发行版未附带默认主题包" });
+      return true;
+    }
+    const data = fs.readFileSync(archive.file);
+    res.writeHead(200, {
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="${archive.id}.zip"`,
+      "Content-Length": String(data.byteLength),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    });
+    res.end(data);
+    return true;
+  }
+
   const previewMatch = pathname.match(/^\/api\/themes\/([^/]+)\/preview\.png$/);
   if (method === "GET" && previewMatch) {
     const packId = decodeURIComponent(previewMatch[1]);

@@ -9,10 +9,12 @@ import type { ConversationDetail } from "../../shared/types";
 
 const ROOT = process.cwd();
 
-const HOST_DIRS = ["core", "server", "shared", "src", "desktop"] as const;
+const HOST_DIRS = ["core", "server", "shared", "src", "desktop", "cli"] as const;
 const FORBIDDEN_HOST_PATHS = [
   "shared/providers",
   "shared/plugin-parsers.ts",
+  "server/providers/builtin.ts",
+  "server/services/context-mailbox.ts",
   "server/mcp-codex.ts",
   "server/providers/index-refresh.ts",
 ] as const;
@@ -46,6 +48,9 @@ export function verifyHostPluginBoundary(files: HostSourceSnapshot[]): void {
     lines.forEach((line, idx) => {
       const trimmed = line.trim();
       if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
+      if (/\b(?:builtinHost|BUILTIN_SOURCE_PLUGINS)\b/.test(line)) {
+        violations.push(`${norm}:${idx + 1}: 业务不得回退到全局预装插件清单`);
+      }
       if (BANNED_VENDOR_LITERALS_RE.test(line)) {
         violations.push(`${norm}:${idx + 1}: 宿主层出现特定客户端 ID 或旧版方言枚举字面量 -> ${trimmed}`);
       }
@@ -99,6 +104,10 @@ test("宿主 ↔ 插件分治静态门禁：宿主层零厂商字面量、零插
 
   // 2. 真实负向破坏测试：任意一类越界回退都必须触发门禁抛错
   const negativeCases: Array<{ label: string; snapshot: HostSourceSnapshot }> = [
+    {
+      label: "漏传宿主后回退到发行版插件清单",
+      snapshot: { relPath: "core/runner.ts", content: "const host = opts.host ?? builtinHost;" },
+    },
     {
       label: "宿主出现厂商数据源字面量",
       snapshot: { relPath: "server/leak.ts", content: 'if (client === "antigravity") { forceKill(); }\n' },

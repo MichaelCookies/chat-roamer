@@ -22,7 +22,6 @@ import {
 } from "../../desktop/roamer-protocol.mjs";
 import type { CliRunOptions } from "../../server/services/context-cli";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import type { ContextMail } from "../../shared/types";
 
@@ -216,7 +215,7 @@ test("desktopAuthToken 桌面代理模式下封锁未授权 127.0.0.1 API 直连
   const userHome = createTempDir(t, "v1-3-p5-auth-home-");
   const desktopToken = crypto.randomBytes(32).toString("hex");
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: { ...process.env, HOME: userHome, USERPROFILE: userHome },
   });
@@ -493,7 +492,7 @@ test("多根目录与 CC-Switch 隔离账号目录发现、单目录零打扰及
     AISTUDIO_ARCHIVE_DIR: path.join(userHome, "aistudio"),
   };
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: isolatedEnv,
   });
@@ -703,7 +702,7 @@ test("CC-Switch cc-switch.db 真名解析、antigravity-cli 通道识别、目�
     AISTUDIO_ARCHIVE_DIR: path.join(userHome, "aistudio"),
   };
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: isolatedEnv,
   });
@@ -832,7 +831,7 @@ test("远程更新日志 JSON 热更卡片参数、剥离危险协议动作并�
   const authHeaders = buildProxiedApiHeaders({}, desktopToken);
 
   let mode: "remote-ok" | "timeout" = "remote-ok";
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: { ...process.env, HOME: userHome, USERPROFILE: userHome },
   });
@@ -1062,7 +1061,7 @@ test("Codex 真实 state_5.sqlite 无 name 列容错读取、.codex-global-state
     assert.equal(isScratchWorkspacePath(realRepoSample), false, `${realRepoSample} 真实工程目录不得被误判为临时目录`);
   }
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: {
       ...process.env,

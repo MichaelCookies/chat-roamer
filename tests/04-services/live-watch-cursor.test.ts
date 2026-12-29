@@ -6,7 +6,6 @@ import test from "node:test";
 import { liveUpdate, messageCursor } from "../../server/live";
 import { LocalMetaStore } from "../../server/meta-store";
 import { readConversationForMcp, listConversationsForMcp } from "../../server/services/archive-query-service";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
 
@@ -49,7 +48,7 @@ for (const source of ["antigravity", "codex", "claude"] as const) {
   test(`${source} 追加写入、同轮工具输出、增量游标和活动状态`, async (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "archive-live-"));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+    const registry = new SourcePluginRegistry([], {
       configStore: new SourceConfigStore(dir), metaStore: new LocalMetaStore(dir),
       env: { AGY_DIR: dir, CLAUDE_HOME: dir, CODEX_HOME: dir },
     });

@@ -304,8 +304,8 @@ test("P3 运行时与死代码清退契约：ReaderFloatingDock『引用并新�
     "text",
     "底栏次要动作『引用并新建对话』必须使用无边框 variant=\"text\"，严禁套描边底纹盒子",
   );
-  assert.equal(quoteBtn.classes().includes("md3e-btn--tonal"), false);
-  assert.equal(quoteBtn.classes().includes("md3e-btn--outlined"), false);
+  assert.equal(quoteBtn.classes().includes("ui-btn--tonal"), false);
+  assert.equal(quoteBtn.classes().includes("ui-btn--outlined"), false);
 
   const stopBtn = wrapper
     .findAll(".reader-dock-continuation button")

@@ -26,6 +26,7 @@ function refTurnKey(source: string, conversationId: string, turn: number): strin
 }
 
 const mixedPayload = computed(() => {
+  if (!props.references.length) return props.instructionText;
   const lines = [props.instructionText.trim() || "请结合以下参考对话继续推进当前任务。"];
   if (props.references.length > 0) {
     lines.push("");
@@ -101,22 +102,14 @@ watch(
       </p>
 
       <section style="display: grid; gap: 8px">
-        <strong style="font-size: 13.5px">1. 实际发送给目标助手的内容（混合传递格式）</strong>
+        <strong v-if="references.length" style="font-size: 13.5px">1. 实际发送给目标助手的内容（混合传递格式）</strong>
         <UiCodeBlock class="mcp-code-wrap" pre-class="msg-preview-pre" :code="mixedPayload" />
       </section>
 
-      <section style="display: grid; gap: 10px">
+      <section v-if="references.length" style="display: grid; gap: 10px">
         <strong style="font-size: 13.5px">2. 被引用轮次的原始正文详情</strong>
-        <UiCard
-          v-if="references.length === 0"
-          elevation="low"
-          shape="md"
-          class="dialog-empty-box is-compact"
-        >
-          未附带历史对话参考源
-        </UiCard>
         <div
-          v-else-if="loadingDetails"
+          v-if="loadingDetails"
           style="padding: 16px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
         >
           正在读取引用正文…

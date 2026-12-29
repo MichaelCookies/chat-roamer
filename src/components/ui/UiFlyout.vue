@@ -81,19 +81,19 @@ defineExpose({ anchorEl: anchorRef, surfaceEl: surfaceRef });
   <template v-if="anchorless">
     <Transition
       v-if="direction === 'up' && align === 'center'"
-      :name="transitionName ?? 'md3e-menu-up-contained'"
+      :name="transitionName ?? 'ui-menu-up-contained'"
     >
       <div
         v-if="open"
         v-bind="uiAttrs"
         data-ui-slot="positioner"
-        class="md3e-menu-pos-up-center"
+        class="ui-menu-pos-up-center"
         :class="positionerClass"
       >
         <div
           ref="surfaceRef"
           data-ui-slot="surface"
-          class="md3e-menu-surface is-contained is-vue-transition"
+          class="ui-menu-surface is-contained is-vue-transition"
           :class="surfaceClass"
           :style="surfaceStyle"
           :role="role"
@@ -105,14 +105,14 @@ defineExpose({ anchorEl: anchorRef, surfaceEl: surfaceRef });
     </Transition>
     <Transition
       v-else
-      :name="transitionName ?? (direction === 'up' ? 'md3e-menu-up' : 'md3e-menu')"
+      :name="transitionName ?? (direction === 'up' ? 'ui-menu-up' : 'ui-menu')"
     >
       <div
         v-if="open"
         ref="surfaceRef"
         v-bind="uiAttrs"
         data-ui-slot="surface"
-        class="md3e-menu-surface is-vue-transition"
+        class="ui-menu-surface is-vue-transition"
         :class="[{ 'is-up': direction === 'up' }, surfaceClass]"
         :style="surfaceStyle"
         :role="role"
@@ -122,23 +122,23 @@ defineExpose({ anchorEl: anchorRef, surfaceEl: surfaceRef });
       </div>
     </Transition>
   </template>
-  <div v-else ref="anchorRef" v-bind="uiAttrs" class="md3e-menu-anchor" data-ui-slot="anchor">
+  <div v-else ref="anchorRef" v-bind="uiAttrs" class="ui-menu-anchor" data-ui-slot="anchor">
     <slot name="anchor" />
     <slot v-if="bareSurface" />
     <Transition
       v-else-if="direction === 'up' && align === 'center'"
-      :name="transitionName ?? 'md3e-menu-up-contained'"
+      :name="transitionName ?? 'ui-menu-up-contained'"
     >
       <div
         v-if="open"
         data-ui-slot="positioner"
-        class="md3e-menu-pos-up-center"
+        class="ui-menu-pos-up-center"
         :class="positionerClass"
       >
         <div
           ref="surfaceRef"
           data-ui-slot="surface"
-          class="md3e-menu-surface is-contained is-vue-transition"
+          class="ui-menu-surface is-contained is-vue-transition"
           :class="surfaceClass"
           :style="surfaceStyle"
           :role="role"
@@ -150,13 +150,13 @@ defineExpose({ anchorEl: anchorRef, surfaceEl: surfaceRef });
     </Transition>
     <Transition
       v-else
-      :name="transitionName ?? (direction === 'up' ? 'md3e-menu-up' : 'md3e-menu')"
+      :name="transitionName ?? (direction === 'up' ? 'ui-menu-up' : 'ui-menu')"
     >
       <div
         v-if="open"
         ref="surfaceRef"
         data-ui-slot="surface"
-        class="md3e-menu-surface is-vue-transition"
+        class="ui-menu-surface is-vue-transition"
         :class="[{ 'is-up': direction === 'up' }, surfaceClass]"
         :style="surfaceStyle"
         :role="role"

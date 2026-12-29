@@ -14,7 +14,6 @@ import { PluginHost } from "../../core/plugin-host";
 import { startArchiveServerAsync } from "../../server/index";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { SourcePluginRegistry } from "../../server/providers/registry";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import {
   extractMailHeadline,
   formatTargetProgressSummary,
@@ -250,7 +249,7 @@ test("GET /api/mailbox enriches blocked wait reasons & progress, and POST /api/m
   );
   db.close();
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: { HOME: homeDir, USERPROFILE: homeDir, CODEX_HOME: codexHome },
   });

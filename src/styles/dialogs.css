@@ -130,46 +130,20 @@
     padding: 0;
     flex-shrink: 0;
   }
-  .reader-text-trigger {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: var(--ui-btn-sm-min-height);
-    padding: 5px 10px;
+  html[data-settings-layout="grouped"] .mcp-tool-list > .ui-selectable {
     border: 0;
-    border-radius: var(--m3-shape-sm, 8px);
-    background: transparent;
-    color: var(--m3-on-surface-variant);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 1;
-    cursor: pointer;
-    transition: background-color var(--m3-motion-effect-fast-duration), color var(--m3-motion-effect-fast-duration);
+    border-radius: 0 !important;
+    background-color: transparent;
+    box-shadow: none;
+    padding: 12px 16px !important;
   }
-  .reader-text-trigger:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
-    color: var(--m3-on-surface);
+
+  html[data-settings-layout="grouped"] .mcp-tool-list > .ui-selectable + .ui-selectable {
+    border-top: 1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
-  .reader-text-trigger.is-primary {
-    color: var(--m3-primary);
-    font-weight: 600;
-  }
-  .reader-text-trigger.is-primary:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--m3-primary) 10%, transparent);
-    color: var(--m3-primary);
-  }
-  .reader-text-trigger.is-danger {
-    color: var(--m3-error);
-    font-weight: 600;
-  }
-  .reader-text-trigger.is-danger:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--m3-error) 10%, transparent);
-    color: var(--m3-error);
-  }
-  .reader-text-trigger:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+
+  html[data-settings-layout="grouped"] .mcp-tool-list > .ui-selectable.is-selected {
+    background-color: color-mix(in srgb, var(--sys-primary) 7%, transparent);
   }
 
   .assistant-connect-list {
@@ -546,11 +520,11 @@
   }
 
   /* 对标微软商店 What's new 的纵向阅读更新弹窗与紧凑关于弹窗 */
-  .md3e-dialog.about-dialog {
+  .ui-dialog.about-dialog {
     width: min(100% - 32px, 540px);
     max-width: 540px;
   }
-  .md3e-dialog.release-notes-dialog {
+  .ui-dialog.release-notes-dialog {
     width: min(100% - 32px, 548px);
     max-width: 548px;
     overflow: visible;
@@ -856,10 +830,7 @@
     margin: 0;
     font-size: 14px;
     line-height: 20px;
-    color: var(--m3-on-surface-variant);
-  }
-  .confirm-action-split-start {
-    margin-inline-end: auto;
+    color: var(--sys-on-surface-variant);
   }
   .active-task-summary-card {
     padding: 10px 12px;
@@ -1195,7 +1166,7 @@
     line-height: 1.5;
   }
 
-  .md3e-dialog.update-dialog {
+  .ui-dialog.update-dialog {
     width: min(100% - 32px, 504px);
     max-width: 504px;
   }

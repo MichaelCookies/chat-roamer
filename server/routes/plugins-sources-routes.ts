@@ -11,7 +11,7 @@ import type { ReleaseNotesService } from "../../core/release-notes-service";
 import type { UserPreferencesStore } from "../../core/user-preferences";
 import type { UsageStatsStore } from "../../core/usage-stats";
 import { normalizeWorkspaceCwdKey } from "../meta-store";
-import { normalizeCwd } from "../services/context-mailbox";
+import { normalizeCwd } from "../../core/mailbox-engine";
 import type { AppLogLevel, ConversationDetail, McpConfigPatch, SearchHit } from "../../shared/types";
 import type { McpSessionControlPort } from "../services/client-connection-service";
 import { isSameHostOrigin, MIME_TYPES, readJsonBody, sendJson } from "../http-utils";

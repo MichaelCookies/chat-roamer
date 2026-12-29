@@ -220,7 +220,7 @@
     gap: 3px;
     flex-shrink: 0;
   }
-  .wb-master-top-actions .md3e-btn--filled.md3e-btn--sm {
+  .wb-master-top-actions .ui-btn--filled.ui-btn--sm {
     padding-inline: 10px;
     gap: 4px;
   }
@@ -257,14 +257,14 @@
     gap: 4px;
     min-width: 0;
   }
-  .wb-group-header.reader-text-trigger {
+  .wb-group-header.ui-text-trigger {
     width: 100%;
     justify-content: flex-start;
     gap: 6px;
     padding: 4px 6px;
     font-size: 12px;
     font-weight: 600;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .wb-group-title {
     min-width: 0;

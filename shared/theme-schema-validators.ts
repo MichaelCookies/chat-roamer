@@ -1,10 +1,10 @@
+import { assertAllowedKeys, assertPlainObject } from "./theme-fields";
 import {
   DEFAULT_TYPOGRAPHY_TOKENS,
   FLUENT2_TYPOGRAPHY_TOKENS,
   MD3_COLOR_ROLE_KEYS,
   THEME_CRAFT_COLOR_KEYS,
   isValidSurfaceStyleId,
-  styleDefaults,
   type ColorSchemeSeedSpec,
   type CraftSeedSpec,
   type Md3ColorRoleKey,
@@ -34,18 +34,6 @@ export const SAFE_FAMILY_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 export const HEX_6_RE = /^#[0-9a-fA-F]{6}$/;
 export const HEX_6_OR_8_RE = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 export const PX_VALUE_RE = /^\d+(?:\.\d+)?px$/;
-export const FORBIDDEN_KEYS = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "css",
-  "rawCss",
-  "style",
-  "script",
-  "uiContract",
-  "cssVars",
-  "tokens",
-]);
 export const UNSAFE_CSS_RE =
   /(?:url\s*\(|@import|expression\s*\(|<\s*style|<\s*script|javascript:)/i;
 
@@ -83,6 +71,8 @@ export const STYLE_PACK_TOP_KEYS = [
   "typography",
   "layout",
   "motion",
+  "ui",
+  "capabilities",
 ] as const;
 
 export const BUNDLED_SCHEME_KEYS = new Set([
@@ -191,34 +181,6 @@ export interface CompileThemePackOptions {
   knownStylePacks?: ReadonlyMap<string, StylePackPackage>;
 }
 
-export function assertPlainObject(val: unknown, label: string): Record<string, unknown> {
-  if (!val || typeof val !== "object" || Array.isArray(val)) {
-    throw new Error(`${label} 必须是 JSON 对象`);
-  }
-  const proto = Object.getPrototypeOf(val);
-  if (proto !== Object.prototype && proto !== null) {
-    throw new Error(`${label} 包含非法原型`);
-  }
-  for (const key of Object.getOwnPropertyNames(val)) {
-    if (FORBIDDEN_KEYS.has(key)) {
-      throw new Error(`${label} 包含禁止的字段：${key}`);
-    }
-  }
-  return val as Record<string, unknown>;
-}
-
-export function assertAllowedKeys(
-  obj: Record<string, unknown>,
-  allowed: ReadonlySet<string>,
-  label: string,
-): void {
-  for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) {
-      throw new Error(`${label} 包含未授权的字段：${key}`);
-    }
-  }
-}
-
 export function assertSafeString(val: unknown, label: string, maxLen = 240): string {
   if (typeof val !== "string" || !val.trim()) {
     throw new Error(`${label} 必须为非空字符串`);
@@ -323,7 +285,6 @@ export function validateCraft(
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "craft");
   assertAllowedKeys(obj, CRAFT_KEYS, "craft");
-  const defaults = styleDefaults(styleId).craft;
   const out: CraftSeedSpec = {};
 
   if (obj.surfaceStyle !== undefined) {
@@ -461,7 +422,7 @@ export function validateCraft(
   if (light) out.light = light;
   const dark = validateCraftModeColors(obj.dark, "dark");
   if (dark) out.dark = dark;
-  return { ...defaults, ...out, surfaceStyle: styleId };
+  return { ...out, surfaceStyle: styleId };
 }
 
 export function validateShape(raw: unknown): Partial<Md3ShapeScale> | undefined {

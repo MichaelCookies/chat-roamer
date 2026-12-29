@@ -222,7 +222,7 @@ test("src CSS & templates reference only declared theme variables, contain zero 
       validateCssVarReferences(rel, text);
       continue;
     }
-    const varRefRe = /var\(\s*(--(?:m3|app|craft|ui)-[a-z0-9-]+)\s*[,)]/g;
+    const varRefRe = /var\(\s*(--(?:sys|m3|app|craft|ui)-[a-z0-9-]+)\s*[,)]/g;
     let m: RegExpExecArray | null;
     while ((m = varRefRe.exec(text)) !== null) {
       if (!ALL_DECLARED_CSS_VARS.has(m[1])) {
@@ -277,11 +277,14 @@ test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
     ".md3e-model-grouped-menu",
     ".release-notes-item",
     ".release-notes-badge",
-    ".md3e-card",
+    ".ui-btn",
+    ".ui-selectable",
+    ".ui-text-trigger",
+    ".ui-card",
     ".md3e-chip",
     ".md3e-badge",
-    ".md3e-connected-group",
-    ".md3e-connected-item",
+    ".ui-segmented",
+    ".ui-segmented-item",
     ".md3e-input",
     ".md3e-textarea",
     ".md3e-checkbox-input",
@@ -321,7 +324,7 @@ test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
     "utf-8",
   );
   assert.ok(
-    !pickerVue.includes("md3e-menu-surface md3e-model-grouped-menu"),
-    "ModelConfigPicker.vue 外层定位壳 .md3e-model-grouped-menu 不得混挂视觉表面类 .md3e-menu-surface",
+    !pickerVue.includes("ui-menu-surface md3e-model-grouped-menu"),
+    "ModelConfigPicker.vue 外层定位壳 .md3e-model-grouped-menu 不得混挂视觉表面类 .ui-menu-surface",
   );
 });

@@ -4,6 +4,8 @@ import type { ContextMail, MailReference, SendModePreference } from "../../../sh
 import type { ResolvedExternalOpenAction } from "../../lib/external-open";
 import { useSourcesStore } from "../../stores/sources";
 import ModelConfigPicker from "../collab/ModelConfigPicker.vue";
+import ReaderExcerptChip from "../ReaderExcerptChip.vue";
+import { withExcerpts, type ReaderExcerpt } from "../../composables/useReaderSelection";
 import PendingMailCard from "../PendingMailCard.vue";
 import { UiAlert, UiAvatar, UiButton, UiChip, UiIcon, UiIconButton, UiSegmented, UiTextarea } from "../ui";
 
@@ -34,6 +36,7 @@ const props = defineProps<{
   effort: string;
   serviceTier: string;
   composerInput: string;
+  composerExcerpts?: ReaderExcerpt[];
   composerRefs: MailReference[];
   composerBusy: boolean;
   composerError: string;
@@ -62,6 +65,7 @@ const emit = defineEmits<{
   openCreateFromRef: [];
   openExternal: [];
   removeRef: [refItem: MailReference];
+  removeExcerpt: [index: number];
   connectClient: [];
   openGlobalQueue: [];
   preview: [title: string, subtitle: string, instructionText: string, references: MailReference[]];
@@ -101,6 +105,7 @@ const hasStandbyState = computed(
 const runningTailItem = computed(
   () => nonStandbyTailItems.value.find((item) => props.isTailItemRunning(item)) ?? null,
 );
+const content = computed(() => withExcerpts(props.composerInput, props.composerExcerpts));
 const submitLabel = computed(() => {
   if (!props.canCliRunNow) return "存入留言";
   if (runningTailItem.value) return "加入等待队列";
@@ -220,14 +225,14 @@ watch(
 
           <div class="reader-composer-top-right">
             <UiButton
-              v-if="isInputVisible && (composerInput.trim() || composerRefs.length > 0)"
+              v-if="isInputVisible && (content || composerRefs.length > 0)"
               variant="ghost"
               @click="
                 emit(
                   'preview',
                   '发送内容与参考源预览',
-                  '以下内容将发送给当前对话，其中参考对话附带 MCP 索引供按需读取完整正文',
-                  composerInput,
+                  composerRefs.length ? '附带的参考对话可按需读取完整轮次' : '',
+                  content,
                   composerRefs,
                 )
               "
@@ -297,7 +302,11 @@ watch(
               <span>{{ leaveNoteHint }}</span>
             </div>
 
-            <div v-if="composerRefs.length > 0" class="ui-chip-row">
+            <div v-if="composerExcerpts?.length || composerRefs.length" class="ui-chip-row reader-draft-references">
+              <ReaderExcerptChip
+                v-for="(excerpt, i) in composerExcerpts" :key="i" :excerpt="excerpt" :disabled="composerBusy"
+                @preview="emit('preview', '引用选段', '', excerpt.text, [])" @remove="emit('removeExcerpt', i)"
+              />
               <UiChip
                 v-for="refItem in composerRefs"
                 :key="`${refItem.source}:${refItem.conversationId}`"
@@ -342,7 +351,7 @@ watch(
                 <UiButton
                   variant="filled"
                   size="sm"
-                  :disabled="composerBusy || (!composerInput.trim() && composerRefs.length === 0)"
+                  :disabled="composerBusy || (!content && composerRefs.length === 0)"
                   @click="submitCurrent"
                 >
                   <span>{{ submitLabel }}</span>

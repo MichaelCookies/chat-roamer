@@ -4,10 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { isPidAlive } from "../../core/mailbox-runs";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost, BUILTIN_SOURCE_PLUGINS } from "../support/builtin-plugins";
 import { startArchiveServerAsync } from "../../server/index";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
 import { McpConfigStore } from "../../server/services/mcp-config";
@@ -25,7 +24,8 @@ const FORBIDDEN_LEGACY_SCHEMA_KEYS = [
 ];
 
 function createIsolatedProtocolEnv(t: TestContext, prefix: string) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const parent = fs.realpathSync(os.tmpdir());
+  const root = fs.mkdtempSync(path.join(parent, prefix));
   const homeDir = path.join(root, "home");
   const dataDir = path.join(root, "data");
   const clientDistDir = path.join(root, "client-dist");
@@ -58,7 +58,7 @@ function createIsolatedProtocolEnv(t: TestContext, prefix: string) {
   const staticId =
     allPluginIds.find((id) => !collabIds.includes(id)) ?? allPluginIds[0]!;
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     configStore: new SourceConfigStore(path.join(dataDir, "sources.json")),
     metaStore: new LocalMetaStore(path.join(dataDir, "meta.json")),
@@ -73,12 +73,29 @@ function createIsolatedProtocolEnv(t: TestContext, prefix: string) {
     },
   });
 
-  t.after(() => {
-    registry.pluginHost.dispose();
-    fs.rmSync(root, { recursive: true, force: true });
+  let server: Awaited<ReturnType<typeof startArchiveServerAsync>> | undefined;
+  async function start(mcpConfigStore: McpConfigStore) {
+    server = await startArchiveServerAsync({
+      registry, dataDir, userHome: homeDir, clientDistDir, mcpConfigStore, port: 0, serveStatic: false,
+    });
+    return server;
+  }
+
+  // 先收掉服务及子进程，再回收宿主和工作区。Windows 会锁住仍在使用中的工作目录。
+  t.after(async () => {
+    try {
+      await server?.shutdown();
+    } finally {
+      registry.pluginHost.dispose();
+      assert.equal(fs.realpathSync(root), root);
+      assert.equal(path.dirname(root), parent);
+      await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 5 });
+      assert.ok(!fs.existsSync(root));
+    }
   });
 
   return {
+    start,
     root,
     homeDir,
     dataDir,
@@ -311,18 +328,7 @@ test("阶段 4 黑盒契约 1：initialize 动态 instructions 随已开启插�
     exposedSources: [fx.codexId, fx.claudeId, fx.staticId],
   });
 
-  const srv = await startArchiveServerAsync({
-    registry: fx.registry,
-    dataDir: fx.dataDir,
-    userHome: fx.homeDir,
-    clientDistDir: fx.clientDistDir,
-    mcpConfigStore: mcpStore,
-    port: 0,
-    serveStatic: false,
-  });
-  t.after(async () => {
-    await srv.shutdown();
-  });
+  const srv = await fx.start(mcpStore);
 
   const client = new BlackBoxMcpClient(`${srv.url}/mcp`, "antigravity-client");
   const init1 = await client.initialize();
@@ -417,18 +423,7 @@ test("阶段 4 黑盒契约 2：陌生 AI 零先验单次调用 roamer_ask 即�
     exposedSources: [fx.codexId],
   });
 
-  const srv = await startArchiveServerAsync({
-    registry: fx.registry,
-    dataDir: fx.dataDir,
-    userHome: fx.homeDir,
-    clientDistDir: fx.clientDistDir,
-    mcpConfigStore: mcpStore,
-    port: 0,
-    serveStatic: false,
-  });
-  t.after(async () => {
-    await srv.shutdown();
-  });
+  const srv = await fx.start(mcpStore);
 
   const client = new BlackBoxMcpClient(`${srv.url}/mcp`);
   await client.initialize();
@@ -529,18 +524,7 @@ test("阶段 4 黑盒契约 3：roamer_ask 超窗返回自导航 nextCall，且�
     exposedSources: [fx.codexId],
   });
 
-  const srv = await startArchiveServerAsync({
-    registry: fx.registry,
-    dataDir: fx.dataDir,
-    userHome: fx.homeDir,
-    clientDistDir: fx.clientDistDir,
-    mcpConfigStore: mcpStore,
-    port: 0,
-    serveStatic: false,
-  });
-  t.after(async () => {
-    await srv.shutdown();
-  });
+  const srv = await fx.start(mcpStore);
 
   const client = new BlackBoxMcpClient(`${srv.url}/mcp`);
   await client.initialize();
@@ -691,18 +675,7 @@ test("阶段 4 黑盒契约 4：roamer_standby（wait/check）、roamer_sources�
   assert.ok(migrated.enabledTools.includes("roamer_standby"));
   assert.ok(migrated.enabledTools.includes("roamer_rename"));
 
-  const srv = await startArchiveServerAsync({
-    registry: fx.registry,
-    dataDir: fx.dataDir,
-    userHome: fx.homeDir,
-    clientDistDir: fx.clientDistDir,
-    mcpConfigStore: mcpStore,
-    port: 0,
-    serveStatic: false,
-  });
-  t.after(async () => {
-    await srv.shutdown();
-  });
+  const srv = await fx.start(mcpStore);
 
   const client = new BlackBoxMcpClient(`${srv.url}/mcp`);
   await client.initialize();

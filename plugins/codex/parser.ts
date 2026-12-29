@@ -11,7 +11,9 @@ import type {
   ConversationMeta,
   ConversationStats,
   EnvironmentInfoItem,
+  MessageTextSpan,
   QuestionPromptItem,
+  QuestionReplyItem,
   ThoughtBlock,
   ToolCallStep,
 } from "../../shared/types";
@@ -55,6 +57,97 @@ export {
   type CodexThreadSummarySeed,
 };
 
+type AnswerPart = { text: string; phase?: MessageTextSpan["phase"] };
+
+function answerPhase(value: unknown): MessageTextSpan["phase"] {
+  switch (value) {
+    case "commentary": return "progress";
+    case "partial_answer": return "partial";
+    case "final_answer": return "final";
+  }
+}
+
+// 仍然只存一份正文。阶段定位使用清洗后的偏移，旧记录没有阶段时保持原有整段清洗行为。
+function composeAnswer(parts: AnswerPart[]): Pick<ChatMessage, "text" | "textSpans"> {
+  if (!parts.some(p => p.phase)) {
+    return { text: cleanCodexModelText(parts.map(p => p.text).join("\n\n")) };
+  }
+  let text = "";
+  const textSpans: MessageTextSpan[] = [];
+  for (const part of parts) {
+    const body = cleanCodexModelText(part.text);
+    if (!body) continue;
+    if (text) text += "\n\n";
+    const start = text.length;
+    text += body;
+    textSpans.push({ start, end: text.length, phase: part.phase });
+  }
+  return { text, textSpans };
+}
+
+// 选项被提取成独立问答后，不能继续使用提取前的正文偏移。
+function takeQuestions(message: ChatMessage, replies: QuestionReplyItem[]) {
+  const parts = message.textSpans?.map(({ start, end, phase }) => ({
+    text: message.text.slice(start, end), phase,
+  })) ?? [{ text: message.text }];
+  const prompts: QuestionPromptItem[] = [];
+  for (const part of parts) {
+    const result = extractMatchingQuestionPrompts(part.text, replies);
+    if (!result.prompts.length) continue;
+    prompts.push(...result.prompts);
+    part.text = result.text;
+  }
+  if (prompts.length) Object.assign(message, composeAnswer(parts));
+  return prompts;
+}
+
+// 一次接手可能改变日志格式。按真实轮次预扫，旧日志缺少开始事件时仍按段处理。
+function* readTurnEvents(segment: CodexSegmentInput) {
+  const create = () => ({
+    events: [] as Record<string, unknown>[],
+    hasCompletedUser: false,
+    hasCompletedAnswer: false,
+    inlineImages: [] as string[][],
+    userCursor: 0,
+  });
+  function* emit(batch: ReturnType<typeof create>) {
+    // 只在同轮内回填原始事件的内联图片，遇到新一轮即可释放旧事件。
+    if (batch.hasCompletedUser) {
+      for (const obj of batch.events) {
+        if (obj.type !== "response_item" || !obj.payload || typeof obj.payload !== "object") continue;
+        const pl = obj.payload as Record<string, unknown>;
+        if (pl.type !== "message" || pl.role !== "user") continue;
+        const user = extractUserContentAndAttachments(pl.content);
+        if (!hasUserContent(user)) continue;
+        batch.inlineImages.push(user.attachments.flatMap(a => a.kind === "image" && a.dataUrl ? [a.dataUrl] : []));
+      }
+    }
+    for (const obj of batch.events) yield { obj, batch };
+  }
+
+  let batch = create();
+  for (const line of segment.lines) {
+    const obj = safeJsonParse(line);
+    if (!obj) continue;
+    if (typeof segment.endOrdinalExclusive === "number" && typeof obj.ordinal === "number" &&
+        obj.ordinal >= segment.endOrdinalExclusive) continue;
+    if (obj.type === "event_msg" && obj.payload && typeof obj.payload === "object") {
+      const pl = obj.payload as Record<string, unknown>;
+      if (pl.type === "task_started" || pl.type === "turn_started") {
+        yield* emit(batch);
+        batch = create();
+      }
+      if (pl.type === "item_completed" && pl.item && typeof pl.item === "object") {
+        const kind = (pl.item as Record<string, unknown>).type;
+        if (kind === "UserMessage") batch.hasCompletedUser = true;
+        if (kind === "AgentMessage") batch.hasCompletedAnswer = true;
+      }
+    }
+    batch.events.push(obj);
+  }
+  yield* emit(batch);
+}
+
 interface PendingTurnState {
   turnNumber: number;
   startedAt?: string;
@@ -62,7 +155,8 @@ interface PendingTurnState {
   reasoningEffort?: string;
   thoughtTexts: string[];
   toolCalls: ToolCallStep[];
-  agentTexts: string[];
+  answerParts: AnswerPart[];
+  finishReason?: "completed" | "aborted";
   questionPrompts: QuestionPromptItem[];
   errorMessage?: string;
   lastTokenCount?: number;
@@ -87,6 +181,8 @@ export function parseCodexRolloutEvents(
   let gitBranch = seed.gitBranch;
   let threadSourceObj = seed.source;
   let threadSourceStr = seed.threadSource ?? undefined;
+  // 创建时的协议元数据，不是当前写入者，也不决定当前可用的通道或权限。
+  const rawMeta: Record<string, string> = {};
 
   let startedAt = seed.startedAt;
   let endedAt = seed.updatedAt;
@@ -104,12 +200,12 @@ export function parseCodexRolloutEvents(
   const flushPendingModel = () => {
     if (!pending) return;
     const thoughtText = pending.thoughtTexts.join("\n\n").trim();
-    const answerText = cleanCodexModelText(pending.agentTexts.join("\n\n"));
+    const answer = composeAnswer(pending.answerParts);
     if (
       !thoughtText &&
       pending.toolCalls.length === 0 &&
       pending.questionPrompts.length === 0 &&
-      !answerText &&
+      !answer.text &&
       !pending.errorMessage
     ) {
       pending = null;
@@ -129,7 +225,8 @@ export function parseCodexRolloutEvents(
       id: `msg-${messages.length + 1}`,
       turnNumber: pending.turnNumber,
       role: "model",
-      text: answerText,
+      ...answer,
+      ...(pending.finishReason ? { finishReason: pending.finishReason } : {}),
       tokenCount: pending.lastTokenCount,
       createTime: pending.startedAt,
       model: pending.model,
@@ -143,20 +240,37 @@ export function parseCodexRolloutEvents(
     pending = null;
   };
 
+  const newTurn = (startedAt?: string): PendingTurnState => ({
+    turnNumber,
+    startedAt,
+    model: currentModel || undefined,
+    reasoningEffort: currentEffort || undefined,
+    thoughtTexts: [],
+    toolCalls: [],
+    answerParts: [],
+    questionPrompts: [],
+  });
+
+  const startUserTurn = (user: ReturnType<typeof extractUserContentAndAttachments>, ts?: string) => {
+    flushPendingModel();
+    turnNumber += 1;
+    const { text, attachments, questionReplies, annotations } = user;
+    messages.push({
+      id: `msg-${messages.length + 1}`,
+      turnNumber,
+      role: "user",
+      text,
+      createTime: ts,
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(questionReplies.length > 0 ? { questionReplies } : {}),
+      ...(annotations.length > 0 ? { annotations } : {}),
+    });
+    return newTurn(ts);
+  };
+
   const ensurePendingTurn = (timestamp?: string): PendingTurnState => {
-    if (!pending) {
-      if (turnNumber === 0) turnNumber = 1;
-      pending = {
-        turnNumber,
-        startedAt: timestamp,
-        model: currentModel || undefined,
-        reasoningEffort: currentEffort || undefined,
-        thoughtTexts: [],
-        toolCalls: [],
-        agentTexts: [],
-        questionPrompts: [],
-      };
-    }
+    if (turnNumber === 0) turnNumber = 1;
+    pending ??= newTurn(timestamp);
     if (!pending.startedAt && timestamp) pending.startedAt = timestamp;
     if (!pending.model && currentModel) pending.model = currentModel;
     if (!pending.reasoningEffort && currentEffort) {
@@ -165,65 +279,18 @@ export function parseCodexRolloutEvents(
     return pending;
   };
 
+  const appendAnswer = (item: Record<string, unknown>, ts?: string) => {
+    const text = extractAgentTextFromContent(item.content).trim();
+    if (text) ensurePendingTurn(ts).answerParts.push({ text, phase: answerPhase(item.phase) });
+  };
+
   let latestThreadName = "";
   for (const segment of segments) {
     if (typeof segment.sizeBytes === "number" && !seed.sizeBytes) {
       totalSizeBytes += segment.sizeBytes;
     }
 
-    const parsedEvents: Array<Record<string, unknown>> = [];
-    let hasItemCompletedChat = false;
-
-    for (const line of segment.lines) {
-      const obj = safeJsonParse(line);
-      if (!obj) continue;
-      if (
-        typeof segment.endOrdinalExclusive === "number" &&
-        typeof obj.ordinal === "number" &&
-        obj.ordinal >= segment.endOrdinalExclusive
-      ) {
-        continue;
-      }
-      if (
-        obj.type === "event_msg" &&
-        obj.payload &&
-        typeof obj.payload === "object"
-      ) {
-        const pl = obj.payload as Record<string, unknown>;
-        if (
-          pl.type === "item_completed" &&
-          pl.item &&
-          typeof pl.item === "object"
-        ) {
-          const itType = (pl.item as Record<string, unknown>).type;
-          if (itType === "UserMessage" || itType === "AgentMessage") {
-            hasItemCompletedChat = true;
-          }
-        }
-      }
-      parsedEvents.push(obj);
-    }
-
     const pendingResponseCalls = new Map<string, ToolCallStep>();
-
-    // 当 segment 使用 item_completed 时，预收集 response_item 用户消息中的内联 data:image 供断链本地图兜底回填
-    const responseInlineDataUrlsByTurn: string[][] = [];
-    if (hasItemCompletedChat) {
-      for (const obj of parsedEvents) {
-        if (obj.type !== "response_item" || !obj.payload || typeof obj.payload !== "object") {
-          continue;
-        }
-        const pl = obj.payload as Record<string, unknown>;
-        if (pl.type !== "message" || pl.role !== "user") continue;
-        const parsedResp = extractUserContentAndAttachments(pl.content);
-        if (!hasUserContent(parsedResp)) continue;
-        const dataUrls = parsedResp.attachments
-          .filter((att) => att.kind === "image" && Boolean(att.dataUrl))
-          .map((att) => att.dataUrl as string);
-        responseInlineDataUrlsByTurn.push(dataUrls);
-      }
-    }
-    let segUserTurnCursor = 0;
 
     let segFirstTotal: number | undefined;
     let segFirstStepTotal = 0;
@@ -232,7 +299,8 @@ export function parseCodexRolloutEvents(
     let segModelTokens = 0;
     let segThoughtTokens = 0;
 
-    for (const obj of parsedEvents) {
+    for (const { obj, batch } of readTurnEvents(segment)) {
+      const { hasCompletedUser, hasCompletedAnswer } = batch;
       const evType = typeof obj.type === "string" ? obj.type : "";
       const ts = parseValidIso(obj.timestamp);
       if (ts) {
@@ -249,6 +317,8 @@ export function parseCodexRolloutEvents(
           if (typeof pl.cwd === "string" && pl.cwd.trim()) {
             latestCwd = stripVerbatimPrefix(pl.cwd);
           }
+          if (typeof pl.originator === "string" && pl.originator) rawMeta.originator ??= pl.originator;
+          if (typeof pl.cli_version === "string" && pl.cli_version) rawMeta.cliVersion ??= pl.cli_version;
           if (!threadSourceObj && pl.source !== undefined) {
             threadSourceObj = pl.source;
           }
@@ -401,8 +471,18 @@ export function parseCodexRolloutEvents(
           continue;
         }
 
+        if (msgType === "task_started" || msgType === "turn_started") {
+          if (pending?.finishReason) flushPendingModel();
+          continue;
+        }
+        // 首条最终文本可能早于轮次结算；两者都不能用来推断写入权已释放。
+        if (msgType === "task_complete" || msgType === "turn_complete") {
+          if (pending) pending.finishReason ??= "completed";
+          continue;
+        }
         if (msgType === "turn_aborted") {
           const turnState = ensurePendingTurn(ts);
+          turnState.finishReason = "aborted";
           turnState.errorMessage =
             typeof pl.reason === "string" && pl.reason.trim()
               ? `本轮已中止 (${pl.reason.trim()})`
@@ -411,7 +491,7 @@ export function parseCodexRolloutEvents(
         }
 
         if (
-          hasItemCompletedChat &&
+          (hasCompletedUser || hasCompletedAnswer) &&
           msgType === "item_completed" &&
           pl.item &&
           typeof pl.item === "object"
@@ -422,10 +502,8 @@ export function parseCodexRolloutEvents(
           if (itemType === "UserMessage") {
             const user = extractUserContentAndAttachments(item.content);
             if (!hasUserContent(user)) continue;
-            const { text, attachments, questionReplies, annotations } = user;
-            const respDataUrls =
-              responseInlineDataUrlsByTurn[segUserTurnCursor] ?? [];
-            segUserTurnCursor += 1;
+            const { attachments } = user;
+            const respDataUrls = batch.inlineImages[batch.userCursor++] ?? [];
             const imgAttachments = attachments.filter(
               (att) => att.kind === "image" && !att.dataUrl,
             );
@@ -437,28 +515,7 @@ export function parseCodexRolloutEvents(
                 imgAttachments[idx].dataUrl = respDataUrls[idx];
               }
             }
-            flushPendingModel();
-            turnNumber += 1;
-            messages.push({
-              id: `msg-${messages.length + 1}`,
-              turnNumber,
-              role: "user",
-              text,
-              createTime: ts,
-              ...(attachments.length > 0 ? { attachments } : {}),
-              ...(questionReplies.length > 0 ? { questionReplies } : {}),
-              ...(annotations.length > 0 ? { annotations } : {}),
-            });
-            pending = {
-              turnNumber,
-              startedAt: ts,
-              model: currentModel || undefined,
-              reasoningEffort: currentEffort || undefined,
-              thoughtTexts: [],
-              toolCalls: [],
-              agentTexts: [],
-              questionPrompts: [],
-            };
+            pending = startUserTurn(user, ts);
             continue;
           }
 
@@ -471,10 +528,7 @@ export function parseCodexRolloutEvents(
           }
 
           if (itemType === "AgentMessage") {
-            const aText = extractAgentTextFromContent(item.content).trim();
-            if (aText) {
-              ensurePendingTurn(ts).agentTexts.push(aText);
-            }
+            appendAnswer(item, ts);
             continue;
           }
 
@@ -525,44 +579,19 @@ export function parseCodexRolloutEvents(
           }
         }
 
-        if (hasItemCompletedChat) continue;
-
+        // 两种归档格式可能只在用户侧或回复侧重复，分别择优，不能因出现了 UserMessage 就丢掉全部回答。
         if (rType === "message" && role === "user") {
-          const user = extractUserContentAndAttachments(pl.content);
-          if (!hasUserContent(user)) continue;
-          const { text, attachments, questionReplies, annotations } = user;
-          flushPendingModel();
-          turnNumber += 1;
-          messages.push({
-            id: `msg-${messages.length + 1}`,
-            turnNumber,
-            role: "user",
-            text,
-            createTime: ts,
-            ...(attachments.length > 0 ? { attachments } : {}),
-            ...(questionReplies.length > 0 ? { questionReplies } : {}),
-            ...(annotations.length > 0 ? { annotations } : {}),
-          });
-          pending = {
-            turnNumber,
-            startedAt: ts,
-            model: currentModel || undefined,
-            reasoningEffort: currentEffort || undefined,
-            thoughtTexts: [],
-            toolCalls: [],
-            agentTexts: [],
-            questionPrompts: [],
-          };
-          continue;
-        }
-
-        if (rType === "message" && role === "assistant") {
-          const aText = extractAgentTextFromContent(pl.content).trim();
-          if (aText) {
-            ensurePendingTurn(ts).agentTexts.push(aText);
+          if (!hasCompletedUser) {
+            const user = extractUserContentAndAttachments(pl.content);
+            if (hasUserContent(user)) pending = startUserTurn(user, ts);
           }
           continue;
         }
+        if (rType === "message" && role === "assistant") {
+          if (!hasCompletedAnswer) appendAnswer(pl, ts);
+          continue;
+        }
+        if (hasCompletedUser || hasCompletedAnswer) continue;
 
         if (rType === "reasoning") {
           const rText = extractReasoningText(pl);
@@ -664,17 +693,8 @@ export function parseCodexRolloutEvents(
         }
       }
       if (unmatchedReplies.length > 0 && prevMsg.text) {
-        const extracted = extractMatchingQuestionPrompts(
-          prevMsg.text,
-          unmatchedReplies,
-        );
-        if (extracted.prompts.length > 0) {
-          prevMsg.text = extracted.text;
-          prevMsg.questionPrompts = [
-            ...existingPrompts,
-            ...extracted.prompts,
-          ];
-        }
+        const extracted = takeQuestions(prevMsg, unmatchedReplies);
+        if (extracted.length) prevMsg.questionPrompts = [...existingPrompts, ...extracted];
       }
     }
   }
@@ -688,10 +708,7 @@ export function parseCodexRolloutEvents(
         }
         return items;
       });
-      const stripped = extractMatchingQuestionPrompts(msg.text, stripTargets);
-      if (stripped.prompts.length > 0) {
-        msg.text = stripped.text;
-      }
+      takeQuestions(msg, stripTargets);
     }
   }
 
@@ -759,6 +776,10 @@ export function parseCodexRolloutEvents(
 
   const systemInstruction = baseInstructionParts.join("\n\n");
   const classified = classifyCodexThreadKind(threadSourceObj, threadSourceStr);
+  if (typeof threadSourceObj === "string" && /^(cli|vscode|exec|appServer|app_server|unknown)$/.test(threadSourceObj)) {
+    rawMeta.sessionSource = threadSourceObj;
+  }
+  if (threadSourceStr) rawMeta.threadSource = threadSourceStr;
   const modelLabel = formatCodexModelLabel(currentModel, currentEffort);
   const segmentCount = seed.segmentCount ?? segments.length;
   const sourceUri = `codex://threads/${seed.id}`;
@@ -823,6 +844,7 @@ export function parseCodexRolloutEvents(
     segmentCount,
     stats,
     meta: normalizeMeta(userMeta),
+    ...(Object.keys(rawMeta).length ? { rawMeta } : {}),
     environmentInfo,
     systemInstruction,
     citations: [],

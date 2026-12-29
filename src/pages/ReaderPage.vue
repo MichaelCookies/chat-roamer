@@ -27,6 +27,7 @@ import RunSettingsDialog from "../components/RunSettingsDialog.vue";
 import StopTaskConfirmDialog from "../components/StopTaskConfirmDialog.vue";
 import { useAppToasts } from "../composables/useAppToasts";
 import { useReaderCollaboration } from "../composables/useReaderCollaboration";
+import { useReaderSelection, type ReaderExcerpt } from "../composables/useReaderSelection";
 import { useReaderExport } from "../composables/useReaderExport";
 import { LOAD_STEP, useReaderViewport } from "../composables/useReaderViewport";
 import { launchExternalUri, resolveExternalOpenAction } from "../lib/external-open";
@@ -54,6 +55,7 @@ const composerOpen = ref(false);
 const settingsOpen = ref(false);
 const autoCollabOpen = ref(false);
 const quoteCreateOpen = ref(false);
+const createExcerpt = ref<ReaderExcerpt | null>(null);
 const refPickerOpen = ref(false);
 const renameState = ref<{
   open: boolean;
@@ -114,7 +116,7 @@ const preferredCreateSource = computed(() =>
     : (sources.enabledPlugins.value.find((p) => p.capabilities.supportsCreateConversation)?.id ?? ""),
 );
 const initialQuoteRefs = computed<MailReference[]>(() => {
-  if (!detail.value) return [];
+  if (!detail.value || createExcerpt.value) return [];
   const turn = Math.max(1, viewport.activeTurn.value || 1);
   const msg = detail.value.messages.find((m) => m.turnNumber === turn);
   const summary = msg?.text?.replace(/\s+/g, " ").trim().slice(0, 240);
@@ -179,6 +181,7 @@ const viewport = useReaderViewport({
   getQuery: () => route.query,
 });
 
+const { hasSelection, takeSelection } = useReaderSelection(viewport.streamContainerRef);
 const collab = useReaderCollaboration({
   detail,
   composerOpen,
@@ -368,8 +371,23 @@ function openFloatingComposer() {
   composerOpen.value = true;
 }
 
+function selectedExcerpt() {
+  const excerpt = takeSelection();
+  if (!excerpt) pushToast({ tone: "info", title: "请在同一条消息的正文内选择文字" });
+  return excerpt;
+}
+
 function toggleFloatingComposer() {
   if (!detail.value || !isLocalAssistant.value) return;
+  if (hasSelection.value) {
+    if (collab.composerBusy.value) return;
+    const excerpt = selectedExcerpt();
+    if (!excerpt) return;
+    collab.composerExcerpts.value.push(excerpt);
+    openFloatingComposer();
+    composerPopoverRef.value?.switchToDirectAndFocus();
+    return;
+  }
   if (composerOpen.value) {
     composerOpen.value = false;
     collab.userPickedSendMode.value = false;
@@ -440,6 +458,11 @@ watchEffect(() => {
 
 function openQuoteCreateDialog() {
   if (!detail.value || !canCreateAny.value) return;
+  if (hasSelection.value) {
+    const excerpt = selectedExcerpt();
+    if (!excerpt) return;
+    createExcerpt.value = excerpt;
+  } else createExcerpt.value = null;
   quoteCreateOpen.value = true;
 }
 
@@ -461,6 +484,8 @@ async function loadConversation() {
   viewport.viewMenuOpen.value = false;
   collab.openTailMenuId.value = null;
   viewport.hasUpdates.value = false;
+  quoteCreateOpen.value = false;
+  createExcerpt.value = null;
   viewport.resetDockVisibility();
   headerCardScrolledOut.value = false;
   detail.value = null;
@@ -788,6 +813,8 @@ onBeforeUnmount(() => {
             :effort="collab.selectedEffort.value"
             :service-tier="collab.selectedServiceTier.value"
             :composer-input="collab.composerInput.value"
+            :composer-excerpts="collab.composerExcerpts.value"
+            @remove-excerpt="collab.composerExcerpts.value.splice($event, 1)"
             :composer-refs="collab.composerRefs.value"
             :composer-busy="collab.composerBusy.value"
             :composer-error="collab.composerError.value"
@@ -842,7 +869,9 @@ onBeforeUnmount(() => {
             :is-local-assistant="isLocalAssistant"
             :can-create-any="canCreateAny"
             :manual-refreshing="manualRefreshing"
-            :is-dock-hidden="viewport.isDockHidden.value"
+            :has-selection="hasSelection"
+            :queue-selection="collab.activeSendOption.value.mode === 'auto'"
+            :is-dock-hidden="!hasSelection && viewport.isDockHidden.value"
             :composer-open="composerOpen"
             :tail-pending-count="collab.tailPendingItems.value.length"
             :has-running-task="Boolean(activeRunningTailTask)"
@@ -885,6 +914,7 @@ onBeforeUnmount(() => {
           :initial-source-id="preferredCreateSource"
           :initial-cwd="detail.cwd"
           :initial-references="initialQuoteRefs"
+          :initial-excerpt="createExcerpt"
           :exclude-source="detail.source"
           :exclude-id="detail.id"
           @close="quoteCreateOpen = false"

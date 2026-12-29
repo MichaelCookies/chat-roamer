@@ -1033,6 +1033,10 @@
     gap: 10px;
     min-width: 0;
   }
+  .reader-draft-references {
+    max-height: min(20vh, 136px);
+    overflow-y: auto;
+  }
   .reader-composer-leave-hint {
     display: flex;
     align-items: center;
@@ -1377,12 +1381,12 @@
     backdrop-filter: none;
     box-shadow: none;
   }
-  .reader-floating-dock :is(.md3e-btn, .reader-toolbar-icon-btn, .reader-floating-fab) {
+  .reader-floating-dock :is(.ui-btn, .reader-toolbar-icon-btn, .ui-btn--fab) {
     min-height: var(--ui-dock-btn-height);
     height: var(--ui-dock-btn-height);
   }
-  .reader-floating-toolbar .md3e-btn--sm,
-  .reader-dock-continuation .md3e-btn--sm {
+  .reader-floating-toolbar .ui-btn--sm,
+  .reader-dock-continuation .ui-btn--sm {
     padding: 0 12px;
     font-size: 13px;
     line-height: 1;
@@ -1391,7 +1395,6 @@
     position: relative;
     width: var(--ui-dock-btn-height);
     padding: 0 !important;
-    border-radius: var(--m3-control-radius);
     overflow: visible;
   }
   .reader-toolbar-tooltip {
@@ -1425,47 +1428,13 @@
     visibility: visible;
     transform: translateX(-50%) translateY(0);
   }
-  .reader-floating-fab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    height: var(--ui-dock-btn-height);
-    padding: 0 16px;
-    border: 0;
-    border-radius: 25px;
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
-    font-size: 13.5px;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-    cursor: pointer;
-    box-shadow: none;
-    transition:
-      border-radius 0.18s cubic-bezier(0.2, 0, 0, 1),
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      filter var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
-  }
-  .reader-floating-fab:hover {
-    filter: brightness(1.06);
-  }
-  .reader-floating-fab:active {
-    border-radius: 16px;
-  }
-  .reader-floating-fab.is-active {
-    background-color: var(--m3-primary-container);
-    color: var(--m3-on-primary-container);
-    border-radius: 16px;
-  }
   .reader-fab-badge {
     min-width: 20px;
     height: 20px;
     padding: 0 6px;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3-on-primary);
-    color: var(--m3-primary);
+    border-radius: var(--sys-shape-full);
+    background-color: var(--sys-on-primary);
+    color: var(--sys-primary);
     font-size: 11.5px;
     font-weight: 700;
     line-height: 1;
@@ -1473,13 +1442,9 @@
     align-items: center;
     justify-content: center;
   }
-  .reader-floating-fab.is-active .reader-fab-badge {
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
-  }
-  .reader-floating-toolbar .md3e-btn.is-active {
-    background-color: var(--m3-secondary-container);
-    color: var(--m3-on-secondary-container);
+  .ui-btn--fab.is-active .reader-fab-badge {
+    background-color: var(--sys-primary);
+    color: var(--sys-on-primary);
   }
 
   /* 搜索结果弹窗 */
@@ -1556,7 +1521,7 @@
     .app-toast-host,
     .teaching-tip-positioner,
     .md3e-overlay-scrollbar-thumb,
-    .md3e-menu-surface,
+    .ui-menu-surface,
     .reader-outline-aside,
     .reader-header-actions,
     .reader-title-toggle,

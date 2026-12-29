@@ -41,7 +41,7 @@ const uiAttrs = useUiComponent("segmented", () => ({
   <div
     v-if="!options || !hideWhenSingle || options.length > 1"
     v-bind="uiAttrs"
-    class="md3e-connected-group"
+    class="ui-segmented"
     role="group"
     :aria-label="label"
     data-ui-slot="root"
@@ -53,11 +53,11 @@ const uiAttrs = useUiComponent("segmented", () => ({
         :key="opt.value"
         type="button"
         data-ui-slot="item"
-        class="md3e-connected-item"
+        class="ui-segmented-item"
         :class="[
           {
-            'md3e-connected-item--sm': size === 'sm',
-            'md3e-tabular': tabular,
+            'ui-segmented-item--sm': size === 'sm',
+            'ui-tabular': tabular,
             'is-active': modelValue === opt.value,
           },
         ]"
@@ -67,7 +67,7 @@ const uiAttrs = useUiComponent("segmented", () => ({
         @click="!opt.disabled && emit('update:modelValue', opt.value)"
       >
         <span data-ui-slot="label">{{ opt.label }}</span>
-        <span v-if="opt.count !== undefined" data-ui-slot="count" class="md3e-tabular">{{ opt.count }}</span>
+        <span v-if="opt.count !== undefined" data-ui-slot="count" class="ui-tabular">{{ opt.count }}</span>
       </button>
     </template>
   </div>

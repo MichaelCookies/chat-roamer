@@ -7,6 +7,8 @@ import type {
   MailReference,
   SourceChannelManifest,
 } from "../../shared/types";
+import ReaderExcerptChip from "./ReaderExcerptChip.vue";
+import { withExcerpts, type ReaderExcerpt } from "../composables/useReaderSelection";
 import { useAppToasts } from "../composables/useAppToasts";
 import {
   ensureSourceCatalog,
@@ -62,6 +64,7 @@ const props = withDefaults(
     initialStorageProfileId?: string;
     initialReferences?: MailReference[];
     initialPrompt?: string;
+    initialExcerpt?: ReaderExcerpt | null;
     initialModel?: string;
     initialEffort?: string;
     initialServiceTier?: string;
@@ -101,6 +104,8 @@ const workspaceMode = ref<CreateWorkspaceMode>(readCachedWorkspaceMode());
 const selectedChannelId = ref("");
 const selectedStorageProfileId = ref("primary");
 const promptText = ref("");
+const excerpt = ref<ReaderExcerpt | null>(null);
+const fullContent = computed(() => withExcerpts(promptText.value, excerpt.value ? [excerpt.value] : []));
 const references = ref<MailReference[]>([]);
 const launchMode = ref<"open" | "background">("open");
 const splitMenuOpen = ref(false);
@@ -172,22 +177,16 @@ const creatablePlugins = computed(() =>
 );
 
 const targetPlugin = computed(() =>
-  creatablePlugins.value.find((p) => p.id === targetSource.value) ?? creatablePlugins.value[0],
+  creatablePlugins.value.find((p) => p.id === targetSource.value),
 );
 
-const isolatedChannels = computed<SourceChannelManifest[]>(() => {
-  const caps = targetPlugin.value?.capabilities;
-  if (!caps || caps.channelInterop !== "isolated" || !caps.channels?.length) return [];
-  return caps.channels.filter((ch) => ch.supportsCreate);
-});
+// 能否互通历史记录与能否选择不同创建方式无关。
+const createChannels = computed<SourceChannelManifest[]>(() =>
+  targetPlugin.value?.capabilities.channels?.filter(ch => ch.supportsCreate) ?? [],
+);
 
 const activeChannel = computed<SourceChannelManifest | null>(() => {
-  if (isolatedChannels.value.length === 0) return null;
-  return (
-    isolatedChannels.value.find((ch) => ch.id === selectedChannelId.value) ??
-    isolatedChannels.value[0] ??
-    null
-  );
+  return createChannels.value.find((ch) => ch.id === selectedChannelId.value) ?? null;
 });
 
 const isExternalPrefillChannel = computed(() =>
@@ -283,15 +282,13 @@ const recentCwds = computed(() => {
 
 function syncChannelForSource(sourceId: string, preferredProfileId?: string) {
   const plugin = creatablePlugins.value.find((p) => p.id === sourceId);
-  const channels =
-    plugin?.capabilities.channelInterop === "isolated"
-      ? (plugin.capabilities.channels ?? []).filter((ch) => ch.supportsCreate)
-      : [];
+  const channels = plugin?.capabilities.channels?.filter(ch => ch.supportsCreate) ?? [];
   if (channels.length === 0) {
     selectedChannelId.value = "";
     return;
   }
-  if (preferredProfileId && preferredProfileId !== "all" && preferredProfileId !== "primary") {
+  if (preferredProfileId && preferredProfileId !== "all" && preferredProfileId !== "primary" &&
+      channels.some(ch => ch.externalCreateSchemeTemplate)) {
     const cliCh = channels.find((ch) => !ch.externalCreateSchemeTemplate);
     if (cliCh) {
       selectedChannelId.value = cliCh.id;
@@ -420,7 +417,7 @@ async function submitExternalPrefill() {
     errorMsg.value = "请先选择目标工作目录，或切换为「无工程（临时聊天）」";
     return;
   }
-  const content = promptText.value.trim();
+  const content = fullContent.value;
   if (!content && references.value.length === 0) {
     errorMsg.value = "请输入首轮任务内容或附加参考对话";
     textareaRef.value?.focus({ preventScroll: true });
@@ -461,6 +458,10 @@ async function submitExternalPrefill() {
 
 async function submitCreate() {
   if (busy.value) return;
+  if ((selectedChannelId.value || targetPlugin.value?.capabilities.channels?.length) && !activeChannel.value) {
+    errorMsg.value = "所选对话通道已不可用，请重新选择";
+    return;
+  }
   if (isExternalPrefillChannel.value) {
     await submitExternalPrefill();
     return;
@@ -476,7 +477,7 @@ async function submitCreate() {
     errorMsg.value = "请先选择目标工作目录，或切换为「无工程（临时聊天）」";
     return;
   }
-  const content = promptText.value.trim();
+  const content = fullContent.value;
   if (!content && references.value.length === 0) {
     errorMsg.value = "请输入首轮任务内容或附加参考对话";
     textareaRef.value?.focus({ preventScroll: true });
@@ -491,6 +492,7 @@ async function submitCreate() {
     const launchParams = canSelectModel.value ? (modelPickerRef.value?.getLaunchParams() ?? {}) : {};
     const res = await createConversationViaMailbox({
       targetSource: plugin.id,
+      ...(activeChannel.value ? { createChannelId: activeChannel.value.id } : {}),
       workspaceMode: isScratch ? "scratch" : "bound",
       ...(isScratch ? {} : { targetCwd: cwd }),
       ...(canSelectStorageProfile.value && selectedStorageProfileId.value !== "primary"
@@ -602,6 +604,7 @@ watch(
     }
     references.value = props.initialReferences.map((r) => ({ ...r, turns: [...r.turns] }));
     promptText.value = props.initialPrompt || "";
+    excerpt.value = props.initialExcerpt ?? null;
     errorMsg.value = "";
 
     const rawInitialCwd = props.initialCwd.trim();
@@ -653,7 +656,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
         v-if="mode === 'quote' && creatablePlugins.length > 0"
         style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0"
       >
-        <h2 class="md3e-dialog-title" style="font-size: 18px">{{ dialogTitle }}</h2>
+        <h2 class="ui-dialog-title">{{ dialogTitle }}</h2>
         <UiSegmented size="sm" label="选择目标助手">
           <UiButton
             v-for="p in creatablePlugins"
@@ -671,7 +674,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
       </div>
       <div v-else style="display: inline-flex; align-items: center; gap: 10px; min-width: 0">
         <UiAvatar v-if="targetPlugin" kind="plugin" :plugin-id="targetPlugin.id" :size="20" />
-        <h2 class="md3e-dialog-title" style="font-size: 18px">{{ dialogTitle }}</h2>
+        <h2 class="ui-dialog-title">{{ dialogTitle }}</h2>
       </div>
     </template>
 
@@ -683,9 +686,9 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
     </template>
 
     <div style="display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0">
-      <div v-if="isolatedChannels.length > 1" class="create-channel-grid" role="radiogroup" aria-label="选择对话通道">
+      <div v-if="createChannels.length > 1" class="create-channel-grid" role="radiogroup" aria-label="选择对话通道">
         <UiCard
-          v-for="ch in isolatedChannels"
+          v-for="ch in createChannels"
           :key="ch.id"
           as="button"
           selectable
@@ -697,7 +700,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           @click="selectChannel(ch.id)"
         >
           <div class="create-channel-card-head">
-            <UiIcon :name="ch.externalCreateSchemeTemplate ? 'external-link' : 'terminal'" :size="15" />
+            <UiIcon :name="ch.externalCreateSchemeTemplate ? 'external-link' : ch.kind === 'cli' ? 'terminal' : 'chat'" :size="15" />
             <strong>{{ ch.label }}</strong>
           </div>
           <span v-if="ch.description" class="create-channel-card-desc">{{ ch.description }}</span>
@@ -754,7 +757,11 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
         </div>
       </div>
 
-      <div v-if="references.length > 0" class="ui-chip-row">
+      <div v-if="excerpt || references.length" class="ui-chip-row">
+        <ReaderExcerptChip
+          v-if="excerpt" :excerpt="excerpt" :disabled="busy"
+          @preview="openPreview('引用选段', '', excerpt.text, [])" @remove="excerpt = null"
+        />
         <UiChip
           v-for="refItem in references"
           :key="`${refItem.source}:${refItem.conversationId}`"
@@ -824,7 +831,6 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
                   <div style="font-size: 13px; font-weight: 600">开始对话</div>
                   <div style="font-size: 12px; color: var(--m3-on-surface-variant)">创建后自动跳转到新对话阅读页</div>
                 </div>
-                <UiIcon v-if="launchMode === 'open'" name="check" :size="16" class="md3e-menu-item-check" />
               </UiMenuItem>
               <UiMenuItem
                 :selected="launchMode === 'background'"
@@ -836,7 +842,6 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
                   <div style="font-size: 13px; font-weight: 600">后台发起</div>
                   <div style="font-size: 12px; color: var(--m3-on-surface-variant)">留在当前页面，新对话在后台生成</div>
                 </div>
-                <UiIcon v-if="launchMode === 'background'" name="check" :size="16" class="md3e-menu-item-check" />
               </UiMenuItem>
             </UiFlyout>
           </div>
@@ -859,7 +864,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
           </template>
         </div>
 
-        <UiButton variant="ghost" :disabled="busy" @click="openPreview('新建对话内容预览', previewSubtitle, promptText, references)">
+        <UiButton variant="ghost" :disabled="busy" @click="openPreview('新建对话内容预览', previewSubtitle, fullContent, references)">
           <UiIcon name="eye" :size="16" />
           <span>查看完整预览</span>
         </UiButton>

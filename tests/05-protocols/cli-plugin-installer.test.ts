@@ -175,7 +175,8 @@ test("M3 拒绝覆盖内置 ID、非普通文件和超限包，支持合法目�
     const dir = make(p.id);
     assert.throws(() => installer.installLocal(dir), /内置/);
     assert.throws(() => installer.installLocal(dir, "link"), /内置/);
-    assert.throws(() => installer.removePlugin(p.id), /内置/);
+    assert.equal(installer.removePlugin(p.id), p.id);
+    assert.equal(host.manifest(p.id), undefined);
   }
   assert.throws(() => installer.removePlugin("../bad"));
   const linkedDev = make("junction-plugin");
@@ -340,7 +341,7 @@ test("M3 HTTP 管理所有路由，同源校验、权限门控、数据源双向
   await api("POST", "plugins/install/local", { dirPath }, 403, "");
   await api("POST", "plugins/install/local", { dirPath }, 415, base, "text/plain");
   await api("POST", "plugins/install/local", { dirPath, mode: "github" }, 400);
-  await api("DELETE", "plugins/export-markdown", undefined, 400);
+  await api("DELETE", "plugins/unknown-entry", undefined, 400);
   assert.equal(notify.mock.callCount(), 0);
   const added = await api("POST", "plugins/install/local", { dirPath, mode: "link" });
   assert.equal(added.plugin.localDir, dirPath);
@@ -384,6 +385,10 @@ test("M3 HTTP 管理所有路由，同源校验、权限门控、数据源双向
   while (notify.mock.callCount() === 8 && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
   assert.equal(notify.mock.callCount(), 9);
   assert.equal((await getSource())!.id, sourceId);
+  const removed = await api("DELETE", "plugins/export-markdown");
+  assert.equal(removed.removedId, "export-markdown");
+  assert.ok(!removed.plugins.some(p => p.id === "export-markdown"));
+  assert.equal(other.host.manifest("export-markdown"), undefined);
 });
 
 
@@ -457,5 +462,8 @@ test("M3 实际 roamer 子进程支持七组命令、开发链接、授权、纯
   assert.equal(plugins("remove", exporterId).removedId, exporterId);
   assert.ok(fs.existsSync(path.join(dev, "main.js")));
   assert.equal(app.registry.getPluginMeta(sourceId), undefined);
+  assert.equal(plugins("remove", "export-markdown").removedId, "export-markdown");
+  assert.equal(app.host.listExporters().length, 0);
+  assert.ok(!plugins("list").plugins.some((p: PluginPackageSummary) => p.id === "export-markdown"));
   assert.equal(fs.existsSync(childEnv.ARCHIVE_DATA_DIR!), false);
 });

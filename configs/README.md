@@ -17,6 +17,9 @@
 | `copyrightYear` | 版权年份字符串（如 `"2026"`） |
 | `logo` | 可选；开源品牌图标槽位（仓库内相对路径，支持 `.svg` 或 `.png`，默认 `"public/logo.svg"`），统一驱动主程序左轨、关于页、网页图标、按 Profile 隔离派生的 `.ico` 及 WebView2 安装/卸载器左栏图标槽位 |
 | `repositoryUrl` | 可选；开源仓库 `http(s)://` 地址，将在「关于」弹窗中附带 GitHub 图标展示，设为空字符串 `""` 则隐藏 |
+| `bundledPlugins` | 插件首次预装清单。省略为全部，`[]` 为零包。每个数据目录只登记一次，卸载不删发行文件，重启或升级不补装。手动导入 `build/<profile>/dist/plugins/<id>/` 按外部插件授权。 |
+| `bundledThemes` | 首次预装的主题包 ID。省略为全部，`[]` 为零包；已卸载的包不会随重启或升级补装。构建产物在 `build/<profile>/dist/themes/*.zip`。 |
+| `themeRepositoryUrl` | 可选，默认主题 ZIP 直链。没有本地发行 ZIP 时使用；未配置则指向同版本 GitHub Release 附件。 |
 | `releaseFeedUrl` | 可选；更新说明 JSON 地址（必须为 `https://`），设为空字符串 `""` 则仅使用内置更新说明 |
 | `update` | 可选；自动更新源配置对象（`github` 或 `generic`）；若根 `product.json` 开启了自动更新而某个本地 Profile 不需要带自动更新模块，显式设为 `null` 即可在构建与打包期彻底剥离 |
 | `version` | 可选；未填写时自动继承根目录 `package.json` 的 `version` |

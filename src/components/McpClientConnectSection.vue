@@ -523,7 +523,7 @@ function processStateLabel(info?: ClientConnectionStatus): string {
               <UiIcon name="update" :size="15" />
               <span>重启 {{ item.name }}</span>
             </UiMenuItem>
-            <div class="md3e-menu-divider" />
+            <div class="ui-menu-divider" />
             <UiMenuItem
               tone="danger"
               :disabled="saving"

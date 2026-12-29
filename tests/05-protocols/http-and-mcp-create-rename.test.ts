@@ -14,11 +14,10 @@ import { ModelCatalogStore } from "../../core/model-catalog";
 import { PluginHost } from "../../core/plugin-host";
 import { inferSelectionFromConversation, resolveLaunchModelParams, resolveModelDisplayBadges } from "../../shared/model-selection";
 import { createArchiveHttpServerWithContext, type ArchiveHttpServerOptions } from "../../server/index";
-import { ContextMailbox } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox } from "../../core/mailbox-engine";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { LocalMetaStore } from "../../server/meta-store";
 import { McpGateway } from "../../server/mcp/gateway";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import type { ContextMail, ConversationDetail, PluginModelCatalog } from "../../shared/types";
 
@@ -143,15 +142,15 @@ test("Claude 别名与 1M 规格在扫描、自定义、入队和插件发参中
   assert.equal(next.catalog.models.find(m => m.id === id)?.shortName, "Opus 4.6 (1M)");
   const saved = JSON.parse(fs.readFileSync(path.join(dataDir, "model-catalog.json"), "utf8"));
   assert.equal(saved.sources.claude.customModels[0].name, "Claude Opus 4.6 (1M)");
-  const fields = normalizeMailLaunchFields({ targetModel: id });
+  const fields = normalizeMailLaunchFields({ targetModel: id }, host);
   const create = await buildCliCreatePlan("claude", { text: "hello", ...fields }, host);
   const wake = await buildCliLaunchArgs("claude", "demo-id", "hello", host, fields);
   for (const { args } of [create, wake]) assert.equal(args[args.indexOf("--model") + 1], id);
   for (const targetModel of ["[1m]", "-x[1m]", "opus[2m]", "opus[1m]x", "opus[1m][1m]", "opus [1m]", "x".repeat(117) + "[1m]"]) {
-    assert.throws(() => normalizeMailLaunchFields({ targetModel }), /非法字符/);
+    assert.throws(() => normalizeMailLaunchFields({ targetModel }, host), /非法字符/);
   }
-  assert.throws(() => normalizeMailLaunchFields({ targetEffort: "high[1m]" }));
-  assert.throws(() => normalizeMailLaunchFields({ targetServiceTier: "fast[1m]" }));
+  assert.throws(() => normalizeMailLaunchFields({ targetEffort: "high[1m]" }, host));
+  assert.throws(() => normalizeMailLaunchFields({ targetServiceTier: "fast[1m]" }, host));
 });
 
 test("上版缓存中的旧自定义 ID 在插件升级后重新解析并持久化，不丢自定义显示名", async t => {
@@ -288,7 +287,7 @@ async function creationServer(t: TestContext, cliCreateRunner?: ArchiveHttpServe
   const profile = path.join(root, ".cc-switch", "claude-accounts", "work", ".claude");
   fs.mkdirSync(profile, { recursive: true });
   fs.mkdirSync(path.join(root, ".claude"));
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir, env: { HOME: root, USERPROFILE: root } });
+  const registry = new SourcePluginRegistry([], { dataDir, env: { HOME: root, USERPROFILE: root } });
   const store = new McpConfigStore(dataDir);
   const ctx = createArchiveHttpServerWithContext({ registry, dataDir, userHome: root, port: 0, serveStatic: false,
     mcpConfigStore: store, cliCreateRunner,
@@ -550,7 +549,7 @@ async function renameServer(t: TestContext) {
   fs.mkdirSync(path.join(root, ".codex"), { recursive: true });
   const workspace = path.join(root, "workspace");
   fs.mkdirSync(workspace, { recursive: true });
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: { HOME: root, USERPROFILE: root, CODEX_HOME: path.join(root, ".codex") },
     cliQueryRunner: async () => ({ ok: true, stdout: JSON.stringify({ jsonrpc: "2.0", id: 2, result: {} }) + "\n", stderr: "" }),
@@ -593,7 +592,7 @@ test("Codex 原生改名钩子只通过 app-server thread/name/set RPC，并在�
   const root = tempDir(t);
   fs.mkdirSync(path.join(root, ".codex"), { recursive: true });
   let request: CliQueryRequest | undefined;
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir: path.join(root, "data"), env: { HOME: root, USERPROFILE: root, CODEX_HOME: path.join(root, ".codex") },
     cliQueryRunner: async req => { request = req; return { ok: true, stdout: JSON.stringify({ jsonrpc: "2.0", id: 2, result: {} }) + "\n", stderr: "" }; },
   });
@@ -696,7 +695,7 @@ test("MCP 后端能力对齐：来源运行态与模型目录、新建带标题/
   assert.ok(migratedTools.includes("roamer_ask"));
 
   const renamedCalls: Array<{ id: string; title: string }> = [];
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     env: { HOME: root, USERPROFILE: root, CODEX_HOME: path.join(root, ".codex") },
     cliQueryRunner: async () => ({

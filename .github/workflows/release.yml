@@ -77,6 +77,7 @@ jobs:
         with:
           name: chat-roamer-win-x64-${{ env.PKG_VERSION }}
           path: |
+            build/default/dist/themes/*.zip
             build/default/release/ChatRoamer-Setup-*.exe
             build/default/release/ChatRoamer-Setup-*.exe.blockmap
             build/default/release/SHA256SUMS.txt
@@ -96,6 +97,7 @@ jobs:
             (Join-Path $releaseDir "ChatRoamer-Setup-$($env:PKG_VERSION).exe"),
             (Join-Path $releaseDir "SHA256SUMS.txt")
           )
+          $assets += @(Get-ChildItem -Path "build/default/dist/themes/*.zip" -File | ForEach-Object { $_.FullName })
           $blockmap = Join-Path $releaseDir "ChatRoamer-Setup-$($env:PKG_VERSION).exe.blockmap"
           if (Test-Path $blockmap) {
             $assets += $blockmap

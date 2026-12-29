@@ -42,8 +42,8 @@ const uiAttrs = useUiComponent("split-button", () => ({
     <button
       type="button"
       data-ui-slot="leading"
-      class="md3e-btn md3e-split-leading"
-      :class="[`md3e-btn--${variant}`, { 'md3e-btn--sm': size === 'sm' }]"
+      class="ui-btn md3e-split-leading"
+      :class="[`ui-btn--${variant}`, { 'ui-btn--sm': size === 'sm' }]"
       :disabled="disabled || leadingDisabled"
       :aria-label="leadingLabel"
       @click="emit('leadingClick', $event)"
@@ -53,8 +53,8 @@ const uiAttrs = useUiComponent("split-button", () => ({
     <button
       type="button"
       data-ui-slot="trailing"
-      class="md3e-btn md3e-split-trailing"
-      :class="[`md3e-btn--${variant}`, { 'md3e-btn--sm': size === 'sm' }]"
+      class="ui-btn md3e-split-trailing"
+      :class="[`ui-btn--${variant}`, { 'ui-btn--sm': size === 'sm' }]"
       :disabled="disabled || trailingDisabled"
       :aria-label="trailingLabel"
       :title="trailingTitle || trailingLabel"

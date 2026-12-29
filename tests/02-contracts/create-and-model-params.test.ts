@@ -11,7 +11,7 @@ import {
   extractConversationIdFromLine,
 } from "../../core/cli-supervisor";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { builtinHost } from "../support/builtin-plugins";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { AGY_CLI_OUTPUT_SPEC } from "../../plugins/antigravity/index";
 import { CLAUDE_CLI_OUTPUT_SPEC } from "../../plugins/claude/index";
@@ -64,7 +64,7 @@ test("safeCliToken 与 normalizeMailLaunchFields 校验模型与参数白名单�
     targetModel: "gpt-5.3-codex",
     targetEffort: "ultra",
     targetServiceTier: "priority",
-  });
+  }, builtinHost);
   assert.deepEqual(launch, {
     targetModel: "gpt-5.3-codex",
     targetEffort: "ultra",
@@ -89,7 +89,7 @@ test("extractConversationIdFromLine 准确提取三端新建会话 ID", () => {
 
 test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参数（全隔离模拟 CLI）", async (t) => {
   const dataDir = createTempDir(t, "v1-2-plugins-");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     cliQueryRunner: async (req) => {
       if (req.commandKey === "codex") {
@@ -229,7 +229,7 @@ test("Codex / Claude / Antigravity 模型发现与构建新建/续跑命令参�
 
 test("ModelCatalogStore 持久化缓存、CLI 实时目录不混入退役历史型号及别名表回退映射", async (t) => {
   const dataDir = createTempDir(t, "v1-2-catalog-");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     cliQueryRunner: async (req) => {
       if (req.commandKey === "agy") {

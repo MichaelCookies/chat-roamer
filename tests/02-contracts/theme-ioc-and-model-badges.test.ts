@@ -112,10 +112,10 @@ test("极简零填色风格包正向契约派生：无需手写任何 --ui-* 即
 
   const css = compileThemeCss(pkg);
   assert.ok(css.startsWith("@layer tokens{"));
-  assert.ok(css.includes("--ui-flyout-backdrop:none;"));
+  assert.ok(css.includes("--sys-backdrop-blur:0px;"));
   assert.ok(css.includes("--ui-card-bg-lowest:"));
-  assert.ok(css.includes("--ui-card-hover-overlay-opacity:0;"));
-  assert.ok(css.includes("--ui-segmented-item-radius:var(--m3-control-radius);"));
+  const neutral = compileThemeTokenPayload(pkg);
+  assert.equal(neutral.shared["--ui-segmented-item-radius"], "var(--sys-control-radius)");
 
   // 对比 tonal/md3 风格包同样自动派生
   const tonalPack = createStylePackTemplate("tonal-test", {
@@ -132,10 +132,20 @@ test("极简零填色风格包正向契约派生：无需手写任何 --ui-* 即
     },
     tonalPack,
   );
-  const tonalCss = compileThemeCss(tonalTheme);
-  assert.ok(tonalCss.includes("--ui-card-bg-lowest:var(--m3-surface-container-lowest);"));
-  assert.ok(tonalCss.includes("--ui-card-hover-overlay-opacity:0.04;"));
-  assert.ok(tonalCss.includes("--ui-menu-check-display:inline-flex;"));
+  assert.equal(resolveThemeCapabilityAttrs(tonalTheme)["data-menu-indicator"], "bar");
+  assert.equal(resolveThemeCapabilityAttrs(tonalTheme)["data-dialog-layout"], "command-bar");
+  // 未提供 ui 时，两个风格选择器不应替基础控件决定样式。
+  const tonal = compileThemeTokenPayload(tonalTheme);
+  for (const scope of ["shared", "light", "dark"] as const) {
+    for (const [key, value] of Object.entries(neutral[scope])) {
+      if (/^--ui-(?:btn|card|selectable|segmented|dock-btn|dialog|confirm|menu|select|flyout)-/.test(key)) {
+        assert.equal(tonal[scope][key], value, `${scope}.${key} 不应按旧风格枚举分派`);
+      }
+    }
+  }
+  assert.equal(tonal.shared["--ui-card-hover-overlay-opacity"], neutral.shared["--ui-card-hover-overlay-opacity"]);
+  assert.equal(tonal.shared["--ui-segmented-item-radius"], neutral.shared["--ui-segmented-item-radius"]);
+  assert.equal(tonal.shared["--ui-menu-check-display"], "none");
 });
 
 test("主题引擎契约检查分发负向用例：真实编译链拦截 + 漏发/野生/自引用/注入值/非法能力位", () => {

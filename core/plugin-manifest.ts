@@ -213,7 +213,7 @@ function safeExternalSchemeTemplate(value: unknown, key: string) {
   check(Boolean(m) && !BANNED_URI_SCHEMES.has(m![1].toLowerCase()), key);
 }
 
-function validateCapabilities(value: unknown) {
+function validateCapabilities(value: unknown, hasCli: boolean) {
   const booleans = ["supportsCollaboration", "supportsClientFileImport", "supportsDeepLink", "acceptsUuidDeepLink",
     "supportsArchivedScope", "supportsInternalScope", "supportsCliScope", "supportsWorkspaceCwd", "supportsScratchWorkspace",
     "supportsToolCalls", "supportsGrounding", "supportsCreateConversation", "supportsModelSelection", "supportsConversationRename", "supportsProjectRename"];
@@ -240,7 +240,7 @@ function validateCapabilities(value: unknown) {
     for (const rawCh of caps.channels) {
       const ch = record(
         rawCh,
-        ["id", "label", "description", "kind", "hiddenFromNativeListHint", "externalCreateSchemeTemplate", "externalCreateActionLabel", ...channelBools],
+        ["id", "label", "description", "kind", "hiddenFromNativeListHint", "externalCreateSchemeTemplate", "externalCreateActionLabel", "createTransport", ...channelBools],
         "channel",
       );
       identifier(ch.id, "channel.id");
@@ -251,6 +251,10 @@ function validateCapabilities(value: unknown) {
       check(ch.kind === "ide" || ch.kind === "desktop" || ch.kind === "cli" || ch.kind === "web", "channel.kind");
       for (const bKey of channelBools) check(typeof ch[bKey] === "boolean", `channel.${bKey}`);
       if ("hiddenFromNativeListHint" in ch) text(ch.hiddenFromNativeListHint, "channel.hiddenFromNativeListHint");
+      if ("createTransport" in ch) {
+        check(hasCli && caps.supportsCreateConversation === true && ch.supportsCreate === true &&
+          ch.createTransport === "stdio-rpc" && !("externalCreateSchemeTemplate" in ch), "channel.createTransport");
+      }
       if ("externalCreateSchemeTemplate" in ch) safeExternalSchemeTemplate(ch.externalCreateSchemeTemplate, "channel.externalCreateSchemeTemplate");
       if ("externalCreateActionLabel" in ch) text(ch.externalCreateActionLabel, "channel.externalCreateActionLabel");
     }
@@ -555,7 +559,7 @@ export function validatePluginManifest(value: unknown): PluginManifest {
     if ("defaultDirHint" in m) text(m.defaultDirHint, "defaultDirHint");
     if ("storage" in m) validateStorage(m.storage);
     if (m.workbench !== undefined) validateWorkbench(m.workbench);
-    if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities);
+    if ("sourceCapabilities" in m) validateCapabilities(m.sourceCapabilities, "cli" in m);
   } else {
     check(!("sourceCapabilities" in m) && !("defaultDirHint" in m) && m.workbench === undefined, "sourceCapabilities");
     check(!("cli" in m || "configFiles" in m || "clientProcess" in m || "rootEnv" in m || "storage" in m), "exporter");

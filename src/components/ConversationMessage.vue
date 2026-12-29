@@ -512,9 +512,10 @@ function toggleToolBlock(blockKey: string) {
         v-if="message.text && shouldRenderUserMarkdown"
         ref="proseRef"
         class="article-prose user-prose-body"
+        data-reader-body
         v-html="renderedBody"
       />
-      <div v-else-if="message.text" class="user-text-body">
+      <div v-else-if="message.text" class="user-text-body" data-reader-body>
         <template v-for="(seg, sIdx) in userTextSegments" :key="`us-${sIdx}`">
           <span v-if="seg.kind === 'cmd'" class="user-slash-cmd">{{ seg.value }}</span>
           <template v-else>{{ seg.value }}</template>
@@ -751,7 +752,7 @@ function toggleToolBlock(blockKey: string) {
       </UiAlert>
 
       <!-- eslint-disable-next-line vue/no-v-html -->
-      <div v-if="message.text" ref="proseRef" class="article-prose" v-html="renderedBody" />
+      <div v-if="message.text" ref="proseRef" class="article-prose" data-reader-body v-html="renderedBody" />
 
       <div
         v-if="message.questionPrompts && message.questionPrompts.length > 0"

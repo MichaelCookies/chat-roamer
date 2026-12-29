@@ -5,7 +5,6 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { validatePluginManifest } from "../../core/plugin-manifest";
 import { createArchiveHttpServerWithContext } from "../../server/index";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { isScratchWorkspacePath, SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
 import type { ContextMail, SourcePluginSummary } from "../../shared/types";
@@ -44,7 +43,7 @@ async function startTestServer(
 
 test("插件 Manifest 第 4 批能力契约校验与高危外部协议拦截", (t) => {
   const dataDir = createTempDir(t, "v1-3-p4-manifest-");
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, { dataDir });
+  const registry = new SourcePluginRegistry([], { dataDir });
   t.after(() => registry.pluginHost.dispose());
 
   const summaries = registry.listPlugins();
@@ -55,6 +54,20 @@ test("插件 Manifest 第 4 批能力契约校验与高危外部协议拦截", (
   assert.ok(codex && claude && agy);
   assert.equal(codex.capabilities.supportsScratchWorkspace, true);
   assert.equal(codex.capabilities.channelInterop, "shared");
+  const spec = registry.pluginHost.manifest("codex")!;
+  const native = codex.capabilities.channels?.find(ch => ch.id === "app-server");
+  assert.equal(native?.createTransport, "stdio-rpc");
+  assert.equal(native?.supportsResume, false);
+  assert.equal(codex.capabilities.channels?.find(ch => ch.id === "cli")?.supportsCreate, true);
+  for (const change of [{ createTransport: "unknown" }, { supportsCreate: false },
+    { externalCreateSchemeTemplate: "sample://new?{query}" }]) {
+    assert.throws(() => validatePluginManifest({ ...spec, sourceCapabilities: {
+      ...spec.sourceCapabilities, channels: [{ ...native, ...change }],
+    } }), /channel.createTransport/);
+  }
+  const noCli = structuredClone(spec);
+  delete noCli.cli;
+  assert.throws(() => validatePluginManifest(noCli), /channel.createTransport/);
   assert.equal(codex.capabilities.externalOpen?.actionLabel, "在 Codex 中打开");
   assert.equal(codex.capabilities.externalOpen?.schemeTemplate, "codex://threads/{id}");
 
@@ -307,4 +320,30 @@ test("createWorkspaceMode 偏好持久化与无工程（scratch）隔离新建�
     path.resolve(expectedScratchDir).toLowerCase(),
   );
   assert.equal(isScratchWorkspacePath((capturedMail as ContextMail).targetCwd), true);
+});
+
+test("HTTP 新建按已授权的通道分派，未指定保留原行为，不接受客户端自报的传输方式", async t => {
+  const dataDir = createTempDir(t, "create-channel-");
+  const runs: unknown[] = [];
+  const { baseUrl, registry } = await startTestServer(t, {
+    dataDir, autoSyncClients: false,
+    cliCreateRunner: async (mail, opts) => {
+      runs.push([opts.protocolChannel, mail.targetClientChannel]);
+      opts.onConversationId?.(`conv-${runs.length}`);
+    },
+  });
+  const post = (createChannelId?: unknown, targetSource = "codex") => fetch(`${baseUrl}/api/mailbox/create-conversation`, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: baseUrl },
+    body: JSON.stringify({
+      targetSource, createChannelId, workspaceMode: "scratch", content: "只发送一次",
+      protocolChannel: "app-server", targetClientChannel: "desktop", createTransport: "stdio-rpc",
+    }),
+  });
+  for (const channel of [undefined, "cli", "app-server"]) assert.equal((await post(channel)).status, 201);
+  for (const channel of [null, 42, "", "desktop", "not-installed"]) assert.equal((await post(channel)).ok, false);
+  assert.equal((await post("ide", "antigravity")).ok, false);
+  assert.equal((await post("app-server", "claude")).ok, false);
+  registry.pluginHost.setPermission("codex", "spawn_cli", false);
+  assert.equal((await post("app-server")).ok, false);
+  assert.deepEqual(runs, [[undefined, "cli"], [undefined, "cli"], ["app-server", "desktop"]]);
 });

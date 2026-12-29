@@ -11,13 +11,13 @@ import { CliSupervisor, runCli } from "../../server/services/context-cli";
 import { connectClientGlobal } from "../../server/services/hook-config";
 import { startArchiveServerAsync } from "../../server/index";
 import { RUN_LEASE_MS } from "../../core/mailbox-runs";
-import { ContextMailbox, ExecutionInterrupted } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox, ExecutionInterrupted } from "../../core/mailbox-engine";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { McpGateway } from "../../server/mcp/gateway";
 import { LocalMetaStore } from "../../server/meta-store";
 import { logActivity } from "../support/reader-fixtures";
 import { AntigravityArchiveInstance } from "../support/reader-fixtures";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
+import { builtinHost } from "../support/builtin-plugins";
 import { CodexArchiveInstance } from "../support/reader-fixtures";
 import { readThreadHistoryAggregates, searchThreadHistorySqlite } from "../support/reader-fixtures";
 import { IndexRefresh } from "../../plugins/lib/index-refresh";
@@ -50,7 +50,7 @@ const busy = () => Object.assign(new Error("transient"), { code: "EBUSY" });
 
 test("信箱 rename 瞬时 EBUSY 只重试写入，不重复入队", async (t) => {
   const root = temporary(t);
-  const box = new ContextMailbox(root);
+  const box = new ContextMailbox(root, builtinHost);
   const rename = fsp.rename;
   let attempts = 0;
   t.mock.method(fsp, "rename", async (src: string, dest: string) => {
@@ -64,7 +64,7 @@ test("信箱 rename 瞬时 EBUSY 只重试写入，不重复入队", async (t) =
 
 test("轮询首读与后续同步读盘异常可重试，永久异常清理等待和租约", async (t) => {
   const root = temporary(t);
-  const box = new ContextMailbox(root);
+  const box = new ContextMailbox(root, builtinHost);
   const { store } = box as unknown as { store: { readSync(): unknown } };
   const original = store.readSync.bind(store);
   let calls = 0;
@@ -91,7 +91,7 @@ test("轮询首读与后续同步读盘异常可重试，永久异常清理等�
 for (const reason of ["timeout", "abort", "stop"]) {
   test(`写入领取记录期间发生 ${reason} 时，磁盘状态与领取结果一致`, async (t) => {
     const root = temporary(t);
-    const box = new ContextMailbox(root);
+    const box = new ContextMailbox(root, builtinHost);
     const ctrl = new AbortController();
     const waiting = box.waitForClaim(address, { timeoutMs: reason === "timeout" ? 350 : 5000, signal: ctrl.signal, pollMs: 40 });
     await until(() => box.listStandbySessions().some((s) => s.state === "waiting"));
@@ -122,7 +122,7 @@ for (const reason of ["timeout", "abort", "stop"]) {
 }
 
 test("后台结算重试用尽后进入待核对，同会话已有排队项也不能抢跑", async (t) => {
-  const box = new ContextMailbox(temporary(t));
+  const box = new ContextMailbox(temporary(t), builtinHost);
   const first = await box.enqueue(mail, "web");
   const next = await box.enqueue(mail, "web");
   const internal = box as unknown as { finishRunWithRetry(): Promise<unknown> };
@@ -215,11 +215,11 @@ test("空日志不遮蔽另一个根的 FTS，数据库单独更新后旧内容�
 });
 
 function isolatedOptions(root: string) {
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     env: { CODEX_HOME: root, CLAUDE_HOME: root, AGY_DIR: root, AISTUDIO_ARCHIVE_DIR: root },
     configStore: new SourceConfigStore(root), metaStore: new LocalMetaStore(root),
   });
-  return { registry, dataDir: root, userHome: root, port: 0, mailbox: new ContextMailbox(root),
+  return { registry, dataDir: root, userHome: root, port: 0, mailbox: new ContextMailbox(root, registry.pluginHost),
     mcpConfigStore: new McpConfigStore(root), stdioEntryPath: path.join(root, "mcp.mjs") };
 }
 
@@ -265,13 +265,13 @@ test("Codex 引号 TOML 表头可安装、迁移和卸载，保留邻表", async
   for (const quote of ["'", '"']) {
     const header = `[mcp_servers.${quote}chat-roamer${quote}] # managed`;
     fs.writeFileSync(config, `${header}\nurl = "old"\n[mcp_servers.demo]\ncommand = 'ok'\n`);
-    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "install", root);
+    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "install", root, builtinHost);
     const installed = fs.readFileSync(config, "utf8");
     assert.ok(installed.includes(header));
     assert.match(installed, /command = /);
     assert.match(installed, /--client=codex/);
     assert.doesNotMatch(installed, /url = "old"/);
-    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "uninstall", root);
+    await connectClientGlobal("codex", launch, "http://127.0.0.1:19190/mcp", "uninstall", root, builtinHost);
     assert.doesNotMatch(fs.readFileSync(config, "utf8"), /chat-roamer/);
     assert.match(fs.readFileSync(config, "utf8"), /command = 'ok'/);
   }
@@ -356,7 +356,7 @@ test("仅终止本服务启动的模拟 CLI，超时与关停都转待核对并�
   try {
     const box = options.mailbox;
     const first = await box.enqueue(mail, "web");
-    await assert.rejects(box.resume(first.id, (m) => runCli(m, { cwd: root, idleTimeoutMs: 600 })), ExecutionInterrupted);
+    await assert.rejects(box.resume(first.id, (m) => runCli(m, { host: options.registry.pluginHost, cwd: root, idleTimeoutMs: 600 })), ExecutionInterrupted);
     assert.equal((await box.list())[0].status, "needs_review");
     const pid = Number(fs.readFileSync(pidFile, "utf8"));
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
@@ -367,7 +367,7 @@ test("仅终止本服务启动的模拟 CLI，超时与关停都转待核对并�
     const service = await startArchiveServerAsync({ ...options, mcpGateway: gateway });
     try {
       const second = await box.enqueue(mail, "web");
-      await box.startResume(second.id, (m) => cli.run(m, { cwd: root }));
+      await box.startResume(second.id, (m) => cli.run(m, { host: options.registry.pluginHost, cwd: root }));
       await until(() => fs.existsSync(pidFile) && !!fs.readFileSync(pidFile, "utf8"));
       const secondPid = Number(fs.readFileSync(pidFile, "utf8"));
       await Promise.all([service.shutdown(), service.shutdown()]);

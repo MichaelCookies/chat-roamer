@@ -57,6 +57,8 @@ export interface SourceChannelManifest {
   supportsModelSelection: boolean;
   supportsEffortSelection: boolean;
   supportsScratchWorkspace: boolean;
+  /** 缺省保持原命令行路径；协议会话与外部预填互斥。 */
+  createTransport?: "stdio-rpc";
   hiddenFromNativeListHint?: string;
   externalCreateSchemeTemplate?: string;
   externalCreateActionLabel?: string;
@@ -502,11 +504,19 @@ export interface UserAnnotationItem {
   hasImage?: boolean;
 }
 
+/** 清洗后正文中的片段，位置按 JS 字符串的 [start, end) 计算。缺少阶段时不推断。 */
+export interface MessageTextSpan {
+  start: number;
+  end: number;
+  phase?: "progress" | "partial" | "final";
+}
+
 export interface ChatMessage {
   id: string;
   turnNumber: number;
   role: "user" | "model";
   text: string;
+  textSpans?: MessageTextSpan[];
   tokenCount?: number;
   createTime?: string;
   finishReason?: string;

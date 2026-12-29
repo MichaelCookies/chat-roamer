@@ -5,7 +5,7 @@ import {
   collectDefaultModelsBySource,
   summarizeMcpArgs,
 } from "./instructions";
-import { ContextMailbox } from "../services/context-mailbox";
+import type { MailboxEngine } from "../../core/mailbox-engine";
 import crypto from "node:crypto";
 import type http from "node:http";
 import path from "node:path";
@@ -29,7 +29,7 @@ import {
 } from "../services/context-cli";
 import { CollabTaskService } from "../services/collab-task-service";
 import type { McpSessionControlPort } from "../services/client-connection-service";
-import { resolveAppDataDir, resolveDefaultStdioEntryPath } from "../env";
+import { resolveDefaultStdioEntryPath } from "../env";
 import { resolveStandaloneNodeExecutable, stagedMcpBridgePath } from "../services/hook-config";
 import type { ModelCatalogStore } from "../../core/model-catalog";
 import { McpConfigStore } from "../services/mcp-config";
@@ -58,7 +58,7 @@ const MAX_IDEMPOTENT_ENTRIES = 200;
 
 export interface McpGatewayOptions {
   collabService?: CollabTaskService;
-  mailbox?: ContextMailbox;
+  mailbox?: MailboxEngine;
   registry: SourcePluginRegistry;
   modelCatalog?: ModelCatalogStore;
   configStore?: McpConfigStore;
@@ -102,7 +102,7 @@ export class McpGateway implements McpSessionControlPort {
   constructor(options: McpGatewayOptions) {
     this.registry = options.registry;
     this.modelCatalog = options.modelCatalog;
-    this.configStore = options.configStore ?? new McpConfigStore();
+    this.configStore = options.configStore ?? new McpConfigStore(this.registry.dataDir);
     this.collabService =
       options.collabService ??
       new CollabTaskService({
@@ -137,7 +137,7 @@ export class McpGateway implements McpSessionControlPort {
     return this.sessionTracker.serverInstanceId;
   }
 
-  get mailbox(): ContextMailbox {
+  get mailbox(): MailboxEngine {
     return this.collabService.mailbox;
   }
 
@@ -170,7 +170,7 @@ export class McpGateway implements McpSessionControlPort {
     stdioArgs: string[];
     stdioEnv: Record<string, string>;
   } {
-    const dataDir = this.registry.pluginHost.dataDir ?? resolveAppDataDir();
+    const dataDir = this.registry.dataDir;
     const isElectron = Boolean(process.versions.electron || this.stdioEnv?.ELECTRON_RUN_AS_NODE === "1");
     const installDir = isElectron && this.stdioCommand ? path.dirname(path.resolve(this.stdioCommand)) : undefined;
     const standaloneNode = resolveStandaloneNodeExecutable(installDir);
@@ -188,8 +188,8 @@ export class McpGateway implements McpSessionControlPort {
         ? [bridgeScript]
         : ["--no-warnings", bridgeScript],
       stdioEnv: {
+        ...this.stdioEnv,
         ARCHIVE_DATA_DIR: path.resolve(dataDir),
-        ...(this.stdioEnv ?? {}),
       },
     };
   }

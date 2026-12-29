@@ -1,6 +1,8 @@
+import { resolveControlTokens, validateCapabilities } from "./theme-ui";
 import {
   CRAFT_COLOR_CSS_KEY,
   MD3_COLOR_ROLE_KEYS,
+  SYSTEM_SHARED_ROLES,
   THEME_CRAFT_COLOR_KEYS,
   validateThemeCapabilities,
   validateTier2TokenPayload,
@@ -13,7 +15,11 @@ export * from "./theme-palettes";
 export function resolveThemeCapabilityAttrs(theme: Md3eThemePackage): ThemeCapabilityAttrs {
   const { craft } = theme;
   const navChrome = craft.navChrome ?? (craft.controlChrome === "md3" ? "rail-pill" : "rail-compact");
+  const caps = validateCapabilities(theme.capabilities);
   const attrs: ThemeCapabilityAttrs = {
+    "data-point-light": String(caps?.pointLight ?? false),
+    "data-menu-indicator": caps?.menuIndicator ?? "bar",
+    "data-card-hover": caps?.cardHover ?? "surface",
     "data-surface-material": craft.surfaceMaterial,
     "data-control-chrome": craft.controlChrome,
     "data-nav-chrome": navChrome,
@@ -33,6 +39,7 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   dark: Record<string, string>;
 } {
   const { craft } = theme;
+  const controls = resolveControlTokens(theme.ui);
   const isImmersive = craft.surfaceMaterial === "immersive";
   const hasOpticalBlur =
     (craft.surfaceMaterial === "mica" || isImmersive) && craft.backdropBlur > 0;
@@ -53,67 +60,8 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   const shared: Record<string, string> = {
     "--ui-focus-outline-color": isFluentFocus ? "var(--m3-on-surface)" : "var(--m3-primary)",
     "--ui-focus-shadow": isFluentFocus ? "0 0 0 1px var(--m3-surface)" : "none",
-    "--ui-flyout-padding": isMicaOrFlat ? "5px" : "8px",
-    "--ui-flyout-backdrop": hasOpticalBlur
-      ? "blur(var(--m3-backdrop-blur)) saturate(165%)"
-      : "none",
-    "--ui-flyout-split-inner-radius": isMicaOrFlat
-      ? "var(--m3-flyout-radius)"
-      : "var(--m3-shape-md)",
-    "--ui-menu-check-display": isFluent ? "none" : "inline-flex",
-    "--ui-menu-item-min-height": isFluent ? "34px" : "36px",
-    "--ui-menu-item-padding": isFluent ? "6px 12px" : "9px 12px",
-    "--ui-menu-item-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-md)",
-    "--ui-menu-item-selected-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 5.5%, transparent)"
-      : "var(--m3-secondary-container)",
-    "--ui-menu-item-selected-weight": isFluent ? "600" : "500",
-    "--ui-card-radius-md": "var(--m3-shape-md)",
-    "--ui-card-radius-lg": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-lg)",
-    "--ui-card-radius-xl": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-xl)",
-    "--ui-card-hover-overlay-opacity": isMicaOrFlat ? "0" : "0.04",
-    "--ui-card-selected-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-primary) 8%, var(--m3-surface-container-lowest))"
-      : "var(--m3-primary-container)",
-    "--ui-card-selected-color": isMicaOrFlat
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-primary-container)",
-    "--ui-card-selected-border": isMicaOrFlat ? "var(--craft-card-selected-border)" : "transparent",
-    "--ui-card-selected-shadow": isMicaOrFlat
-      ? "inset 0 0 0 1px var(--craft-card-selected-border)"
-      : "none",
-    "--ui-btn-min-height": isFluent ? "32px" : "44px",
-    "--ui-btn-sm-min-height": isFluent ? "30px" : "36px",
-    "--ui-dock-btn-height": isFluent ? "34px" : "36px",
-    "--ui-btn-sm-padding-x": isFluent ? "12px" : "14px",
-    "--ui-btn-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-pill-btn)",
-    "--ui-btn-weight": isFluent ? "500" : "var(--m3-weight-label)",
-    "--ui-btn-filled-border": isFluent
-      ? "1px solid color-mix(in srgb, var(--m3-scrim) 8%, var(--m3-primary))"
-      : "0",
-    "--ui-btn-filled-border-bottom": isFluent
-      ? "color-mix(in srgb, var(--m3-scrim) 22%, var(--m3-primary))"
-      : "transparent",
-    "--ui-btn-filled-weight": isFluent ? "600" : "var(--m3-weight-label)",
-    "--ui-btn-tonal-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 82%, transparent)"
-      : "var(--m3-secondary-container)",
-    "--ui-btn-tonal-color": isFluent ? "var(--m3-on-surface)" : "var(--m3-on-secondary-container)",
-    "--ui-btn-tonal-border": isFluent
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
-      : "0",
-    "--ui-btn-tonal-border-bottom": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 16%, transparent)"
-      : "transparent",
-    "--ui-btn-outlined-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 82%, transparent)"
-      : "transparent",
-    "--ui-btn-outlined-border": isFluent
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
-      : "1px solid var(--m3-outline)",
-    "--ui-btn-outlined-border-bottom": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 16%, transparent)"
-      : "var(--m3-outline)",
+    "--ui-menu-check-display": theme.capabilities?.menuIndicator === "check" ? "inline-flex" : "none",
+    ...controls.shared,
     "--ui-icon-btn-size": isFluent ? "32px" : "40px",
     "--ui-icon-btn-sm-size": isFluent ? "28px" : "36px",
     "--ui-split-gap": isFluent ? "1px" : "2px",
@@ -168,31 +116,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
       ? "var(--m3-on-primary)"
       : "var(--m3-on-secondary-container)",
     "--ui-chip-active-border-color": isFluent ? "var(--m3-primary)" : "transparent",
-    "--ui-segmented-padding": isFluent ? "3px" : "0px",
-    "--ui-segmented-radius": isFluent ? "var(--m3-shape-md)" : "0px",
-    "--ui-segmented-border": isFluent
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
-      : "0",
-    "--ui-segmented-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 5%, transparent)"
-      : "transparent",
-    "--ui-segmented-item-radius": isFluent ? "var(--m3-control-radius)" : "17px",
-    "--ui-segmented-item-sm-radius": isFluent ? "var(--m3-control-radius)" : "15px",
-    "--ui-segmented-item-inner-radius": isFluent ? "var(--m3-control-radius)" : "6px",
-    "--ui-segmented-item-height": isFluent ? "28px" : "34px",
-    "--ui-segmented-item-sm-height": isFluent ? "26px" : "30px",
-    "--ui-segmented-item-padding-x": isFluent ? "12px" : "14px",
-    "--ui-segmented-item-sm-padding-x": isFluent ? "10px" : "12px",
-    "--ui-segmented-item-bg": isFluent ? "transparent" : "var(--m3-surface-container-high)",
-    "--ui-segmented-item-hover-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 4.5%, transparent)"
-      : "color-mix(in srgb, var(--m3-on-surface) 8%, var(--m3-surface-container-high))",
-    "--ui-segmented-item-active-color": isFluent
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-segmented-item-active-shadow": isFluent
-      ? "0 1px 3px color-mix(in srgb, var(--m3-scrim) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
-      : "none",
     "--ui-field-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-md)",
     "--ui-field-border-color": isFluent
       ? "color-mix(in srgb, var(--m3-on-surface) 10%, transparent)"
@@ -207,19 +130,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
       ? "inset 0 -1px 0 0 var(--m3-primary)"
       : "0 0 0 1px var(--m3-primary)",
     "--ui-field-stepper-btn-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-sm)",
-    "--ui-selectable-radius": "var(--m3-shape-md)",
-    "--ui-selectable-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "var(--m3-outline-variant)",
-    "--ui-selectable-hover-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 14%, transparent)"
-      : "var(--m3-outline-variant)",
-    "--ui-selectable-selected-border-color": isMicaOrFlat
-      ? "var(--craft-card-selected-border)"
-      : "var(--m3-primary)",
-    "--ui-selectable-selected-shadow": isMicaOrFlat
-      ? "inset 0 0 0 1px var(--craft-card-selected-border)"
-      : "inset 0 0 0 1px var(--m3-primary)",
     "--ui-checkbox-size": isFluent ? "20px" : "18px",
     "--ui-checkbox-radius": isFluent ? "var(--m3-control-radius)" : "2px",
     "--ui-checkbox-border-width": isFluent ? "1px" : "2px",
@@ -246,21 +156,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
     "--ui-radio-checked-border-width": isFluent ? "5px" : "2px",
     "--ui-radio-checked-bg": isFluent ? "var(--m3-on-primary)" : "transparent",
     "--ui-radio-dot-display": isFluent ? "none" : "block",
-    "--ui-dialog-radius": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-xl)",
-    "--ui-dialog-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent)"
-      : "0",
-    "--ui-dialog-backdrop-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-scrim) 36%, transparent)"
-      : "color-mix(in srgb, var(--m3-scrim) 56%, transparent)",
-    "--ui-dialog-backdrop-filter": isMicaOrFlat ? "none" : "blur(4px)",
-    "--ui-dialog-actions-padding": isMicaOrFlat ? "14px 24px" : "8px 24px 20px",
-    "--ui-dialog-actions-border-top": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
-      : "0",
-    "--ui-dialog-actions-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 55%, transparent)"
-      : "transparent",
     "--ui-disclosure-radius": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-md)",
     "--ui-disclosure-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
     "--ui-alert-radius": isFluent
@@ -287,17 +182,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   };
 
   const light: Record<string, string> = {
-    "--ui-flyout-bg": isFlat
-      ? "var(--craft-menu-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--craft-menu-surface) 96%, transparent)"
-        : "var(--m3-surface-container-low)",
-    "--ui-flyout-border-color": isFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 14%, transparent)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
-        : "var(--m3-outline-variant)",
-    "--ui-flyout-border-width": isMicaOrFlat ? "1px" : "0px",
     "--ui-rail-bg": isFlat
       ? "var(--m3-surface)"
       : isMicaOrFlat
@@ -318,41 +202,14 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
         ? "color-mix(in srgb, var(--m3-surface-container-lowest) 94%, transparent)"
         : "var(--m3-surface-container-low)",
     "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)",
-    "--ui-card-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container)",
-    "--ui-card-bg-lowest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-lowest)",
-    "--ui-card-bg-low": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-card-bg-high": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-high)",
-    "--ui-card-bg-highest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-highest)",
-    "--ui-card-border": isFlat
-      ? "var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 12%, transparent)"
-      : isMicaOrFlat
-        ? "var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
-        : "1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
-    "--ui-card-shadow": isMicaOrFlat ? "none" : "var(--m3-shadow-card-light)",
-    "--ui-card-hover-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 92%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-card-hover-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 13%, transparent)"
-      : "color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
+    ...controls.light,
     "--ui-badge-neutral-bg": isFluent
       ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
       : "var(--m3-surface-container)",
-    "--ui-segmented-item-active-bg": isFluent
-      ? "var(--m3-surface-container-lowest)"
-      : "var(--m3-secondary-container)",
     "--ui-field-bg": isFluent
       ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
       : "var(--m3-surface-container-low)",
     "--ui-field-focus-bg": isFluent ? "var(--craft-input-fill)" : "var(--m3-surface-container-low)",
-    "--ui-selectable-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-selectable-hover-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 92%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-selectable-selected-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-primary) 9%, var(--m3-surface-container-lowest))"
-      : "color-mix(in srgb, var(--m3-primary-container) 36%, var(--m3-surface-container-lowest))",
-    "--ui-dialog-bg": "var(--m3-surface-container-lowest)",
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
@@ -399,17 +256,6 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   };
 
   const dark: Record<string, string> = {
-    "--ui-flyout-bg": isFlat
-      ? "var(--craft-menu-surface)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--craft-menu-surface) 96%, transparent)"
-        : "var(--m3-surface-container-high)",
-    "--ui-flyout-border-color": isFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 14%, transparent)"
-      : isMicaOrFlat
-        ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
-        : "var(--m3-outline-variant)",
-    "--ui-flyout-border-width": isMicaOrFlat ? "1px" : "0px",
     "--ui-rail-bg": isFlat
       ? "var(--m3-surface)"
       : isMicaOrFlat
@@ -430,41 +276,14 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
         ? "color-mix(in srgb, var(--m3-surface-container) 94%, transparent)"
         : "var(--m3-surface-container)",
     "--ui-dock-bar-border": "1px solid color-mix(in srgb, var(--m3-on-surface) 10%, transparent)",
-    "--ui-card-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container)",
-    "--ui-card-bg-lowest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-lowest)",
-    "--ui-card-bg-low": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-card-bg-high": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-high)",
-    "--ui-card-bg-highest": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-highest)",
-    "--ui-card-border": isFlat
-      ? "var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 12%, transparent)"
-      : isMicaOrFlat
-        ? "var(--m3-border-width) solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent)"
-        : "0",
-    "--ui-card-shadow": "none",
-    "--ui-card-hover-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-surface-container) 88%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-card-hover-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 15%, transparent)"
-      : "transparent",
+    ...controls.dark,
     "--ui-badge-neutral-bg": isFluent
       ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
       : "var(--m3-surface-container-highest)",
-    "--ui-segmented-item-active-bg": isFluent
-      ? "var(--m3-surface-container-high)"
-      : "var(--m3-secondary-container)",
     "--ui-field-bg": isFluent
       ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
       : "var(--m3-surface-container)",
     "--ui-field-focus-bg": isFluent ? "var(--craft-input-fill)" : "var(--m3-surface-container)",
-    "--ui-selectable-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-selectable-hover-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 92%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-selectable-selected-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-primary) 9%, var(--m3-surface-container-lowest))"
-      : "color-mix(in srgb, var(--m3-primary-container) 28%, var(--m3-surface-container))",
-    "--ui-dialog-bg": isMicaOrFlat ? "var(--m3-surface-container)" : "var(--m3-surface-container-high)",
     "--ui-disclosure-border": isMicaOrFlat
       ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
       : "0",
@@ -541,86 +360,87 @@ export function compileThemeTokenPayload(theme: Md3eThemePackage): {
     "--m3-font-display": typography.display,
     "--m3-font-mono": typography.mono,
     "--m3-weight-display": `${typography.displayWeight}`,
-    "--m3-weight-label": `${typography.labelWeight}`,
-    "--m3-border-width": `${craft.borderWidth}px`,
-    "--m3-control-radius": `${craft.controlRadius}px`,
+    "--sys-weight-label": `${typography.labelWeight}`,
+    "--sys-border-width": `${craft.borderWidth}px`,
+    "--sys-control-radius": `${craft.controlRadius}px`,
     "--m3-search-radius": `${craft.searchRadius}px`,
-    "--m3-flyout-radius": `${craft.flyoutRadius}px`,
-    "--m3-backdrop-blur": `${craft.backdropBlur}px`,
-    "--m3-card-opacity": `${craft.cardOpacity}%`,
+    "--sys-flyout-radius": `${craft.flyoutRadius}px`,
+    "--sys-backdrop-blur": `${craft.backdropBlur}px`,
+    "--sys-card-opacity": `${craft.cardOpacity}%`,
     "--m3-progress-track-height": `${craft.progressTrackHeight}px`,
-    "--m3-shape-xs": shape.xs,
-    "--m3-shape-sm": shape.sm,
-    "--m3-shape-md": shape.md,
-    "--m3-shape-lg": shape.lg,
-    "--m3-shape-xl": shape.xl,
-    "--m3-shape-pill-btn": shape.pillBtn,
-    "--m3-shape-full": shape.full,
+    "--sys-shape-xs": shape.xs,
+    "--sys-shape-sm": shape.sm,
+    "--sys-shape-md": shape.md,
+    "--sys-shape-lg": shape.lg,
+    "--sys-shape-xl": shape.xl,
+    "--sys-shape-pill-btn": shape.pillBtn,
+    "--sys-shape-full": shape.full,
     "--m3-shape-pressed": shape.pressed,
     "--m3-shape-selected": shape.selected,
-    "--m3-state-hover-opacity": `${state.hoverOpacity}`,
-    "--m3-state-focus-opacity": `${state.focusOpacity}`,
-    "--m3-state-pressed-opacity": `${state.pressedOpacity}`,
+    "--sys-state-hover-opacity": `${state.hoverOpacity}`,
+    "--sys-state-focus-opacity": `${state.focusOpacity}`,
+    "--sys-state-pressed-opacity": `${state.pressedOpacity}`,
     "--m3-state-disabled-opacity": `${state.disabledOpacity}`,
     "--m3-shadow-card-light": elevation.cardLight,
-    "--m3-shadow-menu": elevation.menu,
-    "--m3-shadow-dialog": elevation.dialog,
+    "--sys-shadow-menu": elevation.menu,
+    "--sys-shadow-dialog": elevation.dialog,
     "--m3-motion-spatial-fast": presets.spatialFast.easing,
     "--m3-motion-spatial-fast-duration": `${presets.spatialFast.duration}ms`,
-    "--m3-motion-spatial-default": presets.spatialDefault.easing,
-    "--m3-motion-spatial-default-duration": `${presets.spatialDefault.duration}ms`,
+    "--sys-motion-spatial-default": presets.spatialDefault.easing,
+    "--sys-motion-spatial-default-duration": `${presets.spatialDefault.duration}ms`,
     "--m3-motion-spatial-slow": presets.spatialSlow.easing,
     "--m3-motion-spatial-slow-duration": `${presets.spatialSlow.duration}ms`,
-    "--m3-motion-effect-fast": presets.effectFast.easing,
-    "--m3-motion-effect-fast-duration": `${presets.effectFast.duration}ms`,
-    "--m3-motion-effect-default": presets.effectDefault.easing,
-    "--m3-motion-effect-default-duration": `${presets.effectDefault.duration}ms`,
+    "--sys-motion-effect-fast": presets.effectFast.easing,
+    "--sys-motion-effect-fast-duration": `${presets.effectFast.duration}ms`,
+    "--sys-motion-effect-default": presets.effectDefault.easing,
+    "--sys-motion-effect-default-duration": `${presets.effectDefault.duration}ms`,
     "--m3-motion-effect-slow": presets.effectSlow.easing,
     "--m3-motion-effect-slow-duration": `${presets.effectSlow.duration}ms`,
-    "--m3-motion-menu-easing": presets.menu.easing,
-    "--m3-motion-menu-duration": `${presets.menu.duration}ms`,
-    "--m3-motion-menu-distance": `${presets.menu.distance}px`,
-    "--m3-motion-menu-scale": `${presets.menu.scale}`,
-    "--m3-motion-menu-exit-distance": `${motion.menuExitDistance}px`,
-    "--m3-motion-menu-exit-scale": `${motion.menuExitScale}`,
-    "--m3-motion-panel-easing": presets.panel.easing,
-    "--m3-motion-panel-duration": `${presets.panel.duration}ms`,
-    "--m3-motion-panel-distance": `${presets.panel.distance}px`,
-    "--m3-motion-panel-scale": `${presets.panel.scale}`,
-    "--m3-motion-panel-exit-scale": `${motion.panelExitScale}`,
+    "--sys-motion-menu-easing": presets.menu.easing,
+    "--sys-motion-menu-duration": `${presets.menu.duration}ms`,
+    "--sys-motion-menu-distance": `${presets.menu.distance}px`,
+    "--sys-motion-menu-scale": `${presets.menu.scale}`,
+    "--sys-motion-menu-exit-distance": `${motion.menuExitDistance}px`,
+    "--sys-motion-menu-exit-scale": `${motion.menuExitScale}`,
+    "--sys-motion-panel-easing": presets.panel.easing,
+    "--sys-motion-panel-duration": `${presets.panel.duration}ms`,
+    "--sys-motion-panel-distance": `${presets.panel.distance}px`,
+    "--sys-motion-panel-scale": `${presets.panel.scale}`,
+    "--sys-motion-panel-exit-scale": `${motion.panelExitScale}`,
     "--m3-motion-page-easing": presets.spatialDefault.easing,
     "--m3-motion-page-duration": `${motion.pageDuration}ms`,
     "--m3-motion-page-distance": `${motion.pageDistance}px`,
-    "--m3-motion-exit-easing": motion.exitEasing,
-    "--m3-motion-exit-fast-duration": `${motion.exitFastDuration}ms`,
-    "--m3-motion-exit-default-duration": `${motion.exitDefaultDuration}ms`,
+    "--sys-motion-exit-easing": motion.exitEasing,
+    "--sys-motion-exit-fast-duration": `${motion.exitFastDuration}ms`,
+    "--sys-motion-exit-default-duration": `${motion.exitDefaultDuration}ms`,
     ...uiTokens.shared,
   };
+
+  for (const role of SYSTEM_SHARED_ROLES) {
+    shared[`--m3-${role}`] = shared[`--sys-${role}`];
+  }
 
   const darkAtmosphere =
     elevation.darkAtmospherePercent > 0
       ? `radial-gradient(ellipse 70% 45% at 62% 44%, color-mix(in srgb, var(--m3-primary) ${elevation.darkAtmospherePercent}%, transparent), transparent 72%)`
       : "none";
 
-  const light: Record<string, string> = {
-    ...Object.fromEntries(MD3_COLOR_ROLE_KEYS.map((k) => [`--m3-${k}`, theme.palette.light[k]])),
-    ...Object.fromEntries(
-      THEME_CRAFT_COLOR_KEYS.map((k) => [CRAFT_COLOR_CSS_KEY[k], craft.light[k]]),
-    ),
-    "--m3-atmosphere-bg": "none",
-    ...uiTokens.light,
-  };
+  function modeTokens(mode: "light" | "dark"): Record<string, string> {
+    const tokens: Record<string, string> = {
+      "--sys-menu-surface": craft[mode].menuSurface,
+      "--sys-card-selected-border": craft[mode].cardSelectedBorder,
+      "--m3-atmosphere-bg": mode === "dark" ? darkAtmosphere : "none",
+      ...uiTokens[mode],
+    };
+    for (const key of MD3_COLOR_ROLE_KEYS) {
+      tokens[`--sys-${key}`] = theme.palette[mode][key];
+      tokens[`--m3-${key}`] = theme.palette[mode][key];
+    }
+    for (const key of THEME_CRAFT_COLOR_KEYS) tokens[CRAFT_COLOR_CSS_KEY[key]] = craft[mode][key];
+    return tokens;
+  }
 
-  const dark: Record<string, string> = {
-    ...Object.fromEntries(MD3_COLOR_ROLE_KEYS.map((k) => [`--m3-${k}`, theme.palette.dark[k]])),
-    ...Object.fromEntries(
-      THEME_CRAFT_COLOR_KEYS.map((k) => [CRAFT_COLOR_CSS_KEY[k], craft.dark[k]]),
-    ),
-    "--m3-atmosphere-bg": darkAtmosphere,
-    ...uiTokens.dark,
-  };
-
-  return { shared, light, dark };
+  return { shared, light: modeTokens("light"), dark: modeTokens("dark") };
 }
 
 export function compileThemeCss(theme: Md3eThemePackage): string {
@@ -647,8 +467,10 @@ export function compileThemeCss(theme: Md3eThemePackage): string {
     `[data-md3e-scheme="standard"]{` +
     `--m3-motion-spatial-fast:${presets.spatialFast.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
     `--m3-motion-spatial-fast-duration:${Math.round(presets.spatialFast.duration * scale)}ms;` +
-    `--m3-motion-spatial-default:${presets.spatialDefault.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
-    `--m3-motion-spatial-default-duration:${Math.round(presets.spatialDefault.duration * scale)}ms;` +
+    `--sys-motion-spatial-default:${presets.spatialDefault.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
+    `--m3-motion-spatial-default:var(--sys-motion-spatial-default);` +
+    `--sys-motion-spatial-default-duration:${Math.round(presets.spatialDefault.duration * scale)}ms;` +
+    `--m3-motion-spatial-default-duration:var(--sys-motion-spatial-default-duration);` +
     `--m3-motion-spatial-slow:${presets.spatialSlow.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
     `--m3-motion-spatial-slow-duration:${Math.round(presets.spatialSlow.duration * scale)}ms;` +
     `--m3-shape-pressed:var(--m3-shape-md);` +
@@ -658,7 +480,8 @@ export function compileThemeCss(theme: Md3eThemePackage): string {
     `@supports not (animation-timing-function: linear(0, 1)){` +
     `:root{` +
     `--m3-motion-spatial-fast:${presets.spatialFast.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
-    `--m3-motion-spatial-default:${presets.spatialDefault.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
+    `--sys-motion-spatial-default:${presets.spatialDefault.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
+    `--m3-motion-spatial-default:var(--sys-motion-spatial-default);` +
     `--m3-motion-spatial-slow:${presets.spatialSlow.standardEasing ?? "cubic-bezier(0.2, 0, 0, 1)"};` +
     `}}`;
 

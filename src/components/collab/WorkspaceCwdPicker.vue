@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="cwd-actions-group">
-        <div v-if="recentCwds.length > 0" ref="historyAnchorRef" class="md3e-menu-anchor">
+        <div v-if="recentCwds.length > 0" ref="historyAnchorRef" class="ui-menu-anchor">
           <UiButton
             variant="ghost"
             style="padding: 4px 8px; font-size: 12.5px"

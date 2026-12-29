@@ -7,6 +7,7 @@ const hooks = new Map<string, PluginPermission | undefined>([
   ["resolveAttachment", "read_sessions"], ["listConversations", "read_sessions"], ["scanSummaries", "read_sessions"], ["readDetail", "read_sessions"], ["searchConversations", "read_sessions"],
   ["resolveDeepLink", "read_sessions"], ["parseImportFile", "read_sessions"], ["resolveDefaultDir", undefined],
   ["probeActivity", "live_status"], ["diffLiveMessages", "live_status"],
+  ["buildNativeCreatePlan", "spawn_cli"], ["advanceProtocol", "spawn_cli"],
   ["buildWakePlan", "spawn_cli"], ["buildCreatePlan", "spawn_cli"], ["discoverModels", "spawn_cli"], ["renameConversation", "spawn_cli"],
   ["inspectClient", "edit_client_config"], ["planClientConnect", "edit_client_config"], ["planHooks", "edit_client_config"], ["exportConversation", undefined],
 ]);

@@ -3,7 +3,7 @@ import { normalizeWorkspaceCwdKey } from "../meta-store";
 import { isMailNeedsReview, matchesMailAddress } from "../../shared/mail-status";
 import { getProductConfig } from "../../shared/product";
 import type { ContextMail, Harness, McpConfig } from "../../shared/types";
-import { harness, mailTarget, mailText, normalizeCwd } from "../services/context-mailbox";
+import { harness, mailTarget, mailText, normalizeCwd } from "../../core/mailbox-engine";
 import {
   type McpExecutionScope,
   getProjectProgressForMcp,

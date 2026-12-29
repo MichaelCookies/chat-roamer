@@ -922,15 +922,14 @@ async function confirmClearHistory() {
       variant="confirm"
       :open="clearHistoryConfirmOpen"
       title="清空历史记录"
-      @close="() => { if (!busy) clearHistoryConfirmOpen = false; }"
+      :confirm-action="{ label: '确认清空', danger: true }"
+      :busy="busy"
+      @confirm="confirmClearHistory"
+      @close="clearHistoryConfirmOpen = false"
     >
-      <p class="active-task-confirm-desc md3e-tabular">
+      <p class="active-task-confirm-desc ui-tabular">
         确定清空全部 {{ historyItems.length }} 条已完成与已取消的历史记录吗？进行中和等待发送的任务不会受影响。
       </p>
-      <template #actions>
-        <UiButton variant="outlined" size="md" :disabled="busy" @click="clearHistoryConfirmOpen = false">取消</UiButton>
-        <UiButton variant="filled" tone="danger" size="md" :disabled="busy" @click="confirmClearHistory">确认清空</UiButton>
-      </template>
     </UiDialog>
   </UiDialog>
 </template>

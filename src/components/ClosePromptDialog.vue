@@ -9,8 +9,7 @@ import {
   resolveMailTargetTitle,
 } from "../lib/mail-display";
 import { useSourcesStore } from "../stores/sources";
-import { useTheme } from "../theme/plugin";
-import { UiButton, UiCard, UiCheckbox, UiDialog, UiIcon, UiRadioGroup } from "./ui";
+import { UiButton, UiCard, UiCheckbox, UiDialog, UiIcon } from "./ui";
 
 const props = withDefaults(
   defineProps<{
@@ -32,15 +31,9 @@ const emit = defineEmits<{
   inspectQueue: [];
 }>();
 
-const theme = useTheme();
 const sources = useSourcesStore();
 const dialogCompRef = ref<InstanceType<typeof UiDialog> | null>(null);
 const rememberChoice = ref(false);
-const selectedAction = ref<"tray" | "quit">("tray");
-
-const dialogLayout = computed(
-  () => theme.activeTheme.value.craft.dialogLayout ?? "command-bar",
-);
 
 const renderedMode = ref<"close-window" | "active-task">(props.mode);
 const renderedAction = ref<ActiveTaskConfirmAction>(props.action);
@@ -83,13 +76,10 @@ const dialogDesc = computed(() => {
   return "要最小化到系统托盘继续运行，还是直接退出程序？";
 });
 
-const closeActionOptions = computed(() => [
-  { value: "tray" as const, label: "最小化到系统托盘" },
-  {
-    value: "quit" as const,
-    label: normalizedRunningCount.value > 0 ? "中断任务并退出程序" : "退出程序",
-  },
-]);
+function onConfirm() {
+  if (isActiveTaskMode.value) handleActiveConfirm();
+  else submitCloseWindow("tray");
+}
 
 interface RunningTaskSummary {
   id: string;
@@ -133,7 +123,6 @@ watch(
   ([nextOpen]) => {
     if (nextOpen) {
       rememberChoice.value = false;
-      selectedAction.value = "tray";
     }
   },
   { immediate: true },
@@ -165,20 +154,6 @@ function handleCancel() {
 function handleInspectQueue() {
   emit("inspectQueue");
 }
-
-function onDialogKeyDown(event: KeyboardEvent) {
-  if (event.key !== "Enter") return;
-  const target = event.target as HTMLElement | null;
-  if (target && (target.tagName === "BUTTON" || target.getAttribute("type") === "checkbox")) {
-    return;
-  }
-  event.preventDefault();
-  if (isActiveTaskMode.value) {
-    emit("cancelActiveTask");
-    return;
-  }
-  submitCloseWindow(dialogLayout.value === "command-bar" ? "tray" : selectedAction.value);
-}
 </script>
 
 <template>
@@ -187,13 +162,26 @@ function onDialogKeyDown(event: KeyboardEvent) {
     variant="confirm"
     :open="open"
     :title="dialogTitle"
+    :confirm-action="isActiveTaskMode
+      ? { label: activeTaskCopy.confirmLabel, danger: true }
+      : { label: '最小化到托盘', choiceLabel: '最小化到系统托盘' }"
+    :alternative-action="isActiveTaskMode ? undefined : {
+      label: hasRunningTasks ? '中断并退出' : '退出程序',
+      choiceLabel: hasRunningTasks ? '中断任务并退出程序' : '退出程序',
+      danger: hasRunningTasks,
+    }"
+    :choice-label="isActiveTaskMode ? undefined : '关闭窗口时的操作'"
+    :cancel-label="isActiveTaskMode ? activeTaskCopy.cancelLabel : '取消'"
+    :prefer-cancel="isActiveTaskMode"
+    :enter-action="isActiveTaskMode ? 'cancel' : 'confirm'"
+    @confirm="onConfirm"
+    @alternative="submitCloseWindow('quit')"
     @close="handleCancel"
-    @keydown="onDialogKeyDown"
   >
-    <p
-      v-if="isActiveTaskMode || dialogLayout === 'command-bar' || normalizedRunningCount > 0"
-      class="active-task-confirm-desc md3e-tabular"
-    >
+    <template #prompt>
+      <p v-if="!hasRunningTasks" class="active-task-confirm-desc">{{ dialogDesc }}</p>
+    </template>
+    <p v-if="hasRunningTasks" class="active-task-confirm-desc ui-tabular">
       {{ dialogDesc }}
     </p>
 
@@ -216,7 +204,7 @@ function onDialogKeyDown(event: KeyboardEvent) {
       </div>
       <div
         v-if="extraRunningCount > 0"
-        class="active-task-summary-more md3e-tabular"
+        class="active-task-summary-more ui-tabular"
       >
         另有 {{ extraRunningCount }} 个任务正在后台执行
       </div>
@@ -234,95 +222,10 @@ function onDialogKeyDown(event: KeyboardEvent) {
       </UiButton>
     </div>
 
-    <UiRadioGroup
-      v-if="!isActiveTaskMode && dialogLayout !== 'command-bar'"
-      v-model="selectedAction"
-      name="close-window-action"
-      label="关闭窗口时的操作"
-      :options="closeActionOptions"
-    />
-
-    <UiCheckbox
-      v-if="!isActiveTaskMode"
-      v-model="rememberChoice"
-      class="close-prompt-remember"
-    >
-      记住本次选择
-    </UiCheckbox>
-
-    <template #actions>
-      <template v-if="isActiveTaskMode">
-        <template v-if="dialogLayout === 'command-bar'">
-          <UiButton
-            variant="outlined"
-            tone="danger"
-            size="md"
-            @click="handleActiveConfirm"
-          >
-            {{ activeTaskCopy.confirmLabel }}
-          </UiButton>
-          <UiButton variant="filled" size="md" @click="handleCancel">
-            {{ activeTaskCopy.cancelLabel }}
-          </UiButton>
-        </template>
-        <template v-else>
-          <UiButton
-            variant="text"
-            tone="danger"
-            size="md"
-            @click="handleActiveConfirm"
-          >
-            {{ activeTaskCopy.confirmLabel }}
-          </UiButton>
-          <UiButton variant="filled" size="md" @click="handleCancel">
-            {{ activeTaskCopy.cancelLabel }}
-          </UiButton>
-        </template>
-      </template>
-
-      <template v-else-if="dialogLayout === 'command-bar'">
-        <UiButton
-          variant="filled"
-          size="md"
-          @click="submitCloseWindow('tray')"
-        >
-          最小化到托盘
-        </UiButton>
-        <UiButton
-          variant="outlined"
-          :tone="normalizedRunningCount > 0 ? 'danger' : 'neutral'"
-          size="md"
-          @click="submitCloseWindow('quit')"
-        >
-          {{ normalizedRunningCount > 0 ? "中断并退出" : "退出程序" }}
-        </UiButton>
-        <UiButton
-          variant="outlined"
-          size="md"
-          @click="submitCloseWindow('cancel')"
-        >
-          取消
-        </UiButton>
-      </template>
-
-      <template v-else>
-        <UiButton
-          variant="text"
-          tone="neutral"
-          size="md"
-          @click="submitCloseWindow('cancel')"
-        >
-          取消
-        </UiButton>
-        <UiButton
-          variant="filled"
-          :tone="selectedAction === 'quit' && normalizedRunningCount > 0 ? 'danger' : 'primary'"
-          size="md"
-          @click="submitCloseWindow(selectedAction)"
-        >
-          确定
-        </UiButton>
-      </template>
+    <template #afterChoices>
+      <UiCheckbox v-if="!isActiveTaskMode" v-model="rememberChoice" class="close-prompt-remember">
+        记住本次选择
+      </UiCheckbox>
     </template>
   </UiDialog>
 </template>

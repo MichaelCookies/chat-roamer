@@ -6,13 +6,12 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { CliSupervisor } from "../../core/cli-supervisor";
 import { isPidAlive } from "../../core/mailbox-runs";
-import { builtinHost } from "../../core/plugin-host";
+import { builtinHost, BUILTIN_SOURCE_PLUGINS } from "../support/builtin-plugins";
 import { createArchiveHttpServerWithContext, startArchiveServerAsync } from "../../server/index";
 import { LocalMetaStore } from "../../server/meta-store";
-import { BUILTIN_SOURCE_PLUGINS } from "../../server/providers/builtin";
 import { SourcePluginRegistry } from "../../server/providers/registry";
 import { SourceConfigStore } from "../../server/source-config";
-import { ContextMailbox } from "../../server/services/context-mailbox";
+import { MailboxEngine as ContextMailbox } from "../../core/mailbox-engine";
 import { McpConfigStore } from "../../server/services/mcp-config";
 import { isScratchWorkspacePath, SCRATCH_WORKSPACE_DIRNAME } from "../../shared/scratch-workspace";
 import type {
@@ -46,7 +45,7 @@ function makeIsolatedEnv(t: TestContext, prefix: string) {
     JSON.stringify({ version: 1, sources: sourceConfigEntries }, null, 2),
   );
 
-  const registry = new SourcePluginRegistry(BUILTIN_SOURCE_PLUGINS, {
+  const registry = new SourcePluginRegistry([], {
     dataDir,
     configStore: new SourceConfigStore(path.join(dataDir, "sources.json")),
     metaStore: new LocalMetaStore(path.join(dataDir, "meta.json")),

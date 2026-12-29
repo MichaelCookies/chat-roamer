@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useUiComponent } from "../../theme/useThemeComponent";
+import UiMenuItem from "./UiMenuItem.vue";
 import UiIcon from "./UiIcon.vue";
 
 export interface SelectMenuOption {
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
       <UiIcon name="chevron-down" :size="15" />
     </button>
 
-    <Transition name="md3e-menu">
+    <Transition name="ui-menu">
       <div
         v-if="open"
         data-ui-slot="menu"
@@ -106,26 +107,16 @@ onBeforeUnmount(() => {
         role="listbox"
         :aria-label="label"
       >
-        <button
+        <UiMenuItem
           v-for="opt in options"
           :key="opt.value"
-          type="button"
           data-ui-slot="option"
           role="option"
-          :aria-selected="opt.value === modelValue"
-          class="source-dropdown-item"
-          :class="{ 'is-active': opt.value === modelValue }"
+          :selected="opt.value === modelValue"
           @click="selectOption(opt.value)"
         >
-          <span class="source-dropdown-name">{{ opt.label }}</span>
-          <span
-            v-if="opt.value === modelValue"
-            class="md3e-menu-item-check"
-            aria-hidden="true"
-          >
-            <UiIcon name="check" :size="15" />
-          </span>
-        </button>
+          <span class="app-select-name">{{ opt.label }}</span>
+        </UiMenuItem>
       </div>
     </Transition>
   </div>

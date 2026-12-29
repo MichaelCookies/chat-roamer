@@ -26,9 +26,11 @@ import {
   validatePreviewPngBuffer,
   validatePreviewPngFile,
 } from "./theme-pack-fs";
+import { createThemeZip, extractThemeZipBuffer } from "./theme-archive";
+import { commitThemeBundle, PRELOAD_TAG, SAFE_PACK_ID_RE } from "./theme-store";
 
-export const SAFE_PACK_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 export {
+  SAFE_PACK_ID_RE,
   FORBIDDEN_CODE_EXT_RE,
   MAX_PREVIEW_BYTES,
   MAX_THEME_JSON_BYTES,
@@ -57,10 +59,20 @@ export interface ThemePackLoadResult {
   themes: Md3eThemePackage[];
   errors: ThemePackLoadError[];
   themesDir?: string;
+  hasDefaultThemeArchive?: boolean;
+}
+
+interface ThemeDirectoryOptions {
+  origin?: ThemePackOrigin;
+  managed?: boolean;
+  allowIds?: ReadonlySet<string>;
+  forbidIds?: ReadonlySet<string>;
+  knownStylePacks?: ReadonlyMap<string, StylePackPackage>;
 }
 
 interface PendingPackCandidate {
   dirName: string;
+  origin: ThemePackOrigin;
   parsed: Record<string, unknown>;
   revision: number;
   hasPreview: boolean;
@@ -68,12 +80,7 @@ interface PendingPackCandidate {
 
 export function loadThemeDirectoryRaw(
   rootDir: string,
-  options: {
-    origin?: ThemePackOrigin;
-    allowIds?: ReadonlySet<string>;
-    forbidIds?: ReadonlySet<string>;
-    knownStylePacks?: ReadonlyMap<string, StylePackPackage>;
-  } = {},
+  options: ThemeDirectoryOptions = {},
 ): RawThemeDirectoryResult {
   const resolved = path.resolve(rootDir);
   if (!fs.existsSync(resolved)) {
@@ -110,6 +117,7 @@ export function loadThemeDirectoryRaw(
       const bundle = readThemePackDirectory(packDir);
       candidates.push({
         dirName: entry.name,
+        origin: options.managed && fs.existsSync(path.join(packDir, PRELOAD_TAG)) ? "bundled" : origin,
         parsed: bundle.assembled,
         revision: bundle.revision,
         hasPreview: bundle.hasPreview,
@@ -123,6 +131,7 @@ export function loadThemeDirectoryRaw(
   }
 
   // 第一遍先编译独立 style-pack，以便后续同目录内的 color-scheme 可引用新注册的界面风格
+  const standalone: PendingPackCandidate[] = [];
   const deferred: PendingPackCandidate[] = [];
   const recordCompiled = (dirName: string, compiled: CompiledDeclarativeThemePack) => {
     if (compiled.packId !== dirName) {
@@ -152,34 +161,9 @@ export function loadThemeDirectoryRaw(
       cand.parsed.kind === "style-pack" &&
       (cand.parsed.targetStyle === undefined ||
         cand.parsed.targetStyle === cand.parsed.id);
-    if (!isStandaloneStyle) {
-      deferred.push(cand);
-      continue;
-    }
-    try {
-      if (cand.parsed.id !== cand.dirName) {
-        throw new Error(
-          `theme.json 中的 id (${String(cand.parsed.id)}) 须与目录名 (${cand.dirName}) 一致`,
-        );
-      }
-      const compiled = compileDeclarativeThemePack(cand.parsed, {
-        revision: cand.revision,
-        origin,
-        packId: cand.dirName,
-        hasPreview: cand.hasPreview,
-        forbidIds: options.forbidIds,
-        knownStylePacks: knownStyles,
-      });
-      recordCompiled(cand.dirName, compiled);
-    } catch (err) {
-      errors.push({
-        id: cand.dirName,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    (isStandaloneStyle ? standalone : deferred).push(cand);
   }
-
-  for (const cand of deferred) {
+  for (const cand of [...standalone, ...deferred]) {
     try {
       if (cand.parsed.id !== cand.dirName) {
         throw new Error(
@@ -188,7 +172,7 @@ export function loadThemeDirectoryRaw(
       }
       const compiled = compileDeclarativeThemePack(cand.parsed, {
         revision: cand.revision,
-        origin,
+        origin: cand.origin,
         packId: cand.dirName,
         hasPreview: cand.hasPreview,
         forbidIds: options.forbidIds,
@@ -212,12 +196,7 @@ export function loadThemeDirectoryRaw(
 
 export function loadThemeDirectory(
   rootDir: string,
-  options: {
-    origin?: ThemePackOrigin;
-    allowIds?: ReadonlySet<string>;
-    forbidIds?: ReadonlySet<string>;
-    knownStylePacks?: ReadonlyMap<string, StylePackPackage>;
-  } = {},
+  options: ThemeDirectoryOptions = {},
 ): ThemePackLoadResult {
   const raw = loadThemeDirectoryRaw(rootDir, options);
   const assembled = assembleThemeCatalog({
@@ -236,6 +215,8 @@ export class ThemePackLoader {
   readonly dataThemesDir: string;
   private readonly bundledThemesDir?: string;
   private readonly strictBundled: boolean;
+  private readonly preloadErrors: ThemePackLoadError[] = [];
+  private readonly unavailableMedia = new Set<string>();
 
   constructor(options: {
     dataDir: string;
@@ -279,181 +260,116 @@ export class ThemePackLoader {
     return fs.existsSync(repoThemes) ? repoThemes : null;
   }
 
-  private loadBundledRaw(): RawThemeDirectoryResult {
-    const product = getProductConfig();
-    const allowBundled = Array.isArray(product.bundledThemes)
-      ? new Set(product.bundledThemes)
-      : undefined;
-
-    if (allowBundled && allowBundled.size === 0) {
-      return {
-        stylePacks: [],
-        themes: [],
-        universalSchemes: [],
-        errors: [],
-        reservedIds: new Set(),
-      };
-    }
-
-    const indexPath = this.resolveBundledIndexFile();
-    if (indexPath) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(indexPath, "utf-8")) as {
-          stylePacks?: StylePackPackage[];
-          themes?: Md3eThemePackage[];
-          universalSchemes?: ColorSchemeSeedSpec[];
-        };
-        const stylePacks = (parsed.stylePacks ?? []).filter(
-          (sp) =>
-            sp &&
-            typeof sp.id === "string" &&
-            (!allowBundled ||
-              allowBundled.has(sp.packId ?? sp.id) ||
-              allowBundled.has(sp.id)),
-        );
-        const themes = (parsed.themes ?? []).filter(
-          (t) =>
-            t &&
-            typeof t.id === "string" &&
-            (!allowBundled ||
-              allowBundled.has(t.packId ?? t.id) ||
-              allowBundled.has(t.id) ||
-              allowBundled.has(t.targetStyle)),
-        );
-        const universalSchemes = (parsed.universalSchemes ?? []).filter(
-          (u) =>
-            u &&
-            typeof u.id === "string" &&
-            (!allowBundled || allowBundled.has(u.packId ?? u.id)),
-        );
-        const reservedIds = new Set<string>();
-        for (const sp of stylePacks) {
-          reservedIds.add(sp.id);
-          if (sp.packId) reservedIds.add(sp.packId);
-        }
-        for (const t of themes) {
-          reservedIds.add(t.id);
-          if (t.packId) reservedIds.add(t.packId);
-        }
-        for (const u of universalSchemes) {
-          reservedIds.add(u.id);
-          if (u.packId) reservedIds.add(u.packId);
-        }
-        return {
-          stylePacks,
-          themes,
-          universalSchemes,
-          errors: [],
-          reservedIds,
-        };
-      } catch (err) {
-        return {
-          stylePacks: [],
-          themes: [],
-          universalSchemes: [],
-          errors: [
-            {
-              id: "bundled-themes",
-              error: err instanceof Error ? err.message : String(err),
-            },
-          ],
-          reservedIds: new Set(),
-        };
+  // 发行目录只是首次安装介质。空 Profile 也要记录首次启动，不能在升级时补装。
+  ensurePreinstalled(): void {
+    const root = this.dataThemesDir;
+    const marker = path.resolve(root, "..", "theme-preloads.json");
+    if (fs.existsSync(marker)) return;
+    fs.mkdirSync(root, { recursive: true });
+    // 单个介质损坏或被物理移除，不应阻止其余包安装，更不能锁死后续导入和卸载。
+    this.preloadErrors.length = 0;
+    try {
+      const allowed = getProductConfig().bundledThemes;
+      const index = this.resolveBundledIndexFile();
+      const source = index ? null : this.resolveBundledSourceDir();
+      let ids: unknown = [];
+      if (index) {
+        ids = JSON.parse(fs.readFileSync(index, "utf8")).preloads;
+      } else if (source) {
+        ids = fs.readdirSync(source, { withFileTypes: true })
+          .filter(entry => entry.isDirectory() && !entry.name.startsWith("."))
+          .filter(entry => hasThemePackEntryFile(path.join(source, entry.name)))
+          .map(entry => entry.name);
       }
+      if (!Array.isArray(ids)) throw new Error("主题索引缺少安装清单，请重新构建主题包");
+      for (const id of ids) {
+        if (typeof id !== "string" || !SAFE_PACK_ID_RE.test(id)) throw new Error("无效的预装主题包标识");
+        if (allowed && !allowed.includes(id)) continue;
+        try {
+          if (index) {
+            const file = path.join(path.dirname(index), `${id}.zip`);
+            if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+            commitThemeBundle(root, id, extractThemeZipBuffer(fs.readFileSync(file)), "bundled");
+          } else if (source) {
+            const bundle = readThemePackDirectory(path.join(source, id), { includePreviewBuffer: true });
+            commitThemeBundle(root, id, bundle, "bundled");
+          }
+        } catch (err) {
+          this.unavailableMedia.add(id);
+          this.preloadErrors.push({ id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+    } catch (err) {
+      this.preloadErrors.push({ id: "theme-preloads", error: err instanceof Error ? err.message : String(err) });
     }
-
-    const sourceDir = this.resolveBundledSourceDir();
-    if (sourceDir) {
-      return loadThemeDirectoryRaw(sourceDir, {
-        origin: "bundled",
-        allowIds: allowBundled,
-      });
+    try {
+      fs.writeFileSync(marker, JSON.stringify({ version: 1 }), { flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }
-
-    return {
-      stylePacks: [],
-      themes: [],
-      universalSchemes: [],
-      errors: [],
-      reservedIds: new Set(),
-    };
   }
 
-  getReservedContext(): {
-    reservedIds: Set<string>;
-    knownStylePacks: Map<string, StylePackPackage>;
-  } {
-    const bundled = this.loadBundledRaw();
-    const knownStylePacks = new Map<string, StylePackPackage>(
-      bundled.stylePacks.map((sp) => [sp.id, sp]),
-    );
-    const userLoaded = loadThemeDirectoryRaw(this.dataThemesDir, {
-      origin: "user",
-      forbidIds: bundled.reservedIds,
-      knownStylePacks,
-    });
-    for (const sp of userLoaded.stylePacks) {
-      knownStylePacks.set(sp.id, sp);
+  getReservedContext(replacingId: string) {
+    this.ensurePreinstalled();
+    const current = loadThemeDirectoryRaw(this.dataThemesDir, { managed: true });
+    const catalog = assembleThemeCatalog(current);
+    const knownStylePacks = new Map(current.stylePacks.map(pack => [pack.id, pack]));
+    const reservedIds = new Set<string>();
+    for (const item of [...current.stylePacks, ...current.themes, ...current.universalSchemes, ...catalog.themes]) {
+      const id = item.packId ?? item.id;
+      if (id === replacingId) continue;
+      reservedIds.add(id);
+      reservedIds.add(item.id);
     }
-    return {
-      reservedIds: bundled.reservedIds,
-      knownStylePacks,
-    };
+    return { reservedIds, knownStylePacks };
+  }
+
+  // 下载只读发行介质，绝不把用户导入的同名目录当作官方包提供。
+  defaultArchive(): { id: string; file: string } | null {
+    const { defaultStyle: id, bundledThemes } = getProductConfig();
+    if (!id || !SAFE_PACK_ID_RE.test(id) || this.unavailableMedia.has(id)) return null;
+    if (bundledThemes && !bundledThemes.includes(id)) return null;
+    const index = this.resolveBundledIndexFile();
+    if (!index) return null;
+    const file = path.join(path.dirname(index), `${id}.zip`);
+    return fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() ? { id, file } : null;
   }
 
   loadAll(): ThemePackLoadResult {
-    const bundled = this.loadBundledRaw();
-    const knownStylePacks = new Map<string, StylePackPackage>(
-      bundled.stylePacks.map((sp) => [sp.id, sp]),
-    );
-    const userLoaded = loadThemeDirectoryRaw(this.dataThemesDir, {
-      origin: "user",
-      forbidIds: bundled.reservedIds,
-      knownStylePacks,
-    });
-
-    const catalog = assembleThemeCatalog({
-      stylePacks: [...bundled.stylePacks, ...userLoaded.stylePacks],
-      themes: [...bundled.themes, ...userLoaded.themes],
-      universalSchemes: [
-        ...bundled.universalSchemes,
-        ...userLoaded.universalSchemes,
-      ],
-    });
-
+    const errors: ThemePackLoadError[] = [];
+    try {
+      this.ensurePreinstalled();
+    } catch (err) {
+      errors.push({ id: "theme-preloads", error: err instanceof Error ? err.message : String(err) });
+    }
+    const raw = loadThemeDirectoryRaw(this.dataThemesDir, { managed: true });
+    const catalog = assembleThemeCatalog(raw);
     return {
-      stylePacks: catalog.stylePacks,
-      themes: catalog.themes,
-      errors: [...bundled.errors, ...userLoaded.errors],
+      stylePacks: catalog.stylePacks, themes: catalog.themes,
+      errors: [...errors, ...this.preloadErrors.splice(0), ...raw.errors],
       themesDir: this.dataThemesDir,
+      hasDefaultThemeArchive: Boolean(this.defaultArchive()),
     };
   }
 
   readPreviewPng(packId: string): Buffer | null {
     if (!SAFE_PACK_ID_RE.test(packId)) return null;
-    const candidates: string[] = [
-      path.join(this.dataThemesDir, packId, "preview.png"),
-    ];
-    const sourceDir = this.resolveBundledSourceDir();
-    if (sourceDir) {
-      candidates.push(path.join(sourceDir, packId, "preview.png"));
+    try {
+      this.ensurePreinstalled();
+      const file = path.join(this.dataThemesDir, packId, "preview.png");
+      if (!fs.lstatSync(file).isFile()) return null;
+      const buf = fs.readFileSync(file);
+      validatePreviewPngBuffer(buf);
+      return buf;
+    } catch {
+      return null;
     }
-    const repoThemes = path.join(process.cwd(), "themes");
-    if (!this.strictBundled && fs.existsSync(repoThemes)) {
-      candidates.push(path.join(repoThemes, packId, "preview.png"));
-    }
-    for (const file of candidates) {
-      if (!fs.existsSync(file)) continue;
-      try {
-        const buf = fs.readFileSync(file);
-        validatePreviewPngBuffer(buf);
-        return buf;
-      } catch {
-        return null;
-      }
-    }
-    return null;
   }
+}
+
+function packageIds(loaded: Pick<RawThemeDirectoryResult, "stylePacks" | "themes" | "universalSchemes">) {
+  const items = [...loaded.stylePacks, ...loaded.themes, ...loaded.universalSchemes];
+  return [...new Set(items.map(item => item.packId ?? item.id))].sort();
 }
 
 export function buildThemePacksSync(
@@ -478,9 +394,9 @@ export function buildThemePacksSync(
     ? new Set(options.bundledThemes)
     : undefined;
 
-  if (allowIds && allowIds.size > 0 && fs.existsSync(themesRoot)) {
+  if (allowIds && allowIds.size > 0) {
     for (const id of allowIds) {
-      if (!hasThemePackEntryFile(path.join(themesRoot, id))) {
+      if (!SAFE_PACK_ID_RE.test(id) || !hasThemePackEntryFile(path.join(themesRoot, id))) {
         throw new Error(`Profile bundledThemes 中声明的主题包不存在：${id}`);
       }
     }
@@ -497,23 +413,16 @@ export function buildThemePacksSync(
   }
 
   fs.mkdirSync(outDir, { recursive: true });
-  const previewPackIds = new Set<string>();
-  for (const sp of loaded.stylePacks) {
-    if (sp.hasPreview && sp.packId) previewPackIds.add(sp.packId);
+  const preloads = packageIds(loaded);
+  // 增量构建切换 Profile 时也必须移除上一版的安装介质。
+  for (const entry of fs.readdirSync(outDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".zip")) continue;
+    const id = entry.name.slice(0, -4);
+    if (SAFE_PACK_ID_RE.test(id) && !preloads.includes(id)) fs.unlinkSync(path.join(outDir, entry.name));
   }
-  for (const t of loaded.themes) {
-    if (t.hasPreview && t.packId) previewPackIds.add(t.packId);
-  }
-  for (const u of loaded.universalSchemes) {
-    if (u.hasPreview && u.packId) previewPackIds.add(u.packId);
-  }
-  for (const packId of previewPackIds) {
-    const srcPreview = path.join(themesRoot, packId, "preview.png");
-    if (fs.existsSync(srcPreview)) {
-      const dstPackDir = path.join(outDir, packId);
-      fs.mkdirSync(dstPackDir, { recursive: true });
-      fs.copyFileSync(srcPreview, path.join(dstPackDir, "preview.png"));
-    }
+  for (const id of preloads) {
+    const bundle = readThemePackDirectory(path.join(themesRoot, id), { includePreviewBuffer: true });
+    fs.writeFileSync(path.join(outDir, `${id}.zip`), createThemeZip(bundle));
   }
   const outFile = path.join(outDir, "index.json");
   fs.writeFileSync(
@@ -521,6 +430,7 @@ export function buildThemePacksSync(
     `${JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
+        preloads,
         stylePacks: loaded.stylePacks,
         themes: loaded.themes,
         universalSchemes: loaded.universalSchemes,
