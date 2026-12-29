@@ -805,7 +805,8 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     "所有退出/活跃任务确认统一收口到 ClosePromptDialog.vue，禁止并存多套退出提示组件",
   );
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
-  const fluentCss = readStripCssComments(path.join(ROOT, "src/styles/fluent2.css"));
+  assert.equal(fs.existsSync(path.join(ROOT, "src/styles/fluent2.css")), false, "宿主不得保留特定风格样式表");
+  const fluentCss = "";
   assert.ok(
     !componentsCss.includes(".ui-dialog--sm") && !fluentCss.includes(".ui-dialog--sm"),
     "禁止在样式表中私造 .ui-dialog--sm 绕过 UiDialog confirm 官方变体",

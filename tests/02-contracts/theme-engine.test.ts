@@ -272,44 +272,11 @@ test("src CSS & templates reference only declared theme variables, contain zero 
     `Found hardcoded colors in src/styles:\n${hardcoded.join("\n")}`,
   );
 
-  const fluentCss = fs.readFileSync(path.join(stylesDir, "fluent2.css"), "utf-8");
-  assert.ok(fluentCss.includes("@layer base"), "fluent2.css must override @layer base");
-  assert.ok(
-    fluentCss.includes("@layer components"),
-    "fluent2.css must override @layer components",
-  );
+  assert.equal(fs.existsSync(path.join(stylesDir, "fluent2.css")), false, "宿主不得保留特定风格样式表");
 });
 
-test("Theme HAL 依赖倒置与 Positioner/Surface 解剖分离守卫", () => {
-  const fluentCss = fs
-    .readFileSync(path.resolve("src/styles/fluent2.css"), "utf-8")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const bannedSelector of [
-    ".model-group-card",
-    ".md3e-model-grouped-menu",
-    ".release-notes-item",
-    ".release-notes-badge",
-    ".ui-btn",
-    ".ui-selectable",
-    ".ui-text-trigger",
-    ".ui-card",
-    ".md3e-chip",
-    ".md3e-badge",
-    ".ui-segmented",
-    ".ui-segmented-item",
-    ".md3e-input",
-    ".md3e-textarea",
-    ".md3e-checkbox-input",
-    ".md3e-radio-input",
-    ".md3e-alert",
-  ]) {
-    const re = new RegExp(`${bannedSelector.replace(/\./g, "\\.")}(?:--[A-Za-z0-9_-]+)?(?![A-Za-z0-9_-])`);
-    assert.ok(
-      !re.test(fluentCss),
-      `fluent2.css 违反依赖倒置规范，不得反向点名已收口组件选择器：${bannedSelector}`,
-    );
-  }
-
+test("Theme HAL 依赖倒置：宿主不再加载特定风格样式表，契约令牌由主题引擎统一下发", () => {
+  assert.equal(fs.existsSync(path.resolve("src/styles/fluent2.css")), false);
   const baseCss = fs.readFileSync(path.resolve("src/styles/base.css"), "utf-8");
   validateCssVarReferences("src/styles/base.css", baseCss);
   const compiledTokens = compileThemeCss(fluentWindowsBlueTheme);

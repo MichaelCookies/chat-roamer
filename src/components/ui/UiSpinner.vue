@@ -25,8 +25,8 @@ const uiAttrs = useUiComponent("spinner", () => ({
     data-ui-slot="root"
     aria-hidden="true"
   >
-    <svg class="fluent-progress-ring-svg is-inline" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
-      <circle class="fluent-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
+    <svg class="ui-progress-ring-svg ui-progress-ring-svg--inline" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
+      <circle class="ui-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
     </svg>
   </span>
   <div
@@ -37,8 +37,8 @@ const uiAttrs = useUiComponent("spinner", () => ({
     :aria-label="label || undefined"
     data-ui-slot="root"
   >
-    <svg class="fluent-progress-ring-svg" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
-      <circle class="fluent-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
+    <svg class="ui-progress-ring-svg" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
+      <circle class="ui-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
     </svg>
   </div>
 </template>

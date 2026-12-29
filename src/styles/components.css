@@ -1153,7 +1153,7 @@
     background-color: var(--m3-tertiary);
   }
 
-  .fluent-progress-ring-svg {
+  .ui-progress-ring-svg {
     display: none;
   }
 
@@ -1514,8 +1514,8 @@
     .md3e-spinner::before,
     .md3e-inline-spinner,
     .md3e-loading-shape,
-    .fluent-progress-ring-svg,
-    .fluent-progress-ring-arc,
+    .ui-progress-ring-svg,
+    .ui-progress-ring-arc,
     .md3e-overlay-scrollbar-thumb,
     .ui-segmented-item,
     .md3e-switch-input::after,
@@ -2301,4 +2301,10 @@
     justify-content: space-between;
     gap: 8px;
   }
+}
+
+
+.ui-progress-ring-svg--inline {
+  width: 1em;
+  height: 1em;
 }

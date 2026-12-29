@@ -322,7 +322,7 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
   assert.throws(
     () =>
       validateDockCssHeightConsistency({
-        "fluent2.css": "html[data-control-chrome=\"fluent\"] .reader-floating-toolbar .ui-btn--sm { height: var(--ui-btn-sm-min-height); }",
+        "chat.css": "html[data-control-chrome=\"fluent\"] .reader-floating-toolbar .ui-btn--sm { height: var(--ui-btn-sm-min-height); }",
       }),
     (err: unknown) =>
       err instanceof ThemeComponentContractError && err.code === "DOCK_HEIGHT_MISMATCH",
