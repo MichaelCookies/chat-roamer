@@ -126,6 +126,12 @@
     -webkit-app-region: drag;
     user-select: none;
   }
+  /* 无分隔顶栏仍保留桌面标题栏的拖动区和窗口按钮避让。 */
+  [data-header-chrome="seamless"] .app-header {
+    background-color: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
   [data-desktop-shell="win32"] .app-header-inner {
     max-width: none;
     min-height: 56px;
@@ -393,6 +399,13 @@
       color var(--sys-motion-effect-fast-duration)
         var(--sys-motion-effect-fast);
   }
+  @media (min-width: 1024px) {
+    [data-header-chrome="seamless"] .header-search-pill {
+      height: var(--ui-action-back-size);
+      border: var(--sys-border-width) solid var(--ui-field-border-color);
+      background-color: var(--ui-field-bg);
+    }
+  }
   .header-search-pill:hover {
     background-color: var(--sys-surface-container-highest);
     color: var(--sys-on-surface);
@@ -510,6 +523,11 @@
     border-radius: var(--sys-shape-xl);
     background-color: var(--sys-surface-container-high);
     flex-shrink: 0;
+  }
+  [data-header-chrome="seamless"] .header-dock {
+    height: auto;
+    padding: 0;
+    background-color: transparent;
   }
   [data-ui-optic="action"] {
     backdrop-filter: var(--ui-action-backdrop);

@@ -33,6 +33,8 @@ export interface ThemePresentation {
 
 // 缺省值就是产品的基础外观。目录为空时也能构造；不接受包名、材质或风格枚举作为输入。
 const sharedDefaults: Record<SharedKey, string> = {
+  "--ui-turn-bubble-radius": "14px",
+  "--ui-turn-bubble-tail-radius": "var(--sys-shape-xs)",
   "--ui-rail-radius": "0px",
   "--ui-rail-gap": "0px",
   "--ui-rail-backdrop": "none",
@@ -199,6 +201,10 @@ const sharedDefaults: Record<SharedKey, string> = {
 const cardSurface = "color-mix(in srgb, var(--sys-surface-container-lowest) var(--sys-card-opacity), transparent)";
 const surfaceHover = "color-mix(in srgb, var(--sys-surface-container-lowest) 92%, transparent)";
 const lightDefaults: Record<ModeKey, string> = {
+  "--ui-turn-user-bg": "color-mix(in srgb, var(--sys-secondary-container) 56%, var(--sys-surface-container-low))",
+  "--ui-turn-model-bg": "var(--sys-surface-container-lowest)",
+  "--ui-turn-bubble-bg": "color-mix(in srgb, var(--sys-primary) 10%, var(--sys-surface-container-lowest))",
+  "--ui-turn-bubble-border": "var(--sys-border-width) solid color-mix(in srgb, var(--sys-primary) 16%, transparent)",
   "--ui-select-trigger-bg": "color-mix(in srgb, var(--sys-surface-container-lowest) 80%, transparent)",
   "--ui-rail-bg": "color-mix(in srgb, var(--sys-surface) 88%, transparent)",
   "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent)",
@@ -256,6 +262,10 @@ const lightDefaults: Record<ModeKey, string> = {
 };
 const darkDefaults: Record<ModeKey, string> = {
   ...lightDefaults,
+  "--ui-turn-user-bg": "color-mix(in srgb, var(--sys-secondary-container) 45%, var(--sys-surface-container))",
+  "--ui-turn-model-bg": "var(--sys-surface-container)",
+  "--ui-turn-bubble-bg": "color-mix(in srgb, var(--sys-primary) 16%, var(--sys-surface-container-lowest))",
+  "--ui-turn-bubble-border": "var(--sys-border-width) solid color-mix(in srgb, var(--sys-primary) 22%, transparent)",
   "--ui-rail-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent)",
   "--ui-rail-item-active-bg": "color-mix(in srgb, var(--sys-on-surface) 9%, transparent)",
   "--ui-dock-bar-bg": "color-mix(in srgb, var(--sys-surface-container) 94%, transparent)",

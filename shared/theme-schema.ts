@@ -296,12 +296,12 @@ export function compileDeclarativeThemePack(
 
   const ui = validateUi(obj.ui);
   const capabilities = validateCapabilities(obj.capabilities);
-  // v3 才可写入导航、停靠栏、操作面与光效的样式。老版本只读既有能力。
-  const hasOptics = ui && [ui.shared, ui.light, ui.dark].some(map =>
-    Object.keys(map).some(key => /^--ui-(?:light|action|rail|dock-bar)-/.test(key)),
+  // v3 才可写入导航、停靠栏、阅读流、操作面与光效的样式。老版本只读既有能力。
+  const hasShellTokens = ui && [ui.shared, ui.light, ui.dark].some(map =>
+    Object.keys(map).some(key => /^--ui-(?:light|action|rail|dock-bar|turn)-/.test(key)),
   );
-  if (obj.schemaVersion < 3 && (hasOptics || capabilities?.pointLightTargets !== undefined)) {
-    throw new Error("此主题包声明的格式版本过低，悬浮表面和光效配置需要格式版本 3。");
+  if (obj.schemaVersion < 3 && (hasShellTokens || capabilities?.pointLightTargets !== undefined)) {
+    throw new Error("此主题包声明的格式版本过低，阅读流、悬浮表面和光效配置需要格式版本 3。");
   }
   // v1 也曾有早期试用包；旧格式只接受当时可用的控件，不自动获得新增令牌的写入权。
   if (obj.schemaVersion === 1) {

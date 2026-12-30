@@ -367,24 +367,45 @@
         var(--sys-motion-spatial-fast);
   }
   .chat-turn-card--user {
-    background-color: color-mix(
-      in srgb,
-      var(--sys-secondary-container) 56%,
-      var(--sys-surface-container-low)
-    );
+    background-color: var(--ui-turn-user-bg);
   }
-  [data-theme-variant="dark"] .chat-turn-card--user {
-    background-color: color-mix(
-      in srgb,
-      var(--sys-secondary-container) 45%,
-      var(--sys-surface-container)
-    );
+  .chat-turn-card--model {
+    background-color: var(--ui-turn-model-bg);
   }
-  [data-theme-variant="light"] .chat-turn-card--model {
-    background-color: var(--sys-surface-container-lowest);
+
+  /* 布局只决定消息的流向与承载面；气泡颜色、描边和形状由当前包提供。 */
+  [data-turn-layout="bubble-stream"] .reader-stream {
+    gap: 18px;
   }
-  [data-theme-variant="dark"] .chat-turn-card--model {
-    background-color: var(--sys-surface-container);
+  [data-turn-layout="bubble-stream"] .chat-turn-card--user {
+    align-self: flex-end;
+    width: fit-content;
+    max-width: min(82%, 660px);
+    padding: 12px 18px;
+    gap: 8px;
+    border: var(--ui-turn-bubble-border);
+    border-radius: var(--ui-turn-bubble-radius);
+    border-end-end-radius: var(--ui-turn-bubble-tail-radius);
+    background-color: var(--ui-turn-bubble-bg);
+    box-shadow: none;
+  }
+  [data-turn-layout="bubble-stream"] .chat-turn-card--user .chat-role-avatar {
+    display: none;
+  }
+  [data-turn-layout="bubble-stream"] .chat-turn-card--user .chat-turn-role {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sys-on-surface-variant);
+  }
+  [data-turn-layout="bubble-stream"] .chat-turn-card--model {
+    width: 100%;
+    padding: 4px 4px 12px;
+    gap: 14px;
+    background-color: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
   }
   .chat-turn-card.is-highlighted {
     box-shadow: 0 0 0 2px var(--sys-primary);
