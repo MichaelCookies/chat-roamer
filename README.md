@@ -22,9 +22,11 @@
    - 内置 `chat-roamer` 本地 MCP 服务默认关闭、零数据暴露；开启后收敛提供 `roamer_sources`、`roamer_search`、`roamer_read`、`roamer_ask`、`roamer_task`、`roamer_standby`、`roamer_rename` 七项高层意图工具，并在握手时按当前已启用插件动态注入实时引导说明。
    - 可在顶栏「助手连接」面板按数据源与工具粒度精细授权，一键写入或更新 Codex、Claude、Antigravity 客户端配置（启动期只读巡检，写前校验并在应用数据目录隔离保存备份）。
    - 提供无头 CLI（`roamer`），无需启动 HTTP 服务或桌面窗口即可在终端直接列出、搜索、读取、导出和投递会话上下文。
-5. **零特权单包插件沙箱**
+5. **数据源与导出插件沙箱**
    - 内置数据源与导出格式全部封装为同一套 `manifest.json + main.js + icon.svg` 单包格式，在独立 `Worker + node:vm` 沙箱中执行；第三方插件默认关闭命令行执行与配置改写等高权限，支持本地开发链接与热重载调试。
-6. **嵌入式 `defconfig` 风格多配置隔离构建**
+6. **可独立安装的主题包**
+   - 提供 WinUI3、Material You 和 HarmonyOS 7 三套主题，共 15 种配色。可在「设置 → 主题」中导入、选用和卸载。未选主题或所选包已移除时，应用使用 WinUI3 默认蓝。
+7. **嵌入式 `defconfig` 风格多配置隔离构建**
    - 所有应用标识、中文显示名、作者信息、仓库地址、`%APPDATA%` 数据目录与安装包前缀均由根目录 [product.json](product.json) 统一控制。
    - 可在 `configs/` 下维护多个本地私有配置（已被 `.gitignore` 忽略），按配置代号输出到相互独立的 `./build/<profile>/` 构建树，既支持与主版共享同一份数据目录，也支持彻底隔离数据、同机双开安装测试。
 
@@ -196,4 +198,5 @@ npm run clean:all
 
 - 多配置字段与本地私有 Profile 定制：[configs/README.md](configs/README.md)
 - 单包插件沙箱开发、权限说明与钩子规范：[docs/PLUGIN_GUIDE.md](docs/PLUGIN_GUIDE.md)
+- 主题包格式、渲染规则与验证入口：[docs/theme-architecture-recovery.md](docs/theme-architecture-recovery.md)
 - 开源协议：[MIT License](LICENSE) © Michael Cookies

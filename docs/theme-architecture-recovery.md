@@ -1,19 +1,30 @@
-# 主题渲染：产品约定与验证入口
+# 主题包与渲染规则
 
-会话漫游机只承诺适配 Windows。未选择主题、所选配色失效或主题包全部移除时，均使用 **FWUI3 默认蓝**。用户的明暗模式偏好与主题选择独立。
+会话漫游机面向 Windows。未选主题、所选配色失效或全部主题包移除时，应用使用内置的 **Fluent WinUI 3 默认蓝**。明暗模式单独保存。
 
-| 约定 | 可执行证据 |
+## 安装与选用
+
+- Profile 的 `bundledThemes` 指定首次预装的主题包。省略时预装全部，`[]` 表示零预装。预装包和手动导入的包都可卸载，重启或升级后保留卸载结果。
+- 在「设置 → 主题」中导入 ZIP 后，点击主题选用。目录请求失败时保留偏好；确认所选包已移除后清除对应偏好和缓存。
+
+## 编写主题包
+
+新包使用 `schemaVersion: 3`。宿主兼容 v1、v2，在导入时转换旧字段。包的 `version` 独立于应用版本。可参考 [HarmonyOS 7 主题目录](../themes/harmony7) 和 [v2 纸墨样包](../tests/support/neutral-themes/paper-ink)。
+
+| 声明 | 作用 |
 |---|---|
-| 默认外观不由目录顺序决定。没有正式蓝色包时，基础渲染不读包文件，也不伪造已安装项。 | [磁盘缺包、完整样式与交互属性对照](../tests/02-contracts/theme-pack-boundaries.test.ts) |
-| Profile 只决定首次预装。预装、手动导入共用安装目录，卸载后升级不补装。 | [发行 ZIP、跨版本重启与零包导入](../tests/02-contracts/theme-lifecycle.test.ts) |
-| 导入不等于选用。请求失败不抹掉偏好，确认移除后不复用旧快照。 | [首屏、重启、设置页导入与恢复默认、过期请求](../tests/06-ui/theme-default-runtime.test.ts) |
-| 名称不决定外观。工具栏按钮默认继承通用圆角；`ui.shared` 中的 `--ui-btn-toolbar-radius` 仅影响工具栏按钮和菜单触发器，不改变菜单内容。 | [按钮、卡片、分段控件的实际计算样式](../tests/06-ui/theme-slice-runtime.test.ts) |
-| 业务只声明动作与风险；只有互斥选项才可切换为单选。确认窗口可继承通用弹窗圆角，也可单独覆盖。菜单指示条与勾选标志可独立切换。 | [挂载、回车、取消、混搭和回退](../tests/06-ui/theme-dialog-runtime.test.ts) |
+| `craft` | 分别选择顶栏布局 `headerChrome`、阅读流布局 `turnLayout` 等外观选项。 |
+| `ui.shared`、`ui.light`、`ui.dark` | 设置通用和明暗模式下的样式。工具栏按钮默认继承通用按钮圆角，可用 `--ui-btn-toolbar-radius` 单独覆盖。 |
+| `capabilities.loadingIndicator` | `ring` 显示圆环，`morph` 显示形变动画。进度条的轨道、填充和终点标记单独配置。 |
+| `capabilities.pointLight` | 开启指针追光。`pointLightTargets` 可指定左轨 `rail`、阅读底栏 `dock` 和顶栏操作按钮 `action`，省略时覆盖三处。 |
 
-新包使用 `schemaVersion: 2`，包自身的 `version` 与应用版本独立。保留 v1 旧包读取；不支持的新版在覆盖旧包之前拒绝。
+宿主按声明渲染，导入时校验[允许的令牌、取值和能力](../shared/theme-ui.ts)。调色算法、组件样式和动效分别配置。
 
-[纸墨样包](../tests/support/neutral-themes/paper-ink/style.json) 可用作局部声明示例。宿主只接收[已登记的键与能力](../shared/theme-ui.ts)，不开放任意 CSS。`pointLight` 目前只传递开关，未实现光效。
+## 验证入口
 
-在工作树根目录用 Node 22 执行 `node scripts/tasks.mjs check`、`node scripts/tasks.mjs test` 和 `node scripts/tasks.mjs build --no-prompt`。测试须隔离用户与四源目录。
+- [首次预装、导入与卸载](../tests/02-contracts/theme-lifecycle.test.ts)、[首屏与恢复默认](../tests/06-ui/theme-default-runtime.test.ts)
+- [按钮与卡片继承](../tests/06-ui/theme-slice-runtime.test.ts)、[弹窗与菜单](../tests/06-ui/theme-dialog-runtime.test.ts)、[顶栏与阅读流](../tests/06-ui/theme-layout-runtime.test.ts)
+- [追光范围与清理](../tests/06-ui/theme-optics-runtime.test.ts)、[加载、进度与统计](../tests/06-ui/theme-feedback-runtime.test.ts)
+- [宿主中立性](../tests/01-architecture/theme-neutrality-redlines.test.ts)、[主题包边界与默认蓝对照](../tests/02-contracts/theme-pack-boundaries.test.ts)
 
-全站迁移尚未完成：[专属样式表、宿主风格分支和旧命名](../tests/01-architecture/theme-neutrality-redlines.test.ts) 以及[存量包风格枚举](../tests/02-contracts/theme-pack-boundaries.test.ts) 仍由测试直接报告。
+在隔离用户数据和四个数据源目录的环境中，用 Node 22 依次执行 `node scripts/tasks.mjs check`、`node scripts/tasks.mjs test`、`node scripts/tasks.mjs build --no-prompt`。
