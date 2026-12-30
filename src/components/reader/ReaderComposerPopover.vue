@@ -198,9 +198,9 @@ watch(
 </script>
 
 <template>
-  <Transition name="md3e-popover">
+  <Transition name="ui-popover">
     <div v-if="open && isLocalAssistant" class="reader-composer-popover" role="region" aria-label="继续当前对话">
-      <div class="md3e-seg-composer md3e-seg-single reader-composer-inner">
+      <div class="ui-seg-composer ui-seg-single reader-composer-inner">
         <div class="reader-composer-top">
           <div class="reader-composer-top-left">
             <UiSegmented v-if="supportsDirectWake" size="sm" label="对话模式切换">
@@ -220,7 +220,7 @@ watch(
                 size="sm"
                 role="tab"
                 :aria-selected="modeTab === 'collab'"
-                class="md3e-tabular"
+                class="ui-tabular"
                 :active="modeTab === 'collab'"
                 @click="modeTab = 'collab'"
               >
@@ -254,7 +254,7 @@ watch(
             <UiButton
               v-if="!supportsDirectWake"
               variant="ghost"
-              class="md3e-tabular"
+              class="ui-tabular"
               @click="emit('openGlobalQueue')"
             >
               <UiIcon name="tasks" :size="15" />
@@ -266,7 +266,7 @@ watch(
           </div>
         </div>
 
-        <Transition name="md3e-tab-panel" mode="out-in">
+        <Transition name="ui-tab-panel" mode="out-in">
           <div v-if="isInputVisible" key="direct" class="reader-composer-panel">
             <UiAlert v-if="composerError" tone="error">{{ composerError }}</UiAlert>
             <UiAlert v-else-if="composerNotice" tone="info">{{ composerNotice }}</UiAlert>
@@ -442,7 +442,7 @@ watch(
               class="reader-collab-queue-block reader-composer-inline-queue"
             >
               <div class="reader-collab-queue-head">
-                <strong class="md3e-tabular">
+                <strong class="ui-tabular">
                   当前会话任务 ({{ nonStandbyTailItems.length }})
                   <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
                 </strong>
@@ -491,14 +491,14 @@ watch(
             <!-- 1. 存在活跃会话任务时：任务卡片始终置顶为第一主视觉 -->
             <div v-if="hasActiveCollabTasks" class="reader-collab-queue-block">
               <div class="reader-collab-queue-head">
-                <strong class="md3e-tabular">
+                <strong class="ui-tabular">
                   当前会话任务 ({{ nonStandbyTailItems.length }})
                   <template v-if="hiddenTailPendingCount > 0">，另有 {{ hiddenTailPendingCount }} 条未展开</template>
                 </strong>
                 <UiButton
                   variant="ghost"
                   tone="primary"
-                  class="md3e-tabular"
+                  class="ui-tabular"
                   @click="emit('openGlobalQueue')"
                 >
                   <UiIcon name="tasks" :size="15" />
@@ -639,7 +639,7 @@ watch(
               <UiButton
                 variant="ghost"
                 tone="primary"
-                class="md3e-tabular"
+                class="ui-tabular"
                 @click="emit('openGlobalQueue')"
               >
                 <UiIcon name="tasks" :size="15" />

@@ -371,7 +371,7 @@ function onCreatedConversation(created: {
           :active="scopeMode === 'active'"
           @click="scopeMode = 'active'"
         >
-          <span class="md3e-tabular">活跃 {{ bucket.counts.active }}</span>
+          <span class="ui-tabular">活跃 {{ bucket.counts.active }}</span>
         </UiChip>
         <UiChip
           :active="scopeMode === 'starred'"
@@ -385,14 +385,14 @@ function onCreatedConversation(created: {
           :active="scopeMode === 'archived'"
           @click="scopeMode = 'archived'"
         >
-          <span class="md3e-tabular">归档 {{ bucket.counts.archived }}</span>
+          <span class="ui-tabular">归档 {{ bucket.counts.archived }}</span>
         </UiChip>
         <UiChip
           v-if="plugin.capabilities.supportsInternalScope && bucket.counts.internal > 0"
           :active="scopeMode === 'internal'"
           @click="scopeMode = 'internal'"
         >
-          <span class="md3e-tabular">子代理 {{ bucket.counts.internal }}</span>
+          <span class="ui-tabular">子代理 {{ bucket.counts.internal }}</span>
         </UiChip>
         <UiChip
           v-if="plugin.capabilities.supportsCliScope"
@@ -435,7 +435,7 @@ function onCreatedConversation(created: {
             />
             <UiIcon :name="group.icon" :size="13" />
             <span class="wb-group-title">{{ group.label }}</span>
-            <span class="wb-group-count md3e-tabular">{{ group.items.length }}</span>
+            <span class="wb-group-count ui-tabular">{{ group.items.length }}</span>
           </UiButton>
 
           <div v-show="!collapsedGroups[group.key]" class="wb-group-items">

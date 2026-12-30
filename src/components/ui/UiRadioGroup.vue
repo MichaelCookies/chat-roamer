@@ -24,7 +24,7 @@ const uiAttrs = useUiComponent("radio-group");
 <template>
   <div
     v-bind="uiAttrs"
-    class="md3e-radio-list"
+    class="ui-radio-list"
     role="radiogroup"
     :aria-label="label"
     data-ui-slot="root"
@@ -32,13 +32,13 @@ const uiAttrs = useUiComponent("radio-group");
     <label
       v-for="opt in options"
       :key="opt.value"
-      class="md3e-radio-row"
+      class="ui-radio-row"
       data-ui-slot="row"
     >
       <input
         type="radio"
         data-ui-slot="control"
-        class="md3e-radio-input"
+        class="ui-radio-input"
         :name="props.name"
         :value="opt.value"
         :checked="modelValue === opt.value"

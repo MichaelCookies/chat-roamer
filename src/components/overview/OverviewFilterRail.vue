@@ -130,7 +130,7 @@ function onFilesChanged(files: FileList | null) {
         >
           <UiIcon name="terminal" :size="15" />
           <span class="overview-rail-item-label">含 CLI 会话</span>
-          <span v-if="cliCount > 0" class="overview-rail-item-count md3e-tabular">{{ cliCount }}</span>
+          <span v-if="cliCount > 0" class="overview-rail-item-count ui-tabular">{{ cliCount }}</span>
         </UiNavItem>
       </div>
 
@@ -163,7 +163,7 @@ function onFilesChanged(files: FileList | null) {
               <span class="overview-rail-item-label">
                 {{ prof.label }}
               </span>
-              <span class="overview-rail-item-count md3e-tabular">{{ prof.count }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ prof.count }}</span>
             </UiNavItem>
           </div>
         </div>
@@ -201,7 +201,7 @@ function onFilesChanged(files: FileList | null) {
                 <span class="overview-rail-item-label">
                   {{ ws.label }}
                 </span>
-                <span class="overview-rail-item-count md3e-tabular">{{ ws.count }}</span>
+                <span class="overview-rail-item-count ui-tabular">{{ ws.count }}</span>
               </UiNavItem>
               <UiIconButton
                 v-if="ws.id !== 'all' && ws.id !== '__none__'"
@@ -229,7 +229,7 @@ function onFilesChanged(files: FileList | null) {
               <span class="overview-rail-item-label">
                 {{ plugin.capabilities.supportsArchivedScope ? "全部活跃" : "全部对话" }}
               </span>
-              <span class="overview-rail-item-count md3e-tabular">{{ activeCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ activeCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -239,7 +239,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="star" :size="15" />
               <span class="overview-rail-item-label">已收藏</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ starredCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ starredCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -250,7 +250,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="brain" :size="15" />
               <span class="overview-rail-item-label">含思考</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ thoughtCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ thoughtCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -261,7 +261,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="web" :size="15" />
               <span class="overview-rail-item-label">含联网</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ groundingCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ groundingCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -272,7 +272,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="image" :size="15" />
               <span class="overview-rail-item-label">含附件</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ attachmentCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ attachmentCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -283,7 +283,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="document" :size="15" />
               <span class="overview-rail-item-label">有批注</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ notedCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ notedCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -294,7 +294,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="archive" :size="15" />
               <span class="overview-rail-item-label">已归档</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ archivedCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ archivedCount }}</span>
             </UiNavItem>
 
             <UiNavItem
@@ -305,7 +305,7 @@ function onFilesChanged(files: FileList | null) {
             >
               <UiIcon name="branch" :size="15" />
               <span class="overview-rail-item-label">子代理 / 审查</span>
-              <span class="overview-rail-item-count md3e-tabular">{{ internalCount }}</span>
+              <span class="overview-rail-item-count ui-tabular">{{ internalCount }}</span>
             </UiNavItem>
           </div>
         </div>

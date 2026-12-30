@@ -15,20 +15,20 @@
   .context-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .context-panel label { gap: 6px; }
   .context-panel p, .context-panel small, .reader-live-controls small {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     font-size: 13px;
   }
   .context-item {
     padding: 16px;
-    border-radius: var(--m3-shape-lg);
-    background: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-lg);
+    background: var(--sys-surface-container-low);
   }
-  .context-panel pre, .context-panel .md3e-alert { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .context-panel pre, .context-panel .ui-alert { white-space: pre-wrap; overflow-wrap: anywhere; }
   .context-panel pre, .context-turns {
     margin: 6px 0;
     padding: 12px;
-    background: var(--m3-surface-container);
-    border-radius: var(--m3-shape-md);
+    background: var(--sys-surface-container);
+    border-radius: var(--sys-shape-md);
     font-size: 13px;
   }
   .context-panel summary, .context-turns label { cursor: pointer; }
@@ -43,22 +43,22 @@
     align-items: center;
     gap: 10px;
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .reader-status-inline {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-weight: 600;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .reader-status-inline.is-running {
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .reader-meta-divider {
     width: 1px;
     height: 14px;
-    background-color: var(--m3-outline-variant);
+    background-color: var(--sys-outline-variant);
     flex-shrink: 0;
   }
   .reader-folder-row {
@@ -75,7 +75,7 @@
     gap: 6px;
     min-height: 28px;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
   .reader-folder-path {
@@ -88,10 +88,10 @@
     min-height: 28px;
     padding: 4px 10px;
     border: 0;
-    border-radius: var(--m3-shape-sm, 8px);
-    background-color: var(--m3-surface-container-high);
-    color: var(--m3-on-surface);
-    font-family: var(--m3-font-mono);
+    border-radius: var(--sys-shape-sm, 8px);
+    background-color: var(--sys-surface-container-high);
+    color: var(--sys-on-surface);
+    font-family: var(--sys-font-mono);
     font-size: 12.5px;
     line-height: 20px;
     text-align: left;
@@ -156,12 +156,12 @@
     justify-content: space-between;
     gap: 12px;
     padding: 10px 14px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-lowest);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-lowest);
   }
   [data-theme-variant="dark"] .assistant-connect-row {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
 
   /* 语义化设置组原语：支持 separated（独立圆角卡）与 grouped（WinUI 3 一体式 SettingsCard 分割列表） */
@@ -175,12 +175,12 @@
     justify-content: space-between;
     gap: 16px;
     padding: 12px 16px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
   }
   [data-theme-variant="dark"] .settings-row {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .settings-row--clickable {
     width: 100%;
@@ -189,13 +189,13 @@
     text-align: start;
     cursor: pointer;
     user-select: none;
-    transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    transition: background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .settings-row--clickable:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 4%, var(--m3-surface-container-low));
+    background-color: color-mix(in srgb, var(--sys-on-surface) 4%, var(--sys-surface-container-low));
   }
   [data-theme-variant="dark"] .settings-row--clickable:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--m3-surface-container));
+    background-color: color-mix(in srgb, var(--sys-on-surface) 5%, var(--sys-surface-container));
   }
   .settings-row--wrap {
     flex-wrap: wrap;
@@ -210,12 +210,12 @@
   .settings-row-title {
     font-size: 13.5px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     line-height: 1.35;
   }
   .settings-row-desc {
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     line-height: 1.45;
   }
   .settings-row-control {
@@ -228,11 +228,11 @@
 
   html[data-settings-layout="grouped"] .settings-group {
     gap: 0;
-    border-radius: var(--m3-flyout-radius);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    border-radius: var(--sys-flyout-radius);
+    border: 1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
     background-color: color-mix(
       in srgb,
-      var(--m3-surface-container-lowest) var(--m3-card-opacity),
+      var(--sys-surface-container-lowest) var(--sys-card-opacity),
       transparent
     );
   }
@@ -246,20 +246,20 @@
   }
   html[data-settings-layout="grouped"] .settings-group > .settings-row + .settings-row,
   html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item + .assistant-connect-item {
-    border-top: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
   html[data-settings-layout="grouped"] .settings-group > .settings-row:first-child,
   html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item:first-child > .settings-row {
-    border-top-left-radius: var(--m3-flyout-radius);
-    border-top-right-radius: var(--m3-flyout-radius);
+    border-top-left-radius: var(--sys-flyout-radius);
+    border-top-right-radius: var(--sys-flyout-radius);
   }
   html[data-settings-layout="grouped"] .settings-group > .settings-row:last-child,
   html[data-settings-layout="grouped"] .settings-group > .assistant-connect-item:last-child > .settings-row:last-child {
-    border-bottom-left-radius: var(--m3-flyout-radius);
-    border-bottom-right-radius: var(--m3-flyout-radius);
+    border-bottom-left-radius: var(--sys-flyout-radius);
+    border-bottom-right-radius: var(--sys-flyout-radius);
   }
   html[data-settings-layout="grouped"] .settings-group > .settings-row--clickable:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 3.5%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 3.5%, transparent);
   }
   .assistant-connect-name {
     display: inline-flex;
@@ -289,7 +289,7 @@
     gap: 5px;
     font-size: 12px;
     line-height: 1.45;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   html[data-settings-layout="grouped"] .assistant-connect-diag {
     margin: 0 18px 12px 44px;
@@ -327,8 +327,8 @@
     }
   }
   .ref-picker-col {
-    border: 1px solid var(--m3-outline-variant);
-    border-radius: var(--m3-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: var(--sys-shape-md);
     padding: 10px;
     height: 100%;
     min-height: 0;
@@ -354,7 +354,7 @@
     align-content: start;
     gap: 6px;
     padding: 12px 14px;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
     text-align: start;
   }
   .create-channel-card-head {
@@ -363,19 +363,19 @@
     gap: 8px;
     font-size: 13.5px;
     line-height: 1;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .create-channel-card-head strong {
     font-weight: 600;
     line-height: 1;
   }
   .create-channel-card.is-selected .create-channel-card-head {
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .create-channel-card-desc {
     font-size: 12px;
     line-height: 1.45;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .create-workspace-block {
     display: grid;
@@ -399,7 +399,7 @@
     font-size: 12.5px;
     font-weight: 500;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     white-space: nowrap;
   }
   .create-scratch-hint {
@@ -408,19 +408,19 @@
     gap: 8px;
     min-height: 44px;
     padding: 10px 14px;
-    border-radius: var(--m3-shape-md);
-    border: 1px dashed color-mix(in srgb, var(--m3-outline-variant) 85%, transparent);
-    background-color: var(--m3-surface-container-low);
-    color: var(--m3-on-surface-variant);
+    border-radius: var(--sys-shape-md);
+    border: 1px dashed color-mix(in srgb, var(--sys-outline-variant) 85%, transparent);
+    background-color: var(--sys-surface-container-low);
+    color: var(--sys-on-surface-variant);
     font-size: 12.5px;
     line-height: 1.4;
   }
   [data-theme-variant="dark"] .create-scratch-hint {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .create-scratch-hint svg {
     flex-shrink: 0;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .plugin-extra-profiles {
     display: grid;
@@ -437,13 +437,13 @@
     min-width: 0;
     min-height: 36px;
     padding: 4px 8px 4px 10px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 72%, transparent);
-    background-color: var(--m3-surface-container-low);
-    transition: opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid color-mix(in srgb, var(--sys-outline-variant) 72%, transparent);
+    background-color: var(--sys-surface-container-low);
+    transition: opacity var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   [data-theme-variant="dark"] .plugin-profile-row {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .plugin-profile-row.is-disabled {
     opacity: 0.66;
@@ -455,14 +455,14 @@
     min-width: 0;
     flex: 1 1 0;
   }
-  .plugin-profile-row-main > .md3e-badge {
+  .plugin-profile-row-main > .ui-badge {
     flex-shrink: 0;
   }
   .plugin-profile-path {
     flex: 1 1 0;
     font-size: 12.5px;
     line-height: 1.3;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -497,17 +497,17 @@
     min-width: 0;
     height: 28px;
     padding: 0 8px;
-    border-radius: var(--m3-control-radius);
-    border: 1px solid var(--m3-outline);
-    background-color: var(--m3-surface);
-    color: var(--m3-on-surface);
+    border-radius: var(--sys-control-radius);
+    border: 1px solid var(--sys-outline);
+    background-color: var(--sys-surface);
+    color: var(--sys-on-surface);
     font-size: 12.5px;
     line-height: 1;
   }
   .plugin-profile-meta {
     font-size: 12px;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     white-space: nowrap;
     flex-shrink: 0;
     margin-inline-end: 2px;
@@ -558,13 +558,13 @@
     font-weight: 600;
     line-height: 28px;
     letter-spacing: -0.01em;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .release-notes-subtitle {
     margin: 4px 0 0;
     font-size: 12.5px;
     line-height: 18px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .release-notes-inline-close {
     margin-inline-end: -6px;
@@ -589,18 +589,18 @@
       align-items: center;
       justify-content: center;
       border-radius: var(--ui-release-close-radius);
-      border: 1px solid color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
-      background-color: var(--m3-surface);
-      color: var(--m3-on-surface);
-      box-shadow: var(--m3-shadow-menu);
+      border: 1px solid color-mix(in srgb, var(--sys-on-surface) 11%, transparent);
+      background-color: var(--sys-surface);
+      color: var(--sys-on-surface);
+      box-shadow: var(--sys-shadow-menu);
       cursor: pointer;
-      transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      transition: background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
     }
     [data-theme-variant="dark"] .release-notes-floating-close {
-      background-color: var(--m3-surface-container);
+      background-color: var(--sys-surface-container);
     }
     .release-notes-floating-close:hover {
-      background-color: color-mix(in srgb, var(--m3-on-surface) 6%, var(--m3-surface));
+      background-color: color-mix(in srgb, var(--sys-on-surface) 6%, var(--sys-surface));
     }
   }
   .release-notes-list {
@@ -609,7 +609,7 @@
   }
   .release-notes-item {
     padding: 20px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--sys-outline-variant) 55%, transparent);
   }
   .release-notes-item:first-child {
     padding-top: 4px;
@@ -629,7 +629,7 @@
     font-size: 15px;
     font-weight: 600;
     line-height: 21px;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .release-notes-badge {
     display: inline-flex;
@@ -641,19 +641,19 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
-    color: var(--m3-surface-container-lowest);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 50%, var(--m3-surface));
+    color: var(--sys-surface-container-lowest);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 50%, var(--sys-surface));
     flex-shrink: 0;
   }
   [data-theme-variant="dark"] .release-notes-badge {
-    color: var(--m3-on-surface);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 20%, var(--m3-surface-container-high));
+    color: var(--sys-on-surface);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 20%, var(--sys-surface-container-high));
   }
   .release-notes-item-summary {
     margin: 8px 0 0;
     font-size: 13.5px;
     line-height: 21px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .release-notes-item-action {
     margin-top: 14px;
@@ -670,24 +670,24 @@
     border: var(--ui-release-action-border);
     border-bottom-color: var(--ui-release-action-border-bottom);
     background-color: var(--ui-release-action-bg);
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     font-family: var(--app-font);
     font-size: 13.5px;
     font-weight: 500;
     line-height: 1;
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      border-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      border-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .release-notes-action-btn:hover {
     background-color: var(--ui-release-action-hover-bg);
   }
   [data-theme-variant="dark"] .release-notes-action-btn {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--m3-surface-container-high));
+    background-color: color-mix(in srgb, var(--sys-on-surface) 5%, var(--sys-surface-container-high));
   }
   [data-theme-variant="dark"] .release-notes-action-btn:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 10%, var(--m3-surface-container-high));
+    background-color: color-mix(in srgb, var(--sys-on-surface) 10%, var(--sys-surface-container-high));
   }
   .release-notes-action-btn:active {
     background-color: var(--ui-release-action-active-bg);
@@ -700,7 +700,7 @@
     padding: 20px 16px;
     text-align: center;
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .dialog-empty-box.is-roomy {
     padding: 28px 16px;
@@ -712,7 +712,7 @@
   .brand-logo-img {
     display: block;
     flex-shrink: 0;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
   }
   .brand-logo-img--48 {
     width: 48px;
@@ -724,11 +724,11 @@
   }
   .about-info-divider {
     height: 1px;
-    background-color: color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+    background-color: color-mix(in srgb, var(--sys-outline-variant) 60%, transparent);
   }
   .mcp-privacy-option {
     padding: 7px 14px;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     font-size: 12.5px;
   }
 
@@ -749,12 +749,12 @@
     overflow: hidden;
   }
   .queue-group-card.has-review {
-    border-color: color-mix(in srgb, var(--m3-error) 38%, var(--m3-outline-variant));
+    border-color: color-mix(in srgb, var(--sys-error) 38%, var(--sys-outline-variant));
   }
   .queue-group-head {
     padding: 10px 16px;
-    background-color: var(--m3-surface-container);
-    border-bottom: 1px solid var(--m3-outline-variant);
+    background-color: var(--sys-surface-container);
+    border-bottom: 1px solid var(--sys-outline-variant);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -762,12 +762,12 @@
     flex-wrap: wrap;
   }
   .queue-group-item-sep {
-    border-top: 1px solid var(--m3-outline-variant);
+    border-top: 1px solid var(--sys-outline-variant);
   }
   .queue-group-merge-bar {
     padding: 9px 16px;
-    border-top: 1px solid var(--m3-outline-variant);
-    background-color: color-mix(in srgb, var(--m3-surface-container) 55%, transparent);
+    border-top: 1px solid var(--sys-outline-variant);
+    background-color: color-mix(in srgb, var(--sys-surface-container) 55%, transparent);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -781,8 +781,8 @@
     gap: 10px;
   }
   .pending-mail-card.is-review {
-    background-color: color-mix(in srgb, var(--m3-error-container) 24%, var(--m3-surface-container-low));
-    border-color: color-mix(in srgb, var(--m3-error) 34%, var(--m3-outline-variant));
+    background-color: color-mix(in srgb, var(--sys-error-container) 24%, var(--sys-surface-container-low));
+    border-color: color-mix(in srgb, var(--sys-error) 34%, var(--sys-outline-variant));
   }
   .pending-mail-card.is-grouped {
     padding: 12px 16px;
@@ -795,7 +795,7 @@
   .pending-mail-card.is-grouped.is-review {
     padding: 14px 16px;
     gap: 10px;
-    background-color: color-mix(in srgb, var(--m3-error-container) 22%, var(--m3-surface-container-low));
+    background-color: color-mix(in srgb, var(--sys-error-container) 22%, var(--sys-surface-container-low));
   }
   .pending-mail-alert {
     padding: 8px 12px;
@@ -809,7 +809,7 @@
     gap: 10px;
     flex-wrap: wrap;
     padding-top: 8px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 65%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-outline-variant) 65%, transparent);
     font-size: 12.5px;
   }
 
@@ -843,11 +843,11 @@
   }
   .active-task-summary-source {
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     flex-shrink: 0;
   }
   .active-task-summary-title {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -856,14 +856,14 @@
   .active-task-summary-status {
     font-size: 12.5px;
     font-weight: 500;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
     flex-shrink: 0;
   }
   .active-task-summary-more {
     font-size: 12.5px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     padding-top: 6px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-outline-variant) 60%, transparent);
   }
   .active-task-summary-more:first-child {
     padding-top: 0;
@@ -887,8 +887,8 @@
     gap: 10px;
   }
   .collab-guide-card.is-ready {
-    background-color: var(--m3-primary-container);
-    color: var(--m3-on-primary-container);
+    background-color: var(--sys-primary-container);
+    color: var(--sys-on-primary-container);
     border-color: transparent;
   }
   .collab-guide-card.is-compact {
@@ -897,9 +897,9 @@
   }
   .collab-prompt-box {
     padding: 12px 14px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface);
     font-size: 12.5px;
     line-height: 1.55;
     white-space: pre-wrap;
@@ -924,7 +924,7 @@
     gap: 8px;
   }
 
-  /* 关于弹窗主视图、合规子页与紧凑软件更新弹窗（MD3E / Fluent 2 双主题契约） */
+  /* 关于弹窗主视图、合规子页与紧凑软件更新弹窗 */
   .about-dialog-stack {
     display: grid;
     gap: 14px;
@@ -956,16 +956,16 @@
   .about-brand-name {
     font-size: 18px;
     line-height: 1.2;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .about-brand-version {
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-brand-desc {
     font-size: 12.5px;
     line-height: 1.45;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-update-btn {
     flex-shrink: 0;
@@ -985,12 +985,12 @@
     min-width: 0;
   }
   .about-info-label {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
   .about-info-value {
     font-weight: 500;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     text-align: end;
     min-width: 0;
   }
@@ -1017,9 +1017,9 @@
     flex: 1 1 0;
   }
   .about-storage-path {
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1050,7 +1050,7 @@
     justify-content: space-between;
     gap: 12px;
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     padding: 0 2px;
   }
   .about-subview-stack {
@@ -1059,7 +1059,7 @@
   }
   .about-privacy-meta {
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     padding: 0 2px;
   }
   .about-compliance-card {
@@ -1070,7 +1070,7 @@
   .about-compliance-title {
     font-size: 14px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .about-compliance-list {
     margin: 0;
@@ -1079,7 +1079,7 @@
     gap: 6px;
     font-size: 13px;
     line-height: 1.55;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-license-project-head {
     display: flex;
@@ -1094,17 +1094,17 @@
   }
   .about-license-meta {
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-license-toggle-label {
     font-size: 12.5px;
     font-weight: 500;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-license-section-head {
     font-size: 12.5px;
     font-weight: 600;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     padding: 2px 2px 0;
   }
   .about-license-list {
@@ -1129,11 +1129,11 @@
   .about-license-name {
     font-size: 13.5px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .about-license-ver {
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .about-license-detail {
     display: grid;
@@ -1163,7 +1163,7 @@
     font-size: 18px;
     font-weight: 600;
     line-height: 1.3;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-breadcrumb {
     display: inline-flex;
@@ -1176,13 +1176,13 @@
     padding-inline: 8px;
     font-size: 18px;
     font-weight: 600;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-breadcrumb-back:hover {
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-breadcrumb-sep {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
   .update-dialog-stack {
@@ -1203,7 +1203,7 @@
   .update-brand-mark {
     width: 42px;
     height: 42px;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
     flex-shrink: 0;
     display: block;
     object-fit: contain;
@@ -1224,14 +1224,14 @@
     font-size: 15.5px;
     font-weight: 600;
     line-height: 1.3;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-badge-success {
-    background-color: color-mix(in srgb, var(--m3-success) 14%, transparent);
-    color: var(--m3-success);
+    background-color: color-mix(in srgb, var(--sys-success) 14%, transparent);
+    color: var(--sys-success);
   }
   [data-theme-variant="dark"] .update-badge-success {
-    background-color: color-mix(in srgb, var(--m3-success) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 20%, transparent);
   }
   .update-status-meta {
     margin: 0;
@@ -1240,10 +1240,10 @@
     gap: 6px;
     font-size: 12.5px;
     line-height: 1.45;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-status-meta.is-error {
-    color: var(--m3-error);
+    color: var(--sys-error);
   }
   .update-status-action {
     flex-shrink: 0;
@@ -1253,7 +1253,7 @@
     display: grid;
     gap: 8px;
     padding-top: 12px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 60%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-outline-variant) 60%, transparent);
   }
   .update-progress-meta {
     display: flex;
@@ -1261,7 +1261,7 @@
     justify-content: space-between;
     gap: 10px;
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-progress-right {
     display: inline-flex;
@@ -1270,7 +1270,7 @@
   }
   .update-progress-percent {
     font-weight: 600;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .update-summary-card {
     display: grid;
@@ -1286,7 +1286,7 @@
   .update-summary-title {
     font-size: 13.5px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-summary-list {
     margin: 0;
@@ -1295,21 +1295,21 @@
     gap: 6px;
     font-size: 13px;
     line-height: 1.5;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-summary-empty {
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-history-link {
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     line-height: 1;
   }
   .update-option-chevron {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
   .update-history-list {
@@ -1334,11 +1334,11 @@
   .update-history-ver {
     font-size: 15px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-history-sub {
     font-size: 12.5px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .update-history-items {
     margin: 0;
@@ -1351,7 +1351,7 @@
     display: grid;
     gap: 3px;
     padding-top: 8px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 55%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-outline-variant) 55%, transparent);
   }
   .update-history-item:first-child {
     padding-top: 2px;
@@ -1361,18 +1361,18 @@
     font-size: 13.5px;
     font-weight: 600;
     line-height: 1.4;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .update-history-item-summary {
     margin: 0;
     font-size: 12.5px;
     line-height: 1.5;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 
   /* 选择指定轮次 / 文本导出弹窗与菜单高亮项 */
   .reader-export-selective-item {
-    color: var(--m3-primary);
+    color: var(--sys-primary);
     font-weight: 600;
   }
   .selective-export-stack {
@@ -1404,7 +1404,7 @@
   .selective-export-hint {
     margin-inline-start: auto;
     font-size: 12px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .selective-export-list {
     display: grid;
@@ -1431,13 +1431,13 @@
   .selective-export-turn-num {
     font-size: 13px;
     font-weight: 600;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .selective-export-line {
     margin: 0;
     font-size: 12.5px;
     line-height: 1.5;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -1445,7 +1445,7 @@
     overflow: hidden;
   }
   .selective-export-line.is-reply {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .selective-export-role {
     font-weight: 600;
@@ -1453,6 +1453,6 @@
   .selective-export-count {
     margin-inline-end: auto;
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
 }

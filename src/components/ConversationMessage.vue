@@ -312,7 +312,7 @@ function toggleToolBlock(blockKey: string) {
           {{ message.role === "user" ? "你" : "AI" }}
         </span>
         <span v-if="message.role === 'user'">第 {{ message.turnNumber }} 轮</span>
-        <span v-if="formattedTime" class="msg-time md3e-tabular">
+        <span v-if="formattedTime" class="msg-time ui-tabular">
           {{ formattedTime }}
         </span>
       </div>
@@ -407,7 +407,7 @@ function toggleToolBlock(blockKey: string) {
           <span>{{ att.label }} #{{ idx + 1 }}</span>
           <span
             v-if="att.tokenCount !== undefined"
-            class="md3e-tabular"
+            class="ui-tabular"
             style="opacity: 0.75"
           >
             ({{ att.tokenCount.toLocaleString() }} tok)
@@ -532,7 +532,7 @@ function toggleToolBlock(blockKey: string) {
         @toggle="toggleThought"
       >
         <template #summary>
-          <div class="md3e-disclosure-summary-title">
+          <div class="ui-disclosure-summary-title">
             <UiIcon name="brain" :size="16" />
             <span>思考过程</span>
             <UiBadge tone="tertiary" shape="soft" tabular>
@@ -542,7 +542,7 @@ function toggleToolBlock(blockKey: string) {
               <UiBadge tone="neutral" shape="soft" tabular>
                 {{ message.thought.steps.length }} 步
               </UiBadge>
-              <span class="md3e-disclosure-sub">
+              <span class="ui-disclosure-sub">
                 {{ message.thought.steps[0] }}
               </span>
             </template>
@@ -574,7 +574,7 @@ function toggleToolBlock(blockKey: string) {
         @toggle="toggleTools"
       >
         <template #summary>
-          <div class="md3e-disclosure-summary-title">
+          <div class="ui-disclosure-summary-title">
             <UiIcon name="terminal" :size="16" />
             <span>工具操作</span>
             <UiBadge tone="primary" shape="soft" tabular>
@@ -797,7 +797,7 @@ function toggleToolBlock(blockKey: string) {
           v-if="message.grounding.webSearchQueries.length > 0"
           class="grounding-queries"
         >
-          <span style="font-size: 12.5px; color: var(--m3-on-surface-variant); display: inline-flex; align-items: center; gap: 4px">
+          <span style="font-size: 12.5px; color: var(--sys-on-surface-variant); display: inline-flex; align-items: center; gap: 4px">
             <UiIcon name="search" :size="14" /> 检索词：
           </span>
           <UiBadge
@@ -823,7 +823,7 @@ function toggleToolBlock(blockKey: string) {
             rel="noopener noreferrer"
             class="grounding-source-link"
           >
-            <span class="grounding-ref-num md3e-tabular">{{ src.referenceNumber }}</span>
+            <span class="grounding-ref-num ui-tabular">{{ src.referenceNumber }}</span>
             <span>{{ src.title }}</span>
             <UiIcon name="external-link" :size="13" />
           </a>

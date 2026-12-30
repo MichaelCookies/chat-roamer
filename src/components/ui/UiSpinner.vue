@@ -21,7 +21,7 @@ const uiAttrs = useUiComponent("spinner", () => ({
   <span
     v-if="inline"
     v-bind="uiAttrs"
-    class="md3e-inline-spinner"
+    class="ui-inline-spinner"
     data-ui-slot="root"
     aria-hidden="true"
   >
@@ -32,7 +32,7 @@ const uiAttrs = useUiComponent("spinner", () => ({
   <div
     v-else
     v-bind="uiAttrs"
-    class="md3e-spinner"
+    class="ui-spinner"
     role="status"
     :aria-label="label || undefined"
     data-ui-slot="root"

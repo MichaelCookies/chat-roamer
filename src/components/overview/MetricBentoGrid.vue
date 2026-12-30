@@ -72,12 +72,12 @@ function formatCompactTokens(tokens: number): string {
           {{ plugin.capabilities.supportsArchivedScope ? "活跃会话" : "对话总数" }}
         </span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ activeTotals.conversations.toLocaleString() }}
       </div>
       <div
         v-if="bucket.counts.archived > 0 || bucket.counts.internal > 0 || (bucket.counts.cli ?? 0) > 0"
-        class="metric-sub md3e-tabular"
+        class="metric-sub ui-tabular"
         style="display: inline-flex; flex-wrap: wrap; gap: 10px"
       >
         <span v-if="bucket.counts.archived > 0">已归档 {{ bucket.counts.archived }}</span>
@@ -90,7 +90,7 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">累计问答轮次</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ activeTotals.turns.toLocaleString() }}
       </div>
     </UiCard>
@@ -99,7 +99,7 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">Token 总消耗</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ formatCompactTokens(activeTotals.tokens) }}
       </div>
       <div v-if="activeTotals.thoughtTokens > 0" class="metric-token-bar-row">
@@ -109,13 +109,13 @@ function formatCompactTokens(tokens: number): string {
           class="metric-progress"
           label="思考 Token 占比"
         />
-        <div class="metric-sub md3e-tabular">
+        <div class="metric-sub ui-tabular">
           思考占比 {{ thoughtSharePct }}%
         </div>
       </div>
       <div
         v-else-if="activeTotals.tokens >= 10_000_000"
-        class="metric-sub md3e-tabular"
+        class="metric-sub ui-tabular"
       >
         累计 {{ activeTotals.tokens.toLocaleString() }}
       </div>
@@ -129,10 +129,10 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">关联工作区</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ workspaceCount }}
       </div>
-      <div v-if="totalToolCalls > 0" class="metric-sub md3e-tabular">
+      <div v-if="totalToolCalls > 0" class="metric-sub ui-tabular">
         工具调用 {{ totalToolCalls.toLocaleString() }} 步
       </div>
     </UiCard>
@@ -145,7 +145,7 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">联网溯源次数</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ activeTotals.groundingReplies.toLocaleString() }}
       </div>
     </UiCard>
@@ -158,7 +158,7 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">工具操作步数</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ totalToolCalls.toLocaleString() }}
       </div>
     </UiCard>
@@ -171,7 +171,7 @@ function formatCompactTokens(tokens: number): string {
       <div class="metric-head">
         <span class="metric-label">含思考会话</span>
       </div>
-      <div class="metric-number md3e-tabular md3e-emphasis-display">
+      <div class="metric-number ui-tabular ui-emphasis-display">
         {{ thoughtConversations.toLocaleString() }}
       </div>
     </UiCard>

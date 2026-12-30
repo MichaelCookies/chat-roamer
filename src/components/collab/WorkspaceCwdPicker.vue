@@ -155,10 +155,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div style="display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0">
-    <div style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)">工作目录</div>
+    <div style="font-size: 12px; font-weight: 500; color: var(--sys-on-surface-variant)">工作目录</div>
     <div class="cwd-field-bar">
       <div class="cwd-path-group">
-        <UiIcon name="folder" :size="15" style="margin-top: 2.5px; color: var(--m3-on-surface-variant); flex-shrink: 0" />
+        <UiIcon name="folder" :size="15" style="margin-top: 2.5px; color: var(--sys-on-surface-variant); flex-shrink: 0" />
         <span
           ref="mainTextRef"
           class="cwd-path-text"
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
       <UiInput
         v-model="manualDraft"
         type="text"
-        style="padding: 7px 12px; font-size: 13px; font-family: var(--m3-font-mono)"
+        style="padding: 7px 12px; font-size: 13px; font-family: var(--sys-font-mono)"
         placeholder="输入本地工作目录完整路径后回车…"
         @keydown.enter.prevent="applyManualDraft"
       />

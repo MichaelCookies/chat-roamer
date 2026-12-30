@@ -740,7 +740,7 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
   >
     <span class="brand-badge" style="width: 48px; height: 48px"><UiIcon name="puzzle" :size="24" /></span>
     <h1 style="margin: 0; font-size: 22px">当前未启用任何数据源插件</h1>
-    <p style="font-size: 14px; color: var(--m3-on-surface-variant)">请在「插件中心」导入或启用需要读取的本地对话来源。</p>
+    <p style="font-size: 14px; color: var(--sys-on-surface-variant)">请在「插件中心」导入或启用需要读取的本地对话来源。</p>
     <UiButton variant="filled" size="md" @click="openPluginsDialog">
       <UiIcon name="puzzle" :size="18" />
       管理数据源插件
@@ -850,10 +850,10 @@ function onConversationCreated(payload: { sourceId: string; conversationId?: str
         <div ref="cardsScrollerRef" class="overview-cards-scroller">
           <div
             v-if="activeUserItems.length > 0"
-            class="md3e-collapse"
+            class="ui-collapse"
             :class="{ 'is-open': analyticsOpen }"
           >
-            <div class="md3e-collapse-inner">
+            <div class="ui-collapse-inner">
               <div class="overview-analytics-drawer">
                 <MetricBentoGrid :plugin="activePlugin" :bucket="bucket" :active-items="activeUserItems" />
                 <ConversationBreakdownCard :plugin="activePlugin" :items="activeUserItems" />

@@ -331,13 +331,13 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               </UiBadge>
               <span
                 v-if="hit.clientChannel === 'cli'"
-                style="font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant)"
+                style="font-size: 12px; font-weight: 500; color: var(--sys-on-surface-variant)"
               >
                 {{ hit.clientChannelLabel || "CLI" }}
               </span>
               <span
                 v-if="hit.archived"
-                style="font-size: 12px; font-weight: 500; color: var(--m3-tertiary)"
+                style="font-size: 12px; font-weight: 500; color: var(--sys-tertiary)"
               >
                 已归档
               </span>
@@ -356,8 +356,8 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
               :active="isMatchSelected(hit, idx)"
               @click="jumpToMatch(hit, m.turnNumber, m.messageId)"
             >
-              <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--m3-on-surface-variant)">
-                <span class="md3e-tabular" style="font-weight: 600; color: var(--m3-primary)">
+              <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sys-on-surface-variant)">
+                <span class="ui-tabular" style="font-weight: 600; color: var(--sys-primary)">
                   第 {{ m.turnNumber }} 轮
                 </span>
                 <span class="reader-meta-divider" style="height: 11px" />
@@ -374,7 +374,7 @@ async function jumpDirectLink(link: DetectedPluginDeepLink) {
 
       <div
         v-else
-        style="padding: 8px 0 4px; font-size: 13.5px; color: var(--m3-on-surface-variant); display: flex; align-items: center; gap: 8px"
+        style="padding: 8px 0 4px; font-size: 13.5px; color: var(--sys-on-surface-variant); display: flex; align-items: center; gap: 8px"
       >
         <UiIcon name="info" :size="17" />
         <span>

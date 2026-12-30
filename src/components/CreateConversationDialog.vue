@@ -829,7 +829,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
               >
                 <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
                   <div style="font-size: 13px; font-weight: 600">开始对话</div>
-                  <div style="font-size: 12px; color: var(--m3-on-surface-variant)">创建后自动跳转到新对话阅读页</div>
+                  <div style="font-size: 12px; color: var(--sys-on-surface-variant)">创建后自动跳转到新对话阅读页</div>
                 </div>
               </UiMenuItem>
               <UiMenuItem
@@ -840,7 +840,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onPointerDown)
               >
                 <div style="display: grid; gap: 2px; flex: 1; white-space: normal">
                   <div style="font-size: 13px; font-weight: 600">后台发起</div>
-                  <div style="font-size: 12px; color: var(--m3-on-surface-variant)">留在当前页面，新对话在后台生成</div>
+                  <div style="font-size: 12px; color: var(--sys-on-surface-variant)">留在当前页面，新对话在后台生成</div>
                 </div>
               </UiMenuItem>
             </UiFlyout>

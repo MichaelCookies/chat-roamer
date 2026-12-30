@@ -58,13 +58,13 @@ function onChange(event: Event) {
   <label
     v-else
     v-bind="uiAttrs"
-    class="md3e-checkbox"
+    class="ui-checkbox"
     data-ui-slot="root"
   >
     <input
       type="checkbox"
       data-ui-slot="control"
-      class="md3e-checkbox-input"
+      class="ui-checkbox-input"
       :checked="modelValue"
       :disabled="disabled"
       @change="onChange"

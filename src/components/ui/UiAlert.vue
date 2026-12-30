@@ -31,8 +31,8 @@ const uiAttrs = useUiComponent("alert", () => ({
 <template>
   <div
     v-bind="uiAttrs"
-    class="md3e-alert"
-    :class="`md3e-alert--${tone}`"
+    class="ui-alert"
+    :class="`ui-alert--${tone}`"
     :role="role ?? (tone === 'error' ? 'alert' : 'status')"
     data-ui-slot="root"
   >
@@ -46,10 +46,10 @@ const uiAttrs = useUiComponent("alert", () => ({
             : 'alert'
       "
       :size="16"
-      class="md3e-alert-icon"
+      class="ui-alert-icon"
       data-ui-slot="icon"
     />
-    <div class="md3e-alert-text" data-ui-slot="text">
+    <div class="ui-alert-text" data-ui-slot="text">
       <slot />
     </div>
     <slot name="action" />
@@ -57,7 +57,7 @@ const uiAttrs = useUiComponent("alert", () => ({
       v-if="closable"
       type="button"
       data-ui-slot="close"
-      class="md3e-alert-close"
+      class="ui-alert-close"
       :aria-label="closeLabel"
       @click="emit('close')"
     >

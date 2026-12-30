@@ -8,7 +8,7 @@ import { buildThemePacksSync } from "../../core/theme-loader";
 import {
   compileThemeCss,
   resolveCounterpartThemeId,
-  type Md3eThemePackage,
+  type ThemePackage,
   type StylePackPackage,
 } from "../../shared/theme";
 import {
@@ -155,7 +155,8 @@ test("declarative theme schema enforces whitelist, security redlines, default co
   assert.ok(zeroColorStylePack.stylePack);
   assert.equal(zeroColorStylePack.stylePack?.id, "paper-ink");
   assert.equal(zeroColorStylePack.stylePack?.colorSystem, "default");
-  assert.equal(zeroColorStylePack.stylePack?.craft.surfaceMaterial, "flat");
+  assert.equal(zeroColorStylePack.stylePack.paletteMode, "flat");
+  assert.ok(!("surfaceMaterial" in zeroColorStylePack.stylePack.craft));
 
   // Rejects unknown top-level / CSS fields
   assert.throws(
@@ -312,7 +313,7 @@ test("/api/themes loads bundled style-packs, blocks unsafe packs, tracks revisio
   try {
     const res1 = (await (await fetch(`${server.url}/api/themes`)).json()) as {
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
       errors: Array<{ id: string; error: string }>;
     };
     assert.deepEqual(
@@ -359,7 +360,7 @@ test("/api/themes loads bundled style-packs, blocks unsafe packs, tracks revisio
 
     writeAmber("#7A3E00");
     const res2 = (await (await fetch(`${server.url}/api/themes`)).json()) as {
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
       errors: Array<{ id: string; error: string }>;
     };
     const amber2 = res2.themes.find((t) => t.id === "custom-amber");
@@ -453,7 +454,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
 
     const bareThemes = (await (await fetch(`${server.url}/api/themes`)).json()) as {
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
       errors: unknown[];
     };
     assert.deepEqual(bareThemes.stylePacks, []);
@@ -491,7 +492,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
     assert.equal(importDirRes.status, 200);
     const afterWinUi = (await importDirRes.json()) as {
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
     };
     assert.equal(afterWinUi.stylePacks.length, 1);
     assert.equal(afterWinUi.stylePacks[0].id, "winui3");
@@ -575,7 +576,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
     assert.equal(importModZipRes.status, 200);
     const afterModZip = (await importModZipRes.json()) as {
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
     };
     assert.equal(afterModZip.stylePacks[0].id, "nordic-calm");
     assert.equal(afterModZip.stylePacks[0].craft.dialogLayout, "choice-confirm");
@@ -627,7 +628,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
     const afterStyle = (await importStyleRes.json()) as {
       importedPackId: string;
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
     };
     assert.equal(afterStyle.importedPackId, "paper-ink");
     assert.deepEqual(
@@ -675,7 +676,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
     assert.equal(importZipRes.status, 200);
     const afterZip = (await importZipRes.json()) as {
       importedPackId: string;
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
     };
     assert.equal(afterZip.importedPackId, "sakura-mist");
     const sakuraTheme = afterZip.themes.find((t) => t.packId === "sakura-mist");
@@ -743,7 +744,7 @@ test("Bare-Skeleton Zero-Pack Invariant: server boots cleanly with 0 plugins & 0
     assert.equal(delPaper.status, 200);
     const backToBare = (await delPaper.json()) as {
       stylePacks: StylePackPackage[];
-      themes: Md3eThemePackage[];
+      themes: ThemePackage[];
     };
     assert.deepEqual(backToBare.stylePacks, []);
     assert.deepEqual(backToBare.themes, []);

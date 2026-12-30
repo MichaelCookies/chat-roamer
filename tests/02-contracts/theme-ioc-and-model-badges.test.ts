@@ -107,8 +107,9 @@ test("极简零填色风格包正向契约派生：无需手写任何 --ui-* 即
   assert.ok(compiled.stylePack);
   const pkg = materializeDefaultSchemesForStylePack(compiled.stylePack!)[0];
   const attrs = resolveThemeCapabilityAttrs(pkg);
-  assert.equal(attrs["data-surface-material"], "flat");
-  assert.equal(attrs["data-control-chrome"], "fluent");
+  assert.equal("data-surface-material" in attrs, false);
+  assert.equal("data-control-chrome" in attrs, false);
+  assert.equal("data-focus-ring" in attrs, false);
 
   const css = compileThemeCss(pkg);
   assert.ok(css.startsWith("@layer tokens{"));
@@ -117,9 +118,9 @@ test("极简零填色风格包正向契约派生：无需手写任何 --ui-* 即
   const neutral = compileThemeTokenPayload(pkg);
   assert.equal(neutral.shared["--ui-segmented-item-radius"], "var(--sys-control-radius)");
 
-  // 对比 tonal/md3 风格包同样自动派生
+  // 只切换调色算法，不能暗改组件样式。
   const tonalPack = createStylePackTemplate("tonal-test", {
-    craft: { surfaceMaterial: "tonal", controlChrome: "md3", focusRingStyle: "md3-outline" },
+    paletteMode: "tonal",
   });
   const tonalTheme = compileSchemeAgainstStylePack(
     {
@@ -185,17 +186,16 @@ test("主题引擎契约检查分发负向用例：真实编译链拦截 + 漏�
       err instanceof ThemeContractError && err.code === "UNSAFE_TIER2_TOKEN_VALUE",
   );
 
+  assert.throws(() => compileThemeCss({ ...fluentWindowsBlueTheme,
+    craft: { ...fluentWindowsBlueTheme.craft, navChrome: "unknown" as "rail-pill" },
+  }), (err: unknown) => err instanceof ThemeContractError && err.code === "INVALID_CAPABILITY_FLAG");
   const badCapTheme = {
     ...fluentWindowsBlueTheme,
-    craft: {
-      ...fluentWindowsBlueTheme.craft,
-      controlChrome: "ios" as typeof fluentWindowsBlueTheme.craft.controlChrome,
-    },
+    capabilities: { iconSet: "ios" as "fluent" },
   };
   assert.throws(
     () => compileThemeCss(badCapTheme),
-    (err: unknown) =>
-      err instanceof ThemeContractError && err.code === "INVALID_CAPABILITY_FLAG",
+    /capabilities\.iconSet/,
   );
 
   // 1. 漏发契约令牌
@@ -256,9 +256,13 @@ test("主题引擎契约检查分发负向用例：真实编译链拦截 + 漏�
   const validAttrs = resolveThemeCapabilityAttrs(fluentWindowsBlueTheme);
   assert.doesNotThrow(() => validateThemeCapabilities(validAttrs));
   assert.throws(
-    () => validateThemeCapabilities({ ...validAttrs, "data-control-chrome": "ios" }),
+    () => validateThemeCapabilities({ ...validAttrs, "data-icon-set": "ios" }),
     (err: unknown) => err instanceof ThemeContractError && err.code === "INVALID_CAPABILITY_FLAG",
   );
+  for (const attr of ["data-control-chrome", "data-surface-material", "data-focus-ring"]) {
+    assert.throws(() => validateThemeCapabilities({ ...validAttrs, [attr]: "ios" }),
+      (err: unknown) => err instanceof ThemeContractError && err.code === "INVALID_CAPABILITY_FLAG");
+  }
   const missingAttr = { ...validAttrs } as Record<string, string>;
   delete missingAttr["data-dialog-layout"];
   assert.throws(
@@ -753,7 +757,7 @@ test("UiAlert 三层契约令牌正向派生与负向破坏拦截（缺键、NaN
     () =>
       validateCssVarReferences(
         "src/styles/components.css",
-        ".md3e-alert--warning { --ui-alert-warning-bg: #fff3cd; background: var(--ui-alert-warning-bg); }",
+        ".ui-alert--warning { --ui-alert-warning-bg: #fff3cd; background: var(--ui-alert-warning-bg); }",
       ),
     (err: unknown) =>
       err instanceof ThemeContractError && err.code === "FORBIDDEN_CSS_CONTRACT_REDECLARATION",

@@ -1,0 +1,19 @@
+{
+  "style": {
+    "fluent2": "winui3",
+    "md3e": "material-you"
+  },
+  "theme": {
+    "fluent-windows-blue": "winui-blue",
+    "fluent-indigo": "winui-blue",
+    "fluent-spruce-teal": "winui-teal",
+    "fluent-deepslate": "winui-teal",
+    "fluent-forest-green": "winui-green",
+    "fluent-emerald": "winui-green",
+    "fluent-copper-orange": "winui-orange",
+    "fluent-terracotta": "winui-orange",
+    "fluent-orchid": "winui-orchid",
+    "fluent-lapis": "winui-orchid"
+  },
+  "systemPrefix": "--m3-"
+}

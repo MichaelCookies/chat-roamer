@@ -423,7 +423,7 @@ defineExpose({
       <div
         v-if="openMenu === 'model'"
         ref="modelMenuRef"
-        class="md3e-model-grouped-menu"
+        class="model-grouped-menu"
         :class="[
           placement.model.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.model },
@@ -448,7 +448,7 @@ defineExpose({
             </template>
           </UiMenuItem>
 
-          <div v-if="displayModels.length === 0 && catalogEntry.loading" style="padding: 8px 12px; font-size: 12.5px; color: var(--m3-on-surface-variant)">
+          <div v-if="displayModels.length === 0 && catalogEntry.loading" style="padding: 8px 12px; font-size: 12.5px; color: var(--sys-on-surface-variant)">
             正在获取可用模型…
           </div>
         </div>
@@ -473,7 +473,7 @@ defineExpose({
               :disabled="customSubmitting"
               @keydown.enter.prevent="submitCustomModel"
             />
-            <div v-if="customModelError" style="margin-top: 4px; font-size: 11.5px; color: var(--m3-error)">
+            <div v-if="customModelError" style="margin-top: 4px; font-size: 11.5px; color: var(--sys-error)">
               {{ customModelError }}
             </div>
           </div>
@@ -497,7 +497,7 @@ defineExpose({
       <div
         v-if="openMenu === 'effort'"
         ref="effortMenuRef"
-        class="md3e-model-grouped-menu is-compact"
+        class="model-grouped-menu is-compact"
         :class="[
           placement.effort.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.effort },
@@ -572,7 +572,7 @@ defineExpose({
       <div
         v-if="openMenu === 'tier'"
         ref="tierMenuRef"
-        class="md3e-model-grouped-menu is-compact"
+        class="model-grouped-menu is-compact"
         :class="[
           placement.tier.direction === 'up' ? 'is-up' : 'is-down',
           { 'is-separated': showRawParams && needsSeparation.tier },

@@ -308,8 +308,8 @@ function buildVersionFeatureGuideSteps(): TeachingTipStep[] {
     {
       id: "feature-dual-icons",
       anchor: "settings",
-      title: "WinUI 3 与 MD3E 双主题图标",
-      body: "在设置中切换 WinUI 3 与 Material You 风格，控件与两套官方图标集各自独立适配。",
+      title: "主题与图标",
+      body: "在设置中安装或切换主题，控件和图标会跟随主题显示。",
       actionKey: "settings",
       actionLabel: "打开设置",
     },
@@ -842,7 +842,7 @@ onBeforeUnmount(() => {
             <ClientReloadBanner />
 
             <RouterView v-slot="{ Component, route }">
-              <Transition name="md3e-page" appear>
+              <Transition name="ui-page" appear>
                 <KeepAlive include="SourceOverviewPage">
                   <component
                     :is="Component"

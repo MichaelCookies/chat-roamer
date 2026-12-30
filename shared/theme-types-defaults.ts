@@ -6,7 +6,7 @@ import {
 import {
   ALL_DECLARED_CSS_VARS,
   CRAFT_COLOR_CSS_KEY,
-  MD3_COLOR_ROLE_KEYS,
+  THEME_COLOR_ROLE_KEYS,
   THEME_CAPABILITY_CONTRACT,
   THEME_CRAFT_COLOR_KEYS,
   ThemeContractError,
@@ -19,7 +19,7 @@ import {
 export {
   ALL_DECLARED_CSS_VARS,
   CRAFT_COLOR_CSS_KEY,
-  MD3_COLOR_ROLE_KEYS,
+  THEME_COLOR_ROLE_KEYS,
   THEME_CAPABILITY_CONTRACT,
   THEME_CRAFT_COLOR_KEYS,
   ThemeContractError,
@@ -57,21 +57,16 @@ export type MotionPresetName =
 export type ThemeCraftColorKey = (typeof THEME_CRAFT_COLOR_KEYS)[number];
 export type ThemeCraftModeColors = Record<ThemeCraftColorKey, string>;
 
-export type ThemeSurfaceMaterial = "mica" | "tonal" | "flat" | "immersive";
-export type ThemeControlChrome = "fluent" | "md3";
 export type ThemeNavChrome = "rail-compact" | "rail-pill";
 export type ThemeHeaderChrome = "elevated" | "seamless";
 export type ThemeTurnLayout = "cards" | "bubble-stream";
 export type ThemeSettingsLayout = "separated" | "grouped";
 export type ThemeDialogLayout = "command-bar" | "choice-confirm";
-export type ThemeFocusRingStyle = "md3-outline" | "fluent-dual-ring";
 export type ThemePackOrigin = "fallback" | "bundled" | "user";
-export type StyleColorSystemMode = "default" | "custom" | "fluent" | "tonal" | "flat";
+export type StyleColorSystemMode = "default" | "custom";
 
 export interface CraftTokens {
   surfaceStyle: SurfaceStyleId;
-  surfaceMaterial: ThemeSurfaceMaterial;
-  controlChrome: ThemeControlChrome;
   navChrome: ThemeNavChrome;
   borderWidth: number;
   controlRadius: number;
@@ -86,15 +81,12 @@ export interface CraftTokens {
   turnLayout: ThemeTurnLayout;
   settingsLayout: ThemeSettingsLayout;
   dialogLayout: ThemeDialogLayout;
-  focusRingStyle: ThemeFocusRingStyle;
   light: ThemeCraftModeColors;
   dark: ThemeCraftModeColors;
 }
 
 export interface CraftSeedSpec {
   surfaceStyle?: SurfaceStyleId;
-  surfaceMaterial?: ThemeSurfaceMaterial;
-  controlChrome?: ThemeControlChrome;
   navChrome?: ThemeNavChrome;
   borderWidth?: number;
   controlRadius?: number;
@@ -109,7 +101,6 @@ export interface CraftSeedSpec {
   turnLayout?: ThemeTurnLayout;
   settingsLayout?: ThemeSettingsLayout;
   dialogLayout?: ThemeDialogLayout;
-  focusRingStyle?: ThemeFocusRingStyle;
   light?: Partial<ThemeCraftModeColors>;
   dark?: Partial<ThemeCraftModeColors>;
 }
@@ -131,18 +122,19 @@ export interface StylePackSummary {
 
 export interface StylePackPackage extends StylePackSummary, ThemePresentation {
   colorSystem: StyleColorSystemMode;
+  paletteMode: "accent" | "tonal" | "flat";
   origin: ThemePackOrigin;
   revision: number;
   craft: Omit<CraftTokens, "light" | "dark"> & {
     light?: Partial<ThemeCraftModeColors>;
     dark?: Partial<ThemeCraftModeColors>;
   };
-  shape: Md3ShapeScale;
-  state: Md3StateTokens;
-  elevation: Md3ElevationTokens;
-  typography: Md3TypographyTokens;
-  layout: Md3LayoutTokens;
-  motion: Md3MotionSystem;
+  shape: ThemeShapeScale;
+  state: ThemeStateTokens;
+  elevation: ThemeElevationTokens;
+  typography: ThemeTypographyTokens;
+  layout: ThemeLayoutTokens;
+  motion: ThemeMotionSystem;
 }
 
 export interface ColorSchemeSeedSpec {
@@ -156,8 +148,8 @@ export interface ColorSchemeSeedSpec {
   tertiarySeed?: string;
   chromaBoost?: number;
   overrides?: {
-    light?: Partial<Md3ColorRoles>;
-    dark?: Partial<Md3ColorRoles>;
+    light?: Partial<ThemeColorRoles>;
+    dark?: Partial<ThemeColorRoles>;
   };
   origin?: ThemePackOrigin;
   packId?: string;
@@ -177,10 +169,10 @@ export interface MotionPreset {
   standardEasing?: string;
 }
 
-export type Md3ColorRoleKey = (typeof MD3_COLOR_ROLE_KEYS)[number];
-export type Md3ColorRoles = Record<Md3ColorRoleKey, string>;
+export type ThemeColorRoleKey = (typeof THEME_COLOR_ROLE_KEYS)[number];
+export type ThemeColorRoles = Record<ThemeColorRoleKey, string>;
 
-export interface Md3ShapeScale {
+export interface ThemeShapeScale {
   xs: string;
   sm: string;
   md: string;
@@ -192,21 +184,21 @@ export interface Md3ShapeScale {
   full: string;
 }
 
-export interface Md3StateTokens {
+export interface ThemeStateTokens {
   hoverOpacity: number;
   focusOpacity: number;
   pressedOpacity: number;
   disabledOpacity: number;
 }
 
-export interface Md3ElevationTokens {
+export interface ThemeElevationTokens {
   cardLight: string;
   menu: string;
   dialog: string;
   darkAtmospherePercent: number;
 }
 
-export interface Md3TypographyTokens {
+export interface ThemeTypographyTokens {
   sans: string;
   display: string;
   mono: string;
@@ -216,14 +208,14 @@ export interface Md3TypographyTokens {
   labelWeight: number;
 }
 
-export interface Md3LayoutTokens {
+export interface ThemeLayoutTokens {
   contentWidthPx: number;
   sectionGapPx: number;
   gridGapPx: number;
   panelRadiusPx: number;
 }
 
-export interface Md3MotionSystem {
+export interface ThemeMotionSystem {
   standardDurationScale: number;
   exitEasing: string;
   exitFastDuration: number;
@@ -236,7 +228,7 @@ export interface Md3MotionSystem {
   presets: Record<MotionPresetName, MotionPreset>;
 }
 
-export interface Md3MotionSeedSpec {
+export interface ThemeMotionSeedSpec {
   standardDurationScale?: number;
   exitEasing?: string;
   exitFastDuration?: number;
@@ -249,38 +241,7 @@ export interface Md3MotionSeedSpec {
   presets?: Partial<Record<MotionPresetName, MotionPreset>>;
 }
 
-export interface Md3eThemeSeedSpec {
-  id: string;
-  name: string;
-  description: string;
-  seed: string;
-  secondarySeed?: string;
-  tertiarySeed?: string;
-  chromaBoost?: number;
-  targetStyle?: SurfaceStyleId;
-  family?: string;
-  author?: string;
-  version?: string;
-  revision?: number;
-  builtin?: boolean;
-  origin?: ThemePackOrigin;
-  packId?: string;
-  hasPreview?: boolean;
-  universal?: boolean;
-  overrides?: {
-    light?: Partial<Md3ColorRoles>;
-    dark?: Partial<Md3ColorRoles>;
-  };
-  craft?: CraftSeedSpec;
-  shape?: Partial<Md3ShapeScale>;
-  state?: Partial<Md3StateTokens>;
-  elevation?: Partial<Md3ElevationTokens>;
-  typography?: Partial<Md3TypographyTokens>;
-  layout?: Partial<Md3LayoutTokens>;
-  motion?: Md3MotionSeedSpec;
-}
-
-export interface Md3eThemePackage extends ThemePresentation {
+export interface ThemePackage extends ThemePresentation {
   id: string;
   name: string;
   description: string;
@@ -296,100 +257,30 @@ export interface Md3eThemePackage extends ThemePresentation {
   author?: string;
   version?: string;
   palette: {
-    light: Md3ColorRoles;
-    dark: Md3ColorRoles;
+    light: ThemeColorRoles;
+    dark: ThemeColorRoles;
   };
   preview: {
     light: readonly [string, string, string];
     dark: readonly [string, string, string];
   };
   craft: CraftTokens;
-  shape: Md3ShapeScale;
-  state: Md3StateTokens;
-  elevation: Md3ElevationTokens;
-  typography: Md3TypographyTokens;
-  layout: Md3LayoutTokens;
-  motion: Md3MotionSystem;
+  shape: ThemeShapeScale;
+  state: ThemeStateTokens;
+  elevation: ThemeElevationTokens;
+  typography: ThemeTypographyTokens;
+  layout: ThemeLayoutTokens;
+  motion: ThemeMotionSystem;
 }
 
-const spatialFastPreset: MotionPreset = {
-  duration: 200,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 8,
-  scale: 0.98,
-  track: "spatial",
-};
-
-const spatialDefaultPreset: MotionPreset = {
-  duration: 240,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 12,
-  scale: 1,
-  track: "spatial",
-};
-
-const spatialSlowPreset: MotionPreset = {
-  duration: 300,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  standardEasing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 16,
-  scale: 0.98,
-  track: "spatial",
-};
-
-const effectFastPreset: MotionPreset = {
-  duration: 150,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 0,
-  scale: 0.98,
-  track: "effect",
-};
-
-const effectDefaultPreset: MotionPreset = {
-  duration: 220,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 0,
-  scale: 0.98,
-  track: "effect",
-};
-
-const effectSlowPreset: MotionPreset = {
-  duration: 300,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-  distance: 0,
-  scale: 1,
-  track: "effect",
-};
-
-export const DEFAULT_SHAPE_SCALE: Md3ShapeScale = {
-  xs: "4px",
-  sm: "8px",
-  md: "12px",
-  lg: "20px",
-  xl: "24px",
-  pillBtn: "24px",
-  pressed: "10px",
-  selected: "12px",
-  full: "9999px",
-};
-
-export const DEFAULT_STATE_TOKENS: Md3StateTokens = {
+export const DEFAULT_STATE_TOKENS: ThemeStateTokens = {
   hoverOpacity: 0.08,
   focusOpacity: 0.1,
   pressedOpacity: 0.12,
   disabledOpacity: 0.38,
 };
 
-export const DEFAULT_ELEVATION_TOKENS: Md3ElevationTokens = {
-  cardLight: "0 1px 2px color-mix(in srgb, var(--m3-scrim) 4%, transparent)",
-  menu: "0 8px 24px color-mix(in srgb, var(--m3-scrim) 22%, transparent)",
-  dialog: "0 16px 40px color-mix(in srgb, var(--m3-scrim) 28%, transparent)",
-  darkAtmospherePercent: 22,
-};
-
-export const DEFAULT_TYPOGRAPHY_TOKENS: Md3TypographyTokens = {
+export const DEFAULT_TYPOGRAPHY_TOKENS: ThemeTypographyTokens = {
   sans: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, sans-serif',
   display:
     '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", "HarmonyOS Sans", system-ui, -apple-system, sans-serif',
@@ -400,37 +291,14 @@ export const DEFAULT_TYPOGRAPHY_TOKENS: Md3TypographyTokens = {
   labelWeight: 600,
 };
 
-export const DEFAULT_LAYOUT_TOKENS: Md3LayoutTokens = {
+export const DEFAULT_LAYOUT_TOKENS: ThemeLayoutTokens = {
   contentWidthPx: 1120,
   sectionGapPx: 40,
   gridGapPx: 24,
   panelRadiusPx: 12,
 };
 
-export const DEFAULT_MOTION_SYSTEM: Md3MotionSystem = {
-  standardDurationScale: 0.8,
-  exitEasing: "cubic-bezier(0.3, 0, 1, 1)",
-  exitFastDuration: 140,
-  exitDefaultDuration: 160,
-  menuExitDistance: 4,
-  menuExitScale: 0.96,
-  panelExitScale: 0.97,
-  pageDuration: 180,
-  pageDistance: 6,
-  presets: {
-    spatialFast: spatialFastPreset,
-    spatialDefault: spatialDefaultPreset,
-    spatialSlow: spatialSlowPreset,
-    effectFast: effectFastPreset,
-    effectDefault: effectDefaultPreset,
-    effectSlow: effectSlowPreset,
-    menu: { ...spatialFastPreset, duration: 180, distance: 6, scale: 0.96 },
-    panel: { ...spatialDefaultPreset, duration: 220, distance: 8, scale: 0.97 },
-    feedback: { ...effectDefaultPreset, distance: 0, scale: 0.98 },
-  },
-};
-
-export const FLUENT2_SHAPE_SCALE: Md3ShapeScale = {
+export const PRODUCT_SHAPE_SCALE: ThemeShapeScale = {
   xs: "4px",
   sm: "4px",
   md: "6px",
@@ -442,14 +310,14 @@ export const FLUENT2_SHAPE_SCALE: Md3ShapeScale = {
   full: "9999px",
 };
 
-export const FLUENT2_ELEVATION_TOKENS: Md3ElevationTokens = {
+export const PRODUCT_ELEVATION_TOKENS: ThemeElevationTokens = {
   cardLight: "none",
-  menu: "0 8px 20px color-mix(in srgb, var(--m3-scrim) 14%, transparent), 0 0 1px color-mix(in srgb, var(--m3-scrim) 10%, transparent)",
-  dialog: "0 24px 54px color-mix(in srgb, var(--m3-scrim) 22%, transparent), 0 0 1px color-mix(in srgb, var(--m3-scrim) 14%, transparent)",
+  menu: "0 8px 20px color-mix(in srgb, var(--sys-scrim) 14%, transparent), 0 0 1px color-mix(in srgb, var(--sys-scrim) 10%, transparent)",
+  dialog: "0 24px 54px color-mix(in srgb, var(--sys-scrim) 22%, transparent), 0 0 1px color-mix(in srgb, var(--sys-scrim) 14%, transparent)",
   darkAtmospherePercent: 0,
 };
 
-export const FLUENT2_TYPOGRAPHY_TOKENS: Md3TypographyTokens = {
+export const PRODUCT_TYPOGRAPHY_TOKENS: ThemeTypographyTokens = {
   sans: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif',
   display:
     '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif',
@@ -460,7 +328,7 @@ export const FLUENT2_TYPOGRAPHY_TOKENS: Md3TypographyTokens = {
   labelWeight: 600,
 };
 
-export const FLUENT2_LAYOUT_TOKENS: Md3LayoutTokens = {
+export const PRODUCT_LAYOUT_TOKENS: ThemeLayoutTokens = {
   ...DEFAULT_LAYOUT_TOKENS,
   panelRadiusPx: 8,
 };
@@ -483,7 +351,7 @@ const fluentNormalDecel: MotionPreset = {
   track: "spatial",
 };
 
-export const FLUENT2_MOTION_SYSTEM: Md3MotionSystem = {
+export const PRODUCT_MOTION_SYSTEM: ThemeMotionSystem = {
   standardDurationScale: 0.85,
   exitEasing: "cubic-bezier(1, 0, 1, 1)",
   exitFastDuration: 83,
@@ -534,9 +402,9 @@ export function toneHex(palette: TonalPalette, tone: number): string {
   return hexFromArgb(palette.tone(tone)).toUpperCase();
 }
 
-export function deriveMd3eCraftColors(
-  light: Md3ColorRoles,
-  dark: Md3ColorRoles,
+export function deriveTonalCraftColors(
+  light: ThemeColorRoles,
+  dark: ThemeColorRoles,
 ): { light: ThemeCraftModeColors; dark: ThemeCraftModeColors } {
   return {
     light: {
@@ -566,70 +434,41 @@ export function deriveMd3eCraftColors(
   };
 }
 
-export function deriveFluent2CraftColors(
-  micaNeutral: TonalPalette,
-  light: Md3ColorRoles,
-  dark: Md3ColorRoles,
+export function deriveAccentCraftColors(
+  accentNeutral: TonalPalette,
+  light: ThemeColorRoles,
+  dark: ThemeColorRoles,
 ): { light: ThemeCraftModeColors; dark: ThemeCraftModeColors } {
   return {
     light: {
-      surfaceStroke: toneHex(micaNeutral, 90),
-      cardBorder: toneHex(micaNeutral, 89),
-      cardHoverBorder: toneHex(micaNeutral, 80),
+      surfaceStroke: toneHex(accentNeutral, 90),
+      cardBorder: toneHex(accentNeutral, 89),
+      cardHoverBorder: toneHex(accentNeutral, 80),
       cardSelectedBorder: light.primary,
-      controlBorder: toneHex(micaNeutral, 86),
-      controlBottomStroke: toneHex(micaNeutral, 62),
+      controlBorder: toneHex(accentNeutral, 86),
+      controlBottomStroke: toneHex(accentNeutral, 62),
       elevationHighlight: "#FFFFFF",
       inputFill: "#FFFFFF",
       menuSurface: "#FFFFFF",
       headerSurface: light.surface,
     },
     dark: {
-      surfaceStroke: toneHex(micaNeutral, 24),
-      cardBorder: toneHex(micaNeutral, 25),
-      cardHoverBorder: toneHex(micaNeutral, 35),
+      surfaceStroke: toneHex(accentNeutral, 24),
+      cardBorder: toneHex(accentNeutral, 25),
+      cardHoverBorder: toneHex(accentNeutral, 35),
       cardSelectedBorder: dark.primary,
-      controlBorder: toneHex(micaNeutral, 30),
-      controlBottomStroke: toneHex(micaNeutral, 54),
-      elevationHighlight: toneHex(micaNeutral, 32),
-      inputFill: toneHex(micaNeutral, 16),
-      menuSurface: toneHex(micaNeutral, 19),
+      controlBorder: toneHex(accentNeutral, 30),
+      controlBottomStroke: toneHex(accentNeutral, 54),
+      elevationHighlight: toneHex(accentNeutral, 32),
+      inputFill: toneHex(accentNeutral, 16),
+      menuSurface: toneHex(accentNeutral, 19),
       headerSurface: dark.surface,
     },
   };
 }
 
-const TONAL_STYLE_DEFAULTS = {
+export const PRODUCT_STYLE_DEFAULTS = {
   craft: {
-    surfaceMaterial: "tonal" as ThemeSurfaceMaterial,
-    controlChrome: "md3" as ThemeControlChrome,
-    navChrome: "rail-pill" as ThemeNavChrome,
-    borderWidth: 0,
-    controlRadius: 9999,
-    searchRadius: 9999,
-    flyoutRadius: 20,
-    backdropBlur: 0,
-    cardOpacity: 100,
-    specularRimStrength: 0,
-    ambientGlowStrength: 0,
-    progressTrackHeight: 10,
-    headerChrome: "elevated" as ThemeHeaderChrome,
-    turnLayout: "cards" as ThemeTurnLayout,
-    settingsLayout: "separated" as ThemeSettingsLayout,
-    dialogLayout: "command-bar" as ThemeDialogLayout,
-    focusRingStyle: "md3-outline" as ThemeFocusRingStyle,
-  },
-  shape: DEFAULT_SHAPE_SCALE,
-  state: DEFAULT_STATE_TOKENS,
-  elevation: DEFAULT_ELEVATION_TOKENS,
-  typography: DEFAULT_TYPOGRAPHY_TOKENS,
-  layout: DEFAULT_LAYOUT_TOKENS,
-  motion: DEFAULT_MOTION_SYSTEM,
-};
-const FLUENT_STYLE_DEFAULTS = {
-  craft: {
-    surfaceMaterial: "mica" as ThemeSurfaceMaterial,
-    controlChrome: "fluent" as ThemeControlChrome,
     navChrome: "rail-compact" as ThemeNavChrome,
     borderWidth: 1,
     controlRadius: 4,
@@ -644,27 +483,11 @@ const FLUENT_STYLE_DEFAULTS = {
     turnLayout: "bubble-stream" as ThemeTurnLayout,
     settingsLayout: "grouped" as ThemeSettingsLayout,
     dialogLayout: "command-bar" as ThemeDialogLayout,
-    focusRingStyle: "fluent-dual-ring" as ThemeFocusRingStyle,
   },
-  shape: FLUENT2_SHAPE_SCALE,
+  shape: PRODUCT_SHAPE_SCALE,
   state: DEFAULT_STATE_TOKENS,
-  elevation: FLUENT2_ELEVATION_TOKENS,
-  typography: FLUENT2_TYPOGRAPHY_TOKENS,
-  layout: FLUENT2_LAYOUT_TOKENS,
-  motion: FLUENT2_MOTION_SYSTEM,
+  elevation: PRODUCT_ELEVATION_TOKENS,
+  typography: PRODUCT_TYPOGRAPHY_TOKENS,
+  layout: PRODUCT_LAYOUT_TOKENS,
+  motion: PRODUCT_MOTION_SYSTEM,
 };
-const STYLE_DEFAULTS_BY_SYSTEM: Record<StyleColorSystemMode, typeof FLUENT_STYLE_DEFAULTS> = {
-  default: FLUENT_STYLE_DEFAULTS,
-  custom: FLUENT_STYLE_DEFAULTS,
-  fluent: FLUENT_STYLE_DEFAULTS,
-  flat: FLUENT_STYLE_DEFAULTS,
-  tonal: TONAL_STYLE_DEFAULTS,
-};
-
-export function styleDefaults(styleId: SurfaceStyleId, system: StyleColorSystemMode = "fluent") {
-  const preset = STYLE_DEFAULTS_BY_SYSTEM[system] ?? FLUENT_STYLE_DEFAULTS;
-  return {
-    ...preset,
-    craft: { ...preset.craft, surfaceStyle: styleId },
-  };
-}

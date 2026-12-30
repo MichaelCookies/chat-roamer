@@ -6,7 +6,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { assembleThemeCatalog, fallbackTheme } from "../../shared/theme";
 import { compileDeclarativeThemePack } from "../../shared/theme-schema";
-import { createMd3eTheme } from "../../src/theme/plugin";
+import { createThemeRuntime } from "../../src/theme/plugin";
 import ClosePromptDialog from "../../src/components/ClosePromptDialog.vue";
 import ClientRestartDialog from "../../src/components/ClientRestartDialog.vue";
 import StopTaskConfirmDialog from "../../src/components/StopTaskConfirmDialog.vue";
@@ -20,7 +20,7 @@ const empty = { themes: [], stylePacks: [], errors: [] };
 async function setup(t: TestContext) {
   const env = setupDomTestEnv();
   env.setFetchHandler(() => empty);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   const global = { plugins: [runtime] };
   await flushPromises();
   t.after(() => { runtime.dispose(); env.cleanup(); });

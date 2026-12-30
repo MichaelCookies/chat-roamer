@@ -23,7 +23,7 @@ import {
   resolveThemeCapabilityAttrs,
   resolveThemePackage,
   themesForPack,
-  type Md3eThemePackage,
+  type ThemePackage,
   type StylePackPackage,
   type SurfaceStyleId,
 } from "../../shared/theme";
@@ -54,18 +54,18 @@ const LEGACY_VARIANT_KEY = "aistudio-archive.variant";
 const LEGACY_THEME_KEY = "aistudio-archive.theme";
 const LEGACY_MOTION_KEY = "aistudio-archive.motion";
 const LEGACY_READING_SIZE_KEY = "aistudio-archive.reading-size";
-const STYLE_ELEMENT_ID = "md3e-theme-tokens";
+const STYLE_ELEMENT_ID = "ui-theme-tokens";
 
-export interface Md3eThemeRuntime {
+export interface ThemeRuntime {
   readonly stylePacks: ComputedRef<readonly StylePackPackage[]>;
   readonly surfaceStyle: ComputedRef<SurfaceStyleId>;
-  readonly themes: ComputedRef<readonly Md3eThemePackage[]>;
-  readonly availableThemes: ComputedRef<readonly Md3eThemePackage[]>;
+  readonly themes: ComputedRef<readonly ThemePackage[]>;
+  readonly availableThemes: ComputedRef<readonly ThemePackage[]>;
   readonly hasDefaultThemeArchive: ComputedRef<boolean>;
   readonly externalThemeErrors: ComputedRef<ReadonlyArray<{ id: string; error: string }>>;
   readonly preference: Readonly<Ref<ThemePreference>>;
   readonly activeThemeId: Readonly<Ref<string>>;
-  readonly activeTheme: ComputedRef<Md3eThemePackage>;
+  readonly activeTheme: ComputedRef<ThemePackage>;
   readonly resolvedVariant: ComputedRef<ThemeVariant>;
   readonly motionScheme: Readonly<Ref<MotionScheme>>;
   readonly readingSize: Readonly<Ref<ReadingSize>>;
@@ -75,7 +75,7 @@ export interface Md3eThemeRuntime {
   setSurfaceStyle(style: SurfaceStyleId): void;
   setTheme(themeId: string): void;
   registerExternalThemes(
-    packs: readonly Md3eThemePackage[],
+    packs: readonly ThemePackage[],
     errors?: ReadonlyArray<{ id: string; error: string }>,
     stylePacks?: readonly StylePackPackage[],
   ): void;
@@ -93,8 +93,8 @@ export interface Md3eThemeRuntime {
   install(app: App): void;
 }
 
-const INJECTION_KEY: InjectionKey<Md3eThemeRuntime> = Symbol("md3e-theme");
-let singletonRuntime: Md3eThemeRuntime | null = null;
+const INJECTION_KEY: InjectionKey<ThemeRuntime> = Symbol("ui-theme");
+let singletonRuntime: ThemeRuntime | null = null;
 
 function resolveSystemVariant(): ThemeVariant {
   if (
@@ -163,7 +163,7 @@ function ensureStyleElement(): HTMLStyleElement | null {
   return el;
 }
 
-export function createMd3eTheme(): Md3eThemeRuntime {
+export function createThemeRuntime(): ThemeRuntime {
   const savedPref = safeGetWithLegacy(VARIANT_KEY, LEGACY_VARIANT_KEY);
   const preference = ref<ThemePreference>(
     savedPref === "light" || savedPref === "dark" || savedPref === "auto"
@@ -202,7 +202,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
 
   const systemVariant = ref<ThemeVariant>(resolveSystemVariant());
 
-  const activeTheme = computed<Md3eThemePackage>(() =>
+  const activeTheme = computed<ThemePackage>(() =>
     resolveThemePackage(selectedId.value, allThemes.value, stylePacks.value),
   );
   const activeThemeId = computed(() => activeTheme.value.id);
@@ -211,7 +211,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   const surfaceStyle = computed<SurfaceStyleId>(
     () => activeTheme.value.craft.surfaceStyle,
   );
-  const availableThemes = computed<readonly Md3eThemePackage[]>(() =>
+  const availableThemes = computed<readonly ThemePackage[]>(() =>
     themesForPack(surfaceStyle.value, allThemes.value),
   );
 
@@ -222,7 +222,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   );
 
   let stopLight: (() => void) | undefined;
-  let appliedTheme: Md3eThemePackage | undefined;
+  let appliedTheme: ThemePackage | undefined;
   let themeSwitchTimer: number | null = null;
 
   function applyDomSync() {
@@ -246,7 +246,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     const styleEl = ensureStyleElement();
     if (styleEl && needsCompile) {
       styleEl.textContent = compileThemeCss(theme);
-      styleEl.dataset.md3eTheme = theme.id;
+      styleEl.dataset.themeId = theme.id;
       styleEl.dataset.themeRevision = String(theme.revision);
       appliedTheme = theme;
     }
@@ -261,7 +261,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     }
     root.dataset.themeId = theme.id;
     root.dataset.themeVariant = variant;
-    root.dataset.md3eScheme = motionScheme.value;
+    root.dataset.motionScheme = motionScheme.value;
     root.dataset.readingSize = readingSize.value;
     root.style.colorScheme = variant;
     if (typeof window !== "undefined" && window.archiveDesktop?.isDesktop) {
@@ -328,7 +328,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   }
 
   function registerExternalThemes(
-    incoming: readonly Md3eThemePackage[],
+    incoming: readonly ThemePackage[],
     errors: ReadonlyArray<{ id: string; error: string }> = [],
     nextStylePacks?: readonly StylePackPackage[],
     hasDefaultThemeArchive = false,
@@ -471,7 +471,7 @@ export function createMd3eTheme(): Md3eThemeRuntime {
     void reloadExternalThemes();
   }
 
-  const runtime: Md3eThemeRuntime = {
+  const runtime: ThemeRuntime = {
     stylePacks,
     surfaceStyle,
     themes: allThemes,
@@ -510,11 +510,11 @@ export function createMd3eTheme(): Md3eThemeRuntime {
   return runtime;
 }
 
-export function useTheme(): Md3eThemeRuntime {
+export function useTheme(): ThemeRuntime {
   const injected = inject(INJECTION_KEY, singletonRuntime);
-  return injected ?? createMd3eTheme();
+  return injected ?? createThemeRuntime();
 }
 
-export function getActiveTheme(): Md3eThemePackage {
+export function getActiveTheme(): ThemePackage {
   return singletonRuntime?.activeTheme.value ?? defaultTheme;
 }

@@ -43,7 +43,7 @@ const hasFrame = computed(() => Boolean(slots.prefix || slots.suffix || props.wr
 const inputClasses = computed(() => [
   props.variant === "bare"
     ? ""
-    : ["md3e-input", { "md3e-input--pill": props.variant === "pill" }],
+    : ["ui-input", { "ui-input--pill": props.variant === "pill" }],
   props.inputClass,
 ]);
 

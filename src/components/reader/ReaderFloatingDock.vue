@@ -95,7 +95,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
 </script>
 
 <template>
-  <Transition name="md3e-popover">
+  <Transition name="ui-popover">
     <nav v-if="tocOpen && userTurns.length > 0" aria-label="提问轮次目录" class="reader-toc-popover">
       <div class="reader-toc-header">
         <UiSearchInput
@@ -114,7 +114,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
             :active="activeTurn === t.turnNumber"
             @click="emit('scrollToTurn', t.id, t.turnNumber)"
           >
-            <span class="reader-toc-num md3e-tabular">#{{ t.turnNumber }}</span>
+            <span class="reader-toc-num ui-tabular">#{{ t.turnNumber }}</span>
             <span class="reader-toc-text">{{ t.summary }}</span>
           </UiNavItem>
         </li>
@@ -135,7 +135,7 @@ watch(() => props.tocOpen, (open) => { if (!open) tocQuery.value = ""; });
         @click="toggleToc"
       >
         <UiIcon name="list" :size="16" />
-        <span class="md3e-tabular">轮次 ({{ activeTurn }}/{{ totalTurns }})</span>
+        <span class="ui-tabular">轮次 ({{ activeTurn }}/{{ totalTurns }})</span>
       </UiButton>
 
       <UiFlyout

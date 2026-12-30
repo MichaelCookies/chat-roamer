@@ -139,7 +139,7 @@ const distinctPreview = computed(() =>
       </span>
     </div>
 
-    <div class="wb-session-foot md3e-tabular">
+    <div class="wb-session-foot ui-tabular">
       <div class="wb-session-foot-tags">
         <UiBadge
           v-if="listItemStyle === 'conversational' && channelLabel"

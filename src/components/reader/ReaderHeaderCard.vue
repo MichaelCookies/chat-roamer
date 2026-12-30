@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
           :title="titleExpanded ? '收起完整标题' : '展开完整标题'"
           @click="toggleTitleExpanded"
         >
-          <UiIcon name="chevron-down" :size="20" class="md3e-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
+          <UiIcon name="chevron-down" :size="20" class="ui-disclosure-chevron" :style="titleExpanded ? 'transform: rotate(180deg)' : ''" />
         </UiIconButton>
       </div>
 
@@ -319,21 +319,21 @@ onBeforeUnmount(() => {
         </template>
         <span v-if="lastUpdatedText" class="reader-meta-divider" />
       </template>
-      <span v-if="lastUpdatedText" class="md3e-tabular">{{ lastUpdatedText }}</span>
+      <span v-if="lastUpdatedText" class="ui-tabular">{{ lastUpdatedText }}</span>
       <template v-if="headerStyle !== 'document-brief'">
         <span class="reader-meta-divider" />
-        <span class="md3e-tabular">{{ detail.stats.turnCount }} 轮问答</span>
+        <span class="ui-tabular">{{ detail.stats.turnCount }} 轮问答</span>
         <template v-if="showToolStats && (detail.stats.toolCallCount ?? 0) > 0">
           <span class="reader-meta-divider" />
-          <span class="md3e-tabular">{{ detail.stats.toolCallCount }} 步工具</span>
+          <span class="ui-tabular">{{ detail.stats.toolCallCount }} 步工具</span>
         </template>
         <template v-if="detail.stats.totalTokens > 0">
           <span class="reader-meta-divider" />
-          <span class="md3e-tabular">{{ detail.stats.totalTokens.toLocaleString() }} Token</span>
+          <span class="ui-tabular">{{ detail.stats.totalTokens.toLocaleString() }} Token</span>
         </template>
         <template v-if="detail.stats.thoughtCount > 0">
           <span class="reader-meta-divider" />
-          <span class="md3e-tabular">思考 {{ detail.stats.thoughtCount }}/{{ detail.stats.modelMessageCount }}</span>
+          <span class="ui-tabular">思考 {{ detail.stats.thoughtCount }}/{{ detail.stats.modelMessageCount }}</span>
         </template>
       </template>
     </div>
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
           <UiIcon
             name="chevron-down"
             :size="15"
-            class="md3e-disclosure-chevron"
+            class="ui-disclosure-chevron"
             :style="folderExpanded ? 'transform: rotate(180deg)' : ''"
           />
         </UiIconButton>
@@ -434,11 +434,11 @@ onBeforeUnmount(() => {
     <div v-if="headerStyle === 'document-brief'" class="reader-stats-strip">
       <div class="reader-stat-cell">
         <span class="reader-stat-label">问答轮次</span>
-        <span class="reader-stat-value md3e-tabular">{{ detail.stats.turnCount }}</span>
+        <span class="reader-stat-value ui-tabular">{{ detail.stats.turnCount }}</span>
       </div>
       <div class="reader-stat-cell">
         <span class="reader-stat-label">Token 总量</span>
-        <span class="reader-stat-value md3e-tabular">{{ detail.stats.totalTokens.toLocaleString() }}</span>
+        <span class="reader-stat-value ui-tabular">{{ detail.stats.totalTokens.toLocaleString() }}</span>
         <UiProgress
           v-if="tokenDistribution.segments.length > 0"
           :segments="tokenDistribution.segments"
@@ -447,18 +447,18 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="showToolStats" class="reader-stat-cell">
         <span class="reader-stat-label">工具操作</span>
-        <span class="reader-stat-value md3e-tabular">{{ detail.stats.toolCallCount ?? 0 }}</span>
-        <span class="reader-stat-sub md3e-tabular">{{ detail.segmentCount ?? 1 }} 个分段</span>
+        <span class="reader-stat-value ui-tabular">{{ detail.stats.toolCallCount ?? 0 }}</span>
+        <span class="reader-stat-sub ui-tabular">{{ detail.segmentCount ?? 1 }} 个分段</span>
       </div>
       <div class="reader-stat-cell">
         <span class="reader-stat-label">思考覆盖</span>
-        <span class="reader-stat-value md3e-tabular">{{ detail.stats.thoughtCount }} / {{ detail.stats.modelMessageCount }}</span>
-        <span v-if="detail.stats.thoughtTokens > 0" class="reader-stat-sub md3e-tabular">{{ tokenDistribution.thoughtShare }}% Token</span>
+        <span class="reader-stat-value ui-tabular">{{ detail.stats.thoughtCount }} / {{ detail.stats.modelMessageCount }}</span>
+        <span v-if="detail.stats.thoughtTokens > 0" class="reader-stat-sub ui-tabular">{{ tokenDistribution.thoughtShare }}% Token</span>
       </div>
       <div v-if="showGroundingStats" class="reader-stat-cell">
         <span class="reader-stat-label">联网溯源</span>
-        <span class="reader-stat-value md3e-tabular">{{ detail.stats.groundingCount }}</span>
-        <span v-if="detail.stats.attachmentCount > 0" class="reader-stat-sub md3e-tabular">附件 {{ detail.stats.attachmentCount }}</span>
+        <span class="reader-stat-value ui-tabular">{{ detail.stats.groundingCount }}</span>
+        <span v-if="detail.stats.attachmentCount > 0" class="reader-stat-sub ui-tabular">附件 {{ detail.stats.attachmentCount }}</span>
       </div>
     </div>
 
@@ -476,11 +476,11 @@ onBeforeUnmount(() => {
       class="system-instruction-disclosure"
     >
       <template #summary>
-        <div class="md3e-disclosure-summary-title">
+        <div class="ui-disclosure-summary-title">
           <UiIcon name="info" :size="16" />
-          <span class="md3e-disclosure-text-pair">
+          <span class="ui-disclosure-text-pair">
             <span>系统提示词</span>
-            <span class="md3e-disclosure-sub md3e-tabular">{{ detail.systemInstruction.length }} 字符</span>
+            <span class="ui-disclosure-sub ui-tabular">{{ detail.systemInstruction.length }} 字符</span>
           </span>
         </div>
       </template>

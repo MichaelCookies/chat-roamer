@@ -1,23 +1,28 @@
+import {
+  DEFAULT_THEME_ICON_SET,
+  THEME_ICON_SET_FLUENT,
+  THEME_ICON_SET_MD3,
+  type ThemeIconSetId,
+} from "../../shared/theme-contract";
 import { FLUENT_ICON_PATHS } from "./fluent";
 import { MD3_ICON_PATHS, type IconName } from "./md3";
 
 export { FLUENT_ICON_PATHS } from "./fluent";
 export { MD3_ICON_PATHS, type IconName } from "./md3";
 
-export type IconChrome = "md3" | "fluent";
-
-/** 默认导出 MD3 图标表以保持兼容 */
+// 基础表在类型上必须覆盖所有语义名。扩展图集可以只实现部分图标。
+const icons: Record<ThemeIconSetId, Partial<Record<IconName, string>>> = {
+  [THEME_ICON_SET_FLUENT]: FLUENT_ICON_PATHS,
+  [THEME_ICON_SET_MD3]: MD3_ICON_PATHS,
+};
 export const ICON_PATHS = MD3_ICON_PATHS;
-
 export const ICON_FILL_RULES: Partial<Record<IconName, "evenodd">> = {};
 
-/**
- * 按当前主题控件体系（MD3E vs Fluent 2 / WinUI 3）分发对应图标集，
- * 两个图标表独立维护，互不混用。
- */
-export function resolveIconPath(name: IconName, chrome: IconChrome = "md3"): string {
-  if (chrome === "fluent") {
-    return FLUENT_ICON_PATHS[name] ?? MD3_ICON_PATHS[name];
-  }
-  return MD3_ICON_PATHS[name];
+export function resolveIcon(name: IconName, requested: ThemeIconSetId = DEFAULT_THEME_ICON_SET) {
+  const path = icons[requested][name];
+  return path ? { set: requested, path } : { set: THEME_ICON_SET_MD3, path: ICON_PATHS[name] };
+}
+
+export function resolveIconPath(name: IconName, iconSet?: ThemeIconSetId): string {
+  return resolveIcon(name, iconSet).path;
 }

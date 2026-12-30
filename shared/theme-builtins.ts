@@ -5,34 +5,20 @@ import {
   isValidSurfaceStyleId,
   materializeDefaultSchemesForStylePack,
   type ColorSchemeSeedSpec,
-  type Md3eThemePackage,
+  type ThemePackage,
   type StylePackPackage,
   type StylePackSummary,
   type SurfaceStyleId,
 } from "./theme-core";
-import { FLUENT_UI_PRESET } from "./theme-ui-presets";
+import legacyIds from "./theme-legacy-ids.json";
 import { PRODUCT } from "./product";
 
 export const DEFAULT_SURFACE_STYLE: SurfaceStyleId = "default";
 export const DEFAULT_THEME_ID = "default";
 
-const LEGACY_STYLE_ID_ALIASES: Readonly<Record<string, string>> = {
-  fluent2: "winui3",
-  md3e: "material-you",
-};
+const LEGACY_STYLE_ID_ALIASES: Readonly<Record<string, string>> = legacyIds.style;
 
-const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
-  "fluent-windows-blue": "winui-blue",
-  "fluent-indigo": "winui-blue",
-  "fluent-spruce-teal": "winui-teal",
-  "fluent-deepslate": "winui-teal",
-  "fluent-forest-green": "winui-green",
-  "fluent-emerald": "winui-green",
-  "fluent-copper-orange": "winui-orange",
-  "fluent-terracotta": "winui-orange",
-  "fluent-orchid": "winui-orchid",
-  "fluent-lapis": "winui-orchid",
-};
+const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = legacyIds.theme;
 
 /**
  * 产品蓝色基线：首屏和缺包时可独立渲染，绝不混入已安装主题包列表。
@@ -43,15 +29,13 @@ export const fallbackStylePack: StylePackPackage = createStylePackTemplate(
     name: "Default",
     description: "",
     defaultThemeId: DEFAULT_THEME_ID,
-    colorSystem: "fluent",
-    ui: FLUENT_UI_PRESET,
-    capabilities: { iconSet: "fluent" },
+    colorSystem: "custom",
     origin: "fallback",
     revision: 1,
   },
 );
 
-export const fluentWindowsBlueTheme: Md3eThemePackage = compileSchemeAgainstStylePack(
+export const fluentWindowsBlueTheme: ThemePackage = compileSchemeAgainstStylePack(
   {
     ...DEFAULT_BLUE_SEED,
     id: DEFAULT_THEME_ID,
@@ -62,13 +46,13 @@ export const fluentWindowsBlueTheme: Md3eThemePackage = compileSchemeAgainstStyl
   fallbackStylePack,
 );
 
-export const fallbackTheme: Md3eThemePackage = fluentWindowsBlueTheme;
-export const defaultTheme: Md3eThemePackage = fallbackTheme;
+export const fallbackTheme: ThemePackage = fluentWindowsBlueTheme;
+export const defaultTheme: ThemePackage = fallbackTheme;
 
 export const builtinStylePacks: readonly StylePackPackage[] = [fallbackStylePack];
-export const builtinThemes: readonly Md3eThemePackage[] = [fallbackTheme];
+export const builtinThemes: readonly ThemePackage[] = [fallbackTheme];
 
-export const builtinThemeMap: ReadonlyMap<string, Md3eThemePackage> = new Map(
+export const builtinThemeMap: ReadonlyMap<string, ThemePackage> = new Map(
   builtinThemes.map((item) => [item.id, item]),
 );
 
@@ -98,11 +82,11 @@ export function isRegisteredSurfaceStyle(
  */
 export function assembleThemeCatalog(input: {
   stylePacks?: readonly StylePackPackage[];
-  themes?: readonly Md3eThemePackage[];
+  themes?: readonly ThemePackage[];
   universalSchemes?: readonly ColorSchemeSeedSpec[];
 }): {
   stylePacks: StylePackPackage[];
-  themes: Md3eThemePackage[];
+  themes: ThemePackage[];
 } {
   const activeStylePacks: StylePackPackage[] = input.stylePacks
     ? [...input.stylePacks].sort(
@@ -114,7 +98,7 @@ export function assembleThemeCatalog(input: {
     activeStylePacks.map((pack) => [pack.id, pack]),
   );
 
-  const themesById = new Map<string, Md3eThemePackage>();
+  const themesById = new Map<string, ThemePackage>();
   for (const theme of input.themes ?? []) {
     if (
       activeStylePacks.length > 0
@@ -169,17 +153,17 @@ export function assembleThemeCatalog(input: {
 
 export function themesForPack(
   styleId: SurfaceStyleId,
-  themes: readonly Md3eThemePackage[] = [],
-): Md3eThemePackage[] {
+  themes: readonly ThemePackage[] = [],
+): ThemePackage[] {
   const normalized = normalizeLegacyStyleId(styleId);
   return themes.filter((t) => t.targetStyle === normalized);
 }
 
 export function resolveThemePackage(
   themeId?: string | null,
-  themes: readonly Md3eThemePackage[] = [],
+  themes: readonly ThemePackage[] = [],
   stylePacks: readonly StylePackSummary[] = [],
-): Md3eThemePackage {
+): ThemePackage {
   if (themes.length === 0) {
     return fallbackTheme;
   }
@@ -200,7 +184,7 @@ export function resolveThemePackage(
 export function resolveCounterpartThemeId(
   currentThemeId: string,
   targetStyleId: SurfaceStyleId,
-  themes: readonly Md3eThemePackage[] = [],
+  themes: readonly ThemePackage[] = [],
   stylePacks: readonly StylePackSummary[] = [],
 ): string {
   const normalizedStyle = normalizeLegacyStyleId(targetStyleId);

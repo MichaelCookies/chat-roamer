@@ -1,4 +1,5 @@
 import { assertAllowedKeys, assertPlainObject, assertThemeSchemaVersion } from "./theme-fields";
+import { adaptLegacyPresentation, readLegacyCraft } from "./theme-legacy-contract";
 import { validateCapabilities, validateUi, type ThemeUi } from "./theme-ui";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
 import {
@@ -7,10 +8,11 @@ import {
   fallbackStylePack,
   isValidSurfaceStyleId,
   materializeDefaultSchemesForStylePack,
+  mergeMotionSystem,
   type ColorSchemeSeedSpec,
-  type Md3ColorRoleKey,
-  type Md3ColorRoles,
-  type Md3eThemePackage,
+  type ThemeColorRoleKey,
+  type ThemeColorRoles,
+  type ThemePackage,
   type StyleColorSystemMode,
   type StylePackPackage,
   type ThemePackOrigin,
@@ -36,6 +38,9 @@ import {
   type CompiledDeclarativeThemePack,
 } from "./theme-schema-validators";
 export type { CompileThemePackOptions, CompiledDeclarativeThemePack };
+
+// 配色来源和生成算法是两个维度；两者都不决定形状、动效或组件外观。
+const paletteModes = { fluent: "accent", tonal: "tonal", flat: "flat" } as const;
 
 function upgradeShellTokens(ui: ThemeUi | undefined, craft: NonNullable<ReturnType<typeof validateCraft>>) {
   if (craft.navChrome !== "rail-pill" && craft.headerChrome !== "elevated" && craft.backdropBlur !== 0) return ui;
@@ -149,11 +154,11 @@ function hexTone(hex: string): number {
  */
 export function validateThemeReadability(
   themeId: string,
-  palette: { light: Md3ColorRoles; dark: Md3ColorRoles },
+  palette: { light: ThemeColorRoles; dark: ThemeColorRoles },
 ): void {
   const pairs: Array<{
-    fg: Md3ColorRoleKey;
-    bg: Md3ColorRoleKey;
+    fg: ThemeColorRoleKey;
+    bg: ThemeColorRoleKey;
     minDelta: number;
   }> = [
     { fg: "on-surface", bg: "surface", minDelta: 45 },
@@ -276,25 +281,20 @@ export function compileDeclarativeThemePack(
   }
 
   const isStandaloneStylePack = explicitTargetStyle === id;
-  const rawColorSystem = obj.colorSystem;
-  if (
-    rawColorSystem !== undefined &&
-    rawColorSystem !== "default" &&
-    rawColorSystem !== "custom" &&
-    rawColorSystem !== "fluent" &&
-    rawColorSystem !== "tonal" &&
-    rawColorSystem !== "flat"
-  ) {
-    throw new Error('colorSystem 仅允许 default、custom、fluent、tonal 或 flat');
-  }
-
   const hasSchemesArray = obj.schemes !== undefined;
   const hasTopSeed = obj.seed !== undefined;
-  const colorSystem: StyleColorSystemMode =
-    (rawColorSystem as StyleColorSystemMode | undefined) ??
-    (hasSchemesArray || hasTopSeed ? "custom" : "default");
+  const legacy = readLegacyCraft(obj.craft);
+  const rawSystem = obj.colorSystem;
+  let colorSystem: StyleColorSystemMode = hasSchemesArray || hasTopSeed ? "custom" : "default";
+  let paletteMode = legacy.paletteMode;
+  if (rawSystem === "default" || rawSystem === "custom") colorSystem = rawSystem;
+  else if (typeof rawSystem === "string" && Object.hasOwn(paletteModes, rawSystem)) {
+    paletteMode = paletteModes[rawSystem as keyof typeof paletteModes];
+  } else if (rawSystem !== undefined) {
+    throw new Error("colorSystem 仅允许 default、custom、fluent、tonal 或 flat");
+  }
 
-  let ui = validateUi(obj.ui);
+  const ui = validateUi(obj.ui);
   const capabilities = validateCapabilities(obj.capabilities);
   // v3 才可写入导航、停靠栏、操作面与光效的样式。老版本只读既有能力。
   const hasOptics = ui && [ui.shared, ui.light, ui.dark].some(map =>
@@ -313,7 +313,8 @@ export function compileDeclarativeThemePack(
       throw new Error("此主题包声明的格式版本过低，请使用新版格式重新打包。");
     }
   }
-  const craft = validateCraft(obj.craft, explicitTargetStyle);
+  const craft = validateCraft(legacy.craft, explicitTargetStyle);
+  const adapted = adaptLegacyPresentation(legacy, ui, capabilities);
   const shape = validateShape(obj.shape);
   const state = validateState(obj.state);
   const elevation = validateElevation(obj.elevation);
@@ -337,12 +338,13 @@ export function compileDeclarativeThemePack(
       ...basePack,
       revision,
       origin,
-      ui: ui ? {
-        shared: { ...basePack.ui?.shared, ...ui.shared },
-        light: { ...basePack.ui?.light, ...ui.light },
-        dark: { ...basePack.ui?.dark, ...ui.dark },
+      paletteMode: paletteMode ?? basePack.paletteMode,
+      ui: adapted.ui ? {
+        shared: { ...basePack.ui?.shared, ...adapted.ui.shared },
+        light: { ...basePack.ui?.light, ...adapted.ui.light },
+        dark: { ...basePack.ui?.dark, ...adapted.ui.dark },
       } : basePack.ui,
-      capabilities: { ...basePack.capabilities, ...capabilities },
+      capabilities: { ...basePack.capabilities, ...adapted.capabilities },
       craft: { ...basePack.craft, ...(craft ?? {}), surfaceStyle: explicitTargetStyle },
       shape: { ...basePack.shape, ...(shape ?? {}) },
       state: { ...basePack.state, ...(state ?? {}) },
@@ -350,7 +352,7 @@ export function compileDeclarativeThemePack(
       typography: { ...basePack.typography, ...(typography ?? {}) },
       layout: { ...basePack.layout, ...(layout ?? {}) },
       motion: motion
-        ? createStylePackTemplate(explicitTargetStyle, { motion }).motion
+        ? mergeMotionSystem(basePack.motion, motion)
         : basePack.motion,
     };
     const seedSpec = parseColorSeedFields(obj, id);
@@ -392,12 +394,14 @@ export function compileDeclarativeThemePack(
       : undefined;
 
   // 首次预装后不覆盖旧包；在旧格式入口把布局提示转换为新槽位，运行时不按包名分派。
-  if (obj.schemaVersion < 3 && craft) ui = upgradeShellTokens(ui, craft);
+  const { defaults } = adapted;
+  const shellUi = obj.schemaVersion < 3 && craft ? upgradeShellTokens(adapted.ui, craft) : adapted.ui;
   const stylePack = createStylePackTemplate(id, {
     name,
     description,
     defaultThemeId: requestedDefaultThemeId ?? `${id}-default`,
     colorSystem,
+    paletteMode,
     origin,
     packId,
     hasPreview,
@@ -405,18 +409,18 @@ export function compileDeclarativeThemePack(
     version,
     order,
     revision,
-    ui,
-    capabilities,
-    craft,
-    shape,
+    ui: shellUi,
+    capabilities: adapted.capabilities,
+    craft: { ...defaults?.craft, ...craft },
+    shape: { ...defaults?.shape, ...shape },
     state,
-    elevation,
-    typography,
-    layout,
-    motion,
+    elevation: { ...defaults?.elevation, ...elevation },
+    typography: { ...defaults?.typography, ...typography },
+    layout: { ...defaults?.layout, ...layout },
+    motion: defaults ? mergeMotionSystem(defaults.motion, motion) : motion,
   });
 
-  const compiledThemes: Md3eThemePackage[] = [];
+  const compiledThemes: ThemePackage[] = [];
   if (hasSchemesArray) {
     if (!Array.isArray(obj.schemes) || obj.schemes.length === 0 || obj.schemes.length > 24) {
       throw new Error("style-pack 的 schemes 必须为 1 至 24 项的数组");
@@ -495,7 +499,7 @@ export function compileDeclarativeThemePack(
 export function compileDeclarativeThemeJson(
   raw: unknown,
   options: CompileThemePackOptions = {},
-): Md3eThemePackage {
+): ThemePackage {
   const result = compileDeclarativeThemePack(raw, options);
   if (result.themes.length > 0) {
     return result.themes[0];

@@ -38,11 +38,11 @@ const uiAttrs = useUiComponent("split-button", () => ({
 </script>
 
 <template>
-  <div v-bind="uiAttrs" class="md3e-split-wrap" data-ui-slot="root">
+  <div v-bind="uiAttrs" class="ui-split-wrap" data-ui-slot="root">
     <button
       type="button"
       data-ui-slot="leading"
-      class="ui-btn md3e-split-leading"
+      class="ui-btn ui-split-leading"
       :class="[`ui-btn--${variant}`, { 'ui-btn--sm': size === 'sm' }]"
       :disabled="disabled || leadingDisabled"
       :aria-label="leadingLabel"
@@ -53,7 +53,7 @@ const uiAttrs = useUiComponent("split-button", () => ({
     <button
       type="button"
       data-ui-slot="trailing"
-      class="ui-btn md3e-split-trailing"
+      class="ui-btn ui-split-trailing"
       :class="[`ui-btn--${variant}`, { 'ui-btn--sm': size === 'sm' }]"
       :disabled="disabled || trailingDisabled"
       :aria-label="trailingLabel"
@@ -62,7 +62,7 @@ const uiAttrs = useUiComponent("split-button", () => ({
       aria-haspopup="menu"
       @click="emit('trailingClick', $event)"
     >
-      <UiIcon name="chevron-down" :size="16" class="md3e-split-chevron" data-ui-slot="chevron" />
+      <UiIcon name="chevron-down" :size="16" class="ui-split-chevron" data-ui-slot="chevron" />
     </button>
   </div>
 </template>

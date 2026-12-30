@@ -489,7 +489,7 @@ async function handleStopStandby() {
               @click="mode = 'single'"
             >
               <strong style="font-size: 13.5px">单会话自动待命</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">当前对话进入原地等待状态，随时接住发来的后续任务并自动处理</span>
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant); line-height: 1.45">当前对话进入原地等待状态，随时接住发来的后续任务并自动处理</span>
             </UiCard>
             <UiCard
               as="button"
@@ -499,7 +499,7 @@ async function handleStopStandby() {
               @click="mode = 'paired'"
             >
               <strong style="font-size: 13.5px">双对话结对往返</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.45">绑定另一个本地助手对话，自动往返派发任务与回传结果</span>
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant); line-height: 1.45">绑定另一个本地助手对话，自动往返派发任务与回传结果</span>
             </UiCard>
           </div>
         </section>
@@ -519,7 +519,7 @@ async function handleStopStandby() {
         <section v-if="mode === 'paired'" style="display: grid; gap: 6px">
           <div style="display: grid; gap: 2px">
             <strong style="font-size: 13.5px">首轮协作任务（可选）</strong>
-            <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
+            <span style="font-size: 12px; color: var(--sys-on-surface-variant)">
               填写后将一并写入主控端结对配置，粘贴主控拉取指令即可直接开始执行，无需手动补输任务
             </span>
           </div>
@@ -535,7 +535,7 @@ async function handleStopStandby() {
           <div class="assistant-connect-row" style="flex-wrap: wrap">
             <div style="display: grid; gap: 2px">
               <strong style="font-size: 13px">自动往返上限</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">限制连续自动来回次数，防止死循环消耗额度（1 至 10）</span>
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant)">限制连续自动来回次数，防止死循环消耗额度（1 至 10）</span>
             </div>
             <UiStepper
               v-model="maxHops"
@@ -551,7 +551,7 @@ async function handleStopStandby() {
           <div class="assistant-connect-row" style="flex-wrap: wrap">
             <div style="display: grid; gap: 2px">
               <strong style="font-size: 13px">空闲自动结束</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">连续无新任务超时后自动退出待命（2 至 30 分钟）</span>
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant)">连续无新任务超时后自动退出待命（2 至 30 分钟）</span>
             </div>
             <UiStepper
               v-model="idleMinutes"

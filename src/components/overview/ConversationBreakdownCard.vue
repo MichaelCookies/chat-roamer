@@ -203,7 +203,7 @@ const displayedItems = computed(() =>
           />
         </div>
 
-        <span class="breakdown-row-val md3e-tabular">
+        <span class="breakdown-row-val ui-tabular">
           <template v-if="breakdownMetric === 'tokens'">
             {{ formatCompactTokens(row.stats.totalTokens) }} tok
           </template>

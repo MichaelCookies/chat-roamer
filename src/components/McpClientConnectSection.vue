@@ -319,10 +319,10 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
     vs === "client_disabled" ||
     vs === "recovery_failed"
   ) {
-    return "var(--m3-error)";
+    return "var(--sys-error)";
   }
   if (vs === "connecting" || vs === "syncing_tools") {
-    return "var(--m3-primary)";
+    return "var(--sys-primary)";
   }
   if (
     vs === "disconnected_running" ||
@@ -331,12 +331,12 @@ function clientStatusColor(info?: ClientConnectionStatus): string {
     vs === "no_tools" ||
     vs === "probe_unknown"
   ) {
-    return "var(--m3-warning)";
+    return "var(--sys-warning)";
   }
   if (vs === "ready") {
-    return "var(--m3-success)";
+    return "var(--sys-success)";
   }
-  return "var(--m3-on-surface-variant)";
+  return "var(--sys-on-surface-variant)";
 }
 
 function clientStatusSummary(info: ClientConnectionStatus | undefined, label: string): string {
@@ -390,7 +390,7 @@ function processStateLabel(info?: ClientConnectionStatus): string {
           <div style="display: grid; gap: 2px; min-width: 0">
             <span>{{ item.name }}</span>
             <span
-              class="md3e-tabular"
+              class="ui-tabular"
               style="font-size: 11.5px; font-weight: 400; display: inline-flex; align-items: center; gap: 5px"
               :style="{ color: clientStatusColor(clients?.[item.id]) }"
             >
@@ -540,7 +540,7 @@ function processStateLabel(info?: ClientConnectionStatus): string {
         v-if="expandedDiagId === item.id && clients?.[item.id]?.diagnostic"
         elevation="low"
         shape="md"
-        class="assistant-connect-diag md3e-tabular"
+        class="assistant-connect-diag ui-tabular"
       >
         <div class="assistant-connect-diag-row">
           <span>

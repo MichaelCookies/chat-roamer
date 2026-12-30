@@ -67,24 +67,24 @@ const visiblePartners = computed(() =>
     >
       <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; flex: 1 1 0; font-size: 12.5px">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
-          <span style="color: var(--m3-primary); font-weight: 600; flex-shrink: 0">待命接活方</span>
+          <span style="color: var(--sys-primary); font-weight: 600; flex-shrink: 0">待命接活方</span>
           <template v-if="plannedStandbySide">
             <UiAvatar kind="plugin" :plugin-id="plannedStandbySide.source" :size="14" style="flex-shrink: 0" />
             <strong style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ plannedStandbySide.title }}
             </strong>
           </template>
-          <span v-else style="color: var(--m3-on-surface-variant)">请先在下方选择伙伴对话</span>
+          <span v-else style="color: var(--sys-on-surface-variant)">请先在下方选择伙伴对话</span>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
-          <span style="color: var(--m3-on-surface-variant); font-weight: 600; flex-shrink: 0">主控派活方</span>
+          <span style="color: var(--sys-on-surface-variant); font-weight: 600; flex-shrink: 0">主控派活方</span>
           <template v-if="plannedMasterSide">
             <UiAvatar kind="plugin" :plugin-id="plannedMasterSide.source" :size="14" style="flex-shrink: 0" />
             <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ plannedMasterSide.title }}
             </span>
           </template>
-          <span v-else style="color: var(--m3-on-surface-variant)">请先在下方选择伙伴对话</span>
+          <span v-else style="color: var(--sys-on-surface-variant)">请先在下方选择伙伴对话</span>
         </div>
       </div>
       <UiButton variant="ghost" style="flex-shrink: 0" @click="emit('swapRoles')">
@@ -152,14 +152,14 @@ const visiblePartners = computed(() =>
           </span>
           <span
             v-if="sameCwdAsCurrent(item)"
-            style="font-size: 11.5px; color: var(--m3-primary); font-weight: 600; flex-shrink: 0"
+            style="font-size: 11.5px; color: var(--sys-primary); font-weight: 600; flex-shrink: 0"
           >
             同项目文件夹
           </span>
         </div>
         <span
           v-if="item.cwd"
-          style="font-size: 11.5px; color: var(--m3-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
+          style="font-size: 11.5px; color: var(--sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap"
         >
           {{ item.cwd }}
         </span>

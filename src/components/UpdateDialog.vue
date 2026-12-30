@@ -255,7 +255,7 @@ function handleTogglePrerelease(checked: boolean) {
 
           <div class="update-status-copy">
             <div class="update-status-title-row">
-              <strong class="update-status-title md3e-tabular">
+              <strong class="update-status-title ui-tabular">
                 {{ statusTitle }}
               </strong>
               <UiBadge
@@ -289,7 +289,7 @@ function handleTogglePrerelease(checked: boolean) {
                 检查失败
               </UiBadge>
             </div>
-            <p class="update-status-meta md3e-tabular" :class="{ 'is-error': isError }">
+            <p class="update-status-meta ui-tabular" :class="{ 'is-error': isError }">
               <UiSpinner v-if="isChecking" inline />
               <span>{{ statusSubtitle }}</span>
             </p>
@@ -312,7 +312,7 @@ function handleTogglePrerelease(checked: boolean) {
           class="update-progress-embed"
         >
           <UiProgress :value="progressPercent" label="更新下载进度" />
-          <div class="update-progress-meta md3e-tabular">
+          <div class="update-progress-meta ui-tabular">
             <span>{{ transferLabel }}</span>
             <span class="update-progress-right">
               <span v-if="speedLabel">{{ speedLabel }}</span>
@@ -333,7 +333,7 @@ function handleTogglePrerelease(checked: boolean) {
         class="update-summary-card"
       >
         <div class="update-summary-head">
-          <strong class="update-summary-title md3e-tabular">
+          <strong class="update-summary-title ui-tabular">
             v{{ state.availableVersion }} 更新内容
           </strong>
         </div>
@@ -385,7 +385,7 @@ function handleTogglePrerelease(checked: boolean) {
       >
         <div class="update-history-head">
           <div class="update-history-ver-row">
-            <strong class="update-history-ver md3e-tabular">v{{ entry.version }}</strong>
+            <strong class="update-history-ver ui-tabular">v{{ entry.version }}</strong>
             <UiBadge
               v-if="entry.version === state.currentVersion"
               tone="primary"

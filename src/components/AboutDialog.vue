@@ -159,7 +159,7 @@ function toggleNotice(id: string) {
           <div class="about-brand-copy">
             <div class="about-brand-title-row">
               <strong class="about-brand-name">{{ PRODUCT.productName }}</strong>
-              <span class="about-brand-version md3e-tabular">
+              <span class="about-brand-version ui-tabular">
                 v{{ PRODUCT.displayVersion || PRODUCT.version }}
               </span>
             </div>
@@ -287,13 +287,13 @@ function toggleNotice(id: string) {
         </UiSettingRow>
       </UiSettingGroup>
 
-      <div class="about-footer-line md3e-tabular">
+      <div class="about-footer-line ui-tabular">
         <span>{{ formatProductCopyright() }}</span>
       </div>
     </div>
 
     <div v-else-if="activeView === 'privacy'" class="about-subview-stack">
-      <div class="about-privacy-meta md3e-tabular">
+      <div class="about-privacy-meta ui-tabular">
         <span>更新日期：{{ PRIVACY_POLICY_UPDATED_DATE }}</span>
       </div>
       <UiCard
@@ -303,7 +303,7 @@ function toggleNotice(id: string) {
         shape="md"
         class="about-compliance-card"
       >
-        <strong class="about-compliance-title md3e-tabular">
+        <strong class="about-compliance-title ui-tabular">
           {{ idx + 1 }}. {{ sec.title }}
         </strong>
         <ul class="about-compliance-list">
@@ -319,7 +319,7 @@ function toggleNotice(id: string) {
             <strong class="about-compliance-title">
               {{ PRODUCT.productName }}（{{ PRODUCT.englishName }}）
             </strong>
-            <span class="about-license-meta md3e-tabular">
+            <span class="about-license-meta ui-tabular">
               {{ formatProductCopyright() }}
             </span>
           </div>
@@ -345,7 +345,7 @@ function toggleNotice(id: string) {
         </UiDisclosure>
       </UiCard>
 
-      <div class="about-license-section-head md3e-tabular">
+      <div class="about-license-section-head ui-tabular">
         <span>第三方开源组件（共 {{ visibleNotices.length }} 项）</span>
       </div>
 
@@ -362,7 +362,7 @@ function toggleNotice(id: string) {
             <div class="about-license-summary">
               <div class="about-license-summary-main">
                 <span class="about-license-name">{{ item.name }}</span>
-                <span class="about-license-ver md3e-tabular">{{ item.version }}</span>
+                <span class="about-license-ver ui-tabular">{{ item.version }}</span>
               </div>
               <UiBadge tone="neutral" shape="soft">
                 {{ item.license }}

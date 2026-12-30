@@ -1,30 +1,26 @@
-import { FLUENT_UI_PRESET } from "./theme-ui-presets";
 import {
   Hct,
   TonalPalette,
   argbFromHex,
 } from "@material/material-color-utilities";
 import {
-  deriveFluent2CraftColors,
-  deriveMd3eCraftColors,
-  styleDefaults,
+  deriveAccentCraftColors,
+  deriveTonalCraftColors,
+  PRODUCT_STYLE_DEFAULTS,
   toneHex,
   type ColorSchemeSeedSpec,
   type CraftSeedSpec,
-  type CraftTokens,
-  type Md3ColorRoles,
-  type Md3ElevationTokens,
-  type Md3LayoutTokens,
-  type Md3MotionSeedSpec,
-  type Md3MotionSystem,
-  type Md3ShapeScale,
-  type Md3StateTokens,
-  type Md3TypographyTokens,
-  type Md3eThemePackage,
-  type Md3eThemeSeedSpec,
+  type ThemeColorRoles,
+  type ThemeElevationTokens,
+  type ThemeLayoutTokens,
+  type ThemeMotionSeedSpec,
+  type ThemeMotionSystem,
+  type ThemeShapeScale,
+  type ThemeStateTokens,
+  type ThemeTypographyTokens,
+  type ThemePackage,
   type StylePackPackage,
   type SurfaceStyleId,
-  type ThemeCraftModeColors,
 } from "./theme-types-defaults";
 
 function createSemanticPalettes() {
@@ -40,7 +36,7 @@ export function generateHctPalettes(spec: {
   secondarySeed?: string;
   tertiarySeed?: string;
   chromaBoost?: number;
-}): { light: Md3ColorRoles; dark: Md3ColorRoles } {
+}): { light: ThemeColorRoles; dark: ThemeColorRoles } {
   const seedHct = Hct.fromInt(argbFromHex(spec.seed));
   const boost = spec.chromaBoost ?? 1;
 
@@ -66,7 +62,7 @@ export function generateHctPalettes(spec: {
   const neutralVariant = TonalPalette.fromHueAndChroma(seedHct.hue, 9);
   const semantic = createSemanticPalettes();
 
-  const light: Md3ColorRoles = {
+  const light: ThemeColorRoles = {
     primary: toneHex(primary, 40),
     "on-primary": toneHex(primary, 100),
     "primary-container": toneHex(primary, 90),
@@ -118,7 +114,7 @@ export function generateHctPalettes(spec: {
     info: toneHex(secondary, 40),
   };
 
-  const dark: Md3ColorRoles = {
+  const dark: ThemeColorRoles = {
     primary: toneHex(primary, 80),
     "on-primary": toneHex(primary, 20),
     "primary-container": toneHex(primary, 30),
@@ -173,15 +169,15 @@ export function generateHctPalettes(spec: {
   return { light, dark };
 }
 
-export function generateFluentPalettes(spec: {
+export function generateAccentPalettes(spec: {
   seed: string;
   secondarySeed?: string;
   tertiarySeed?: string;
   chromaBoost?: number;
 }): {
-  light: Md3ColorRoles;
-  dark: Md3ColorRoles;
-  micaNeutral: TonalPalette;
+  light: ThemeColorRoles;
+  dark: ThemeColorRoles;
+  accentNeutral: TonalPalette;
 } {
   const seedHct = Hct.fromInt(argbFromHex(spec.seed));
   const boost = spec.chromaBoost ?? 1;
@@ -206,10 +202,10 @@ export function generateFluentPalettes(spec: {
   // Windows 11 原生 Mica 底板：采样种子色相保留温润壁纸微染色（浅色 chroma = 7 / tone = 95，深色 chroma = 4 / tone = 12）
   const micaLightCanvas = TonalPalette.fromHueAndChroma(seedHct.hue, 7);
   const micaDarkCanvas = TonalPalette.fromHueAndChroma(seedHct.hue, 4);
-  const micaNeutral = TonalPalette.fromHueAndChroma(seedHct.hue, 3);
+  const accentNeutral = TonalPalette.fromHueAndChroma(seedHct.hue, 3);
   const semantic = createSemanticPalettes();
 
-  const light: Md3ColorRoles = {
+  const light: ThemeColorRoles = {
     primary: toneHex(accent, 42),
     "on-primary": "#FFFFFF",
     "primary-container": toneHex(accent, 92),
@@ -235,21 +231,21 @@ export function generateFluentPalettes(spec: {
     "on-tertiary-fixed": toneHex(tertiary, 14),
     "on-tertiary-fixed-variant": toneHex(tertiary, 32),
     background: toneHex(micaLightCanvas, 95),
-    "on-background": toneHex(micaNeutral, 10),
+    "on-background": toneHex(accentNeutral, 10),
     surface: toneHex(micaLightCanvas, 95),
     "surface-dim": toneHex(micaLightCanvas, 90),
     "surface-bright": "#FFFFFF",
     "surface-container-lowest": "#FFFFFF",
-    "surface-container-low": toneHex(micaNeutral, 98),
+    "surface-container-low": toneHex(accentNeutral, 98),
     "surface-container": toneHex(micaLightCanvas, 92),
     "surface-container-high": toneHex(micaLightCanvas, 89),
     "surface-container-highest": toneHex(micaLightCanvas, 86),
-    "on-surface": toneHex(micaNeutral, 10),
-    "on-surface-variant": toneHex(micaNeutral, 38),
-    outline: toneHex(micaNeutral, 56),
-    "outline-variant": toneHex(micaNeutral, 88),
-    "inverse-surface": toneHex(micaNeutral, 20),
-    "inverse-on-surface": toneHex(micaNeutral, 96),
+    "on-surface": toneHex(accentNeutral, 10),
+    "on-surface-variant": toneHex(accentNeutral, 38),
+    outline: toneHex(accentNeutral, 56),
+    "outline-variant": toneHex(accentNeutral, 88),
+    "inverse-surface": toneHex(accentNeutral, 20),
+    "inverse-on-surface": toneHex(accentNeutral, 96),
     "inverse-primary": toneHex(accent, 74),
     scrim: "#000000",
     error: toneHex(semantic.error, 40),
@@ -261,7 +257,7 @@ export function generateFluentPalettes(spec: {
     info: toneHex(secondary, 42),
   };
 
-  const dark: Md3ColorRoles = {
+  const dark: ThemeColorRoles = {
     primary: toneHex(accent, 74),
     "on-primary": toneHex(accent, 10),
     "primary-container": toneHex(accent, 26),
@@ -287,7 +283,7 @@ export function generateFluentPalettes(spec: {
     "on-tertiary-fixed": toneHex(tertiary, 14),
     "on-tertiary-fixed-variant": toneHex(tertiary, 32),
     background: toneHex(micaDarkCanvas, 12),
-    "on-background": toneHex(micaNeutral, 96),
+    "on-background": toneHex(accentNeutral, 96),
     surface: toneHex(micaDarkCanvas, 12),
     "surface-dim": toneHex(micaDarkCanvas, 9),
     "surface-bright": toneHex(micaDarkCanvas, 26),
@@ -296,12 +292,12 @@ export function generateFluentPalettes(spec: {
     "surface-container": toneHex(micaDarkCanvas, 21),
     "surface-container-high": toneHex(micaDarkCanvas, 24),
     "surface-container-highest": toneHex(micaDarkCanvas, 28),
-    "on-surface": toneHex(micaNeutral, 96),
-    "on-surface-variant": toneHex(micaNeutral, 76),
-    outline: toneHex(micaNeutral, 50),
+    "on-surface": toneHex(accentNeutral, 96),
+    "on-surface-variant": toneHex(accentNeutral, 76),
+    outline: toneHex(accentNeutral, 50),
     "outline-variant": toneHex(micaDarkCanvas, 24),
-    "inverse-surface": toneHex(micaNeutral, 92),
-    "inverse-on-surface": toneHex(micaNeutral, 14),
+    "inverse-surface": toneHex(accentNeutral, 92),
+    "inverse-on-surface": toneHex(accentNeutral, 14),
     "inverse-primary": toneHex(accent, 42),
     scrim: "#000000",
     error: toneHex(semantic.error, 76),
@@ -313,7 +309,7 @@ export function generateFluentPalettes(spec: {
     info: toneHex(secondary, 76),
   };
 
-  return { light, dark, micaNeutral };
+  return { light, dark, accentNeutral };
 }
 
 export function generateFlatPalettes(spec: {
@@ -322,14 +318,14 @@ export function generateFlatPalettes(spec: {
   tertiarySeed?: string;
   chromaBoost?: number;
 }): {
-  light: Md3ColorRoles;
-  dark: Md3ColorRoles;
+  light: ThemeColorRoles;
+  dark: ThemeColorRoles;
   flatNeutral: TonalPalette;
 } {
-  const base = generateFluentPalettes(spec);
+  const base = generateAccentPalettes(spec);
   const seedHct = Hct.fromInt(argbFromHex(spec.seed));
   const flatNeutral = TonalPalette.fromHueAndChroma(seedHct.hue, 1.5);
-  const light: Md3ColorRoles = {
+  const light: ThemeColorRoles = {
     ...base.light,
     background: toneHex(flatNeutral, 97),
     surface: toneHex(flatNeutral, 97),
@@ -346,7 +342,7 @@ export function generateFlatPalettes(spec: {
     outline: toneHex(flatNeutral, 52),
     "outline-variant": toneHex(flatNeutral, 84),
   };
-  const dark: Md3ColorRoles = {
+  const dark: ThemeColorRoles = {
     ...base.dark,
     background: toneHex(flatNeutral, 9),
     surface: toneHex(flatNeutral, 9),
@@ -366,10 +362,10 @@ export function generateFlatPalettes(spec: {
   return { light, dark, flatNeutral };
 }
 
-function mergeMotionSystem(
-  base: Md3MotionSystem,
-  override?: Md3MotionSeedSpec,
-): Md3MotionSystem {
+export function mergeMotionSystem(
+  base: ThemeMotionSystem,
+  override?: ThemeMotionSeedSpec,
+): ThemeMotionSystem {
   return {
     standardDurationScale:
       override?.standardDurationScale ?? base.standardDurationScale,
@@ -386,65 +382,29 @@ function mergeMotionSystem(
   };
 }
 
-function mergeCraftTokens(
-  defaults: ReturnType<typeof styleDefaults>["craft"],
-  derivedColors: { light: ThemeCraftModeColors; dark: ThemeCraftModeColors },
-  override: CraftSeedSpec | undefined,
-  surfaceStyle: SurfaceStyleId,
-): CraftTokens {
-  return {
-    ...defaults,
-    surfaceStyle,
-    navChrome: override?.navChrome ?? defaults.navChrome,
-    borderWidth: override?.borderWidth ?? defaults.borderWidth,
-    controlRadius: override?.controlRadius ?? defaults.controlRadius,
-    searchRadius: override?.searchRadius ?? defaults.searchRadius,
-    flyoutRadius: override?.flyoutRadius ?? defaults.flyoutRadius,
-    backdropBlur: override?.backdropBlur ?? defaults.backdropBlur,
-    cardOpacity: override?.cardOpacity ?? defaults.cardOpacity,
-    specularRimStrength: override?.specularRimStrength ?? defaults.specularRimStrength,
-    ambientGlowStrength: override?.ambientGlowStrength ?? defaults.ambientGlowStrength,
-    progressTrackHeight: override?.progressTrackHeight ?? defaults.progressTrackHeight,
-    headerChrome: override?.headerChrome ?? defaults.headerChrome,
-    turnLayout: override?.turnLayout ?? defaults.turnLayout,
-    settingsLayout: override?.settingsLayout ?? defaults.settingsLayout,
-    dialogLayout: override?.dialogLayout ?? defaults.dialogLayout,
-    focusRingStyle: override?.focusRingStyle ?? defaults.focusRingStyle,
-    light: { ...derivedColors.light, ...(override?.light ?? {}) },
-    dark: { ...derivedColors.dark, ...(override?.dark ?? {}) },
-  };
-}
-
 export function createStylePackTemplate(
   styleId: SurfaceStyleId,
   meta?: Partial<Pick<StylePackPackage,
-    "name" | "description" | "defaultThemeId" | "colorSystem" | "origin" | "packId" | "hasPreview" |
+    "name" | "description" | "defaultThemeId" | "colorSystem" | "paletteMode" | "origin" | "packId" | "hasPreview" |
     "author" | "version" | "order" | "revision" | "ui" | "capabilities"
   >> & {
     craft?: CraftSeedSpec;
-    shape?: Partial<Md3ShapeScale>;
-    state?: Partial<Md3StateTokens>;
-    elevation?: Partial<Md3ElevationTokens>;
-    typography?: Partial<Md3TypographyTokens>;
-    layout?: Partial<Md3LayoutTokens>;
-    motion?: Md3MotionSeedSpec;
+    shape?: Partial<ThemeShapeScale>;
+    state?: Partial<ThemeStateTokens>;
+    elevation?: Partial<ThemeElevationTokens>;
+    typography?: Partial<ThemeTypographyTokens>;
+    layout?: Partial<ThemeLayoutTokens>;
+    motion?: ThemeMotionSeedSpec;
   },
 ): StylePackPackage {
-  const base = styleDefaults(styleId, meta?.colorSystem);
-  const uiPreset = ({ fluent: FLUENT_UI_PRESET } as Partial<Record<string, typeof FLUENT_UI_PRESET>>)[meta?.colorSystem ?? ""];
-  const ui = uiPreset || meta?.ui
-    ? {
-        shared: { ...(uiPreset?.shared ?? {}), ...(meta?.ui?.shared ?? {}) },
-        light: { ...(uiPreset?.light ?? {}), ...(meta?.ui?.light ?? {}) },
-        dark: { ...(uiPreset?.dark ?? {}), ...(meta?.ui?.dark ?? {}) },
-      }
-    : undefined;
+  const base = PRODUCT_STYLE_DEFAULTS;
   return {
     id: styleId,
     name: meta?.name ?? styleId,
     description: meta?.description ?? "",
     defaultThemeId: meta?.defaultThemeId ?? `${styleId}-default`,
     colorSystem: meta?.colorSystem ?? "default",
+    paletteMode: meta?.paletteMode ?? "accent",
     origin: meta?.origin ?? "bundled",
     ...(meta?.packId ? { packId: meta.packId } : {}),
     ...(meta?.hasPreview ? { hasPreview: meta.hasPreview } : {}),
@@ -460,7 +420,7 @@ export function createStylePackTemplate(
       ...(meta?.craft ?? {}),
       surfaceStyle: styleId,
     },
-    ui,
+    ui: meta?.ui,
     capabilities: meta?.capabilities,
     shape: { ...base.shape, ...(meta?.shape ?? {}) },
     state: { ...base.state, ...(meta?.state ?? {}) },
@@ -474,10 +434,10 @@ export function createStylePackTemplate(
 export function compileSchemeAgainstStylePack(
   scheme: ColorSchemeSeedSpec,
   stylePack: StylePackPackage,
-): Md3eThemePackage {
-  const paletteSystem = stylePack.colorSystem;
-  let generatedLight: Md3ColorRoles;
-  let generatedDark: Md3ColorRoles;
+): ThemePackage {
+  const paletteSystem = stylePack.paletteMode;
+  let generatedLight: ThemeColorRoles;
+  let generatedDark: ThemeColorRoles;
   let neutralForCraft: TonalPalette | null = null;
 
   if (paletteSystem === "tonal") {
@@ -490,25 +450,25 @@ export function compileSchemeAgainstStylePack(
     generatedDark = gen.dark;
     neutralForCraft = gen.flatNeutral;
   } else {
-    const gen = generateFluentPalettes(scheme);
+    const gen = generateAccentPalettes(scheme);
     generatedLight = gen.light;
     generatedDark = gen.dark;
-    neutralForCraft = gen.micaNeutral;
+    neutralForCraft = gen.accentNeutral;
   }
 
-  const light: Md3ColorRoles = {
+  const light: ThemeColorRoles = {
     ...generatedLight,
     ...scheme.overrides?.light,
   };
-  const dark: Md3ColorRoles = {
+  const dark: ThemeColorRoles = {
     ...generatedDark,
     ...scheme.overrides?.dark,
   };
 
   const derivedCraft =
     paletteSystem === "tonal" || !neutralForCraft
-      ? deriveMd3eCraftColors(light, dark)
-      : deriveFluent2CraftColors(neutralForCraft, light, dark);
+      ? deriveTonalCraftColors(light, dark)
+      : deriveAccentCraftColors(neutralForCraft, light, dark);
 
   const schemeRev =
     typeof scheme.revision === "number" && scheme.revision >= 1
@@ -541,7 +501,12 @@ export function compileSchemeAgainstStylePack(
     },
     ui: stylePack.ui,
     capabilities: stylePack.capabilities,
-    craft: mergeCraftTokens(stylePack.craft, derivedCraft, stylePack.craft, stylePack.id),
+    craft: {
+      ...stylePack.craft,
+      surfaceStyle: stylePack.id,
+      light: { ...derivedCraft.light, ...stylePack.craft.light },
+      dark: { ...derivedCraft.dark, ...stylePack.craft.dark },
+    },
     shape: { ...stylePack.shape },
     state: { ...stylePack.state },
     elevation: { ...stylePack.elevation },
@@ -599,7 +564,7 @@ export const FRAMEWORK_DEFAULT_COLOR_SEEDS: ReadonlyArray<
 
 export function materializeDefaultSchemesForStylePack(
   stylePack: StylePackPackage,
-): Md3eThemePackage[] {
+): ThemePackage[] {
   return FRAMEWORK_DEFAULT_COLOR_SEEDS.map((preset) =>
     compileSchemeAgainstStylePack(
       {
@@ -619,76 +584,3 @@ export function materializeDefaultSchemesForStylePack(
     ),
   );
 }
-
-export function defineMd3eTheme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
-  const styleId = spec.targetStyle ?? "material-you";
-  const stylePack = createStylePackTemplate(styleId, {
-    origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
-    revision: spec.revision,
-    craft: { ...styleDefaults(styleId, "tonal").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
-    shape: spec.shape,
-    state: spec.state,
-    elevation: spec.elevation,
-    typography: spec.typography,
-    layout: spec.layout,
-    motion: spec.motion,
-  });
-  return compileSchemeAgainstStylePack(
-    {
-      id: spec.id,
-      name: spec.name,
-      description: spec.description,
-      targetStyle: styleId,
-      family: spec.family || spec.id,
-      seed: spec.seed,
-      secondarySeed: spec.secondarySeed,
-      tertiarySeed: spec.tertiarySeed,
-      chromaBoost: spec.chromaBoost,
-      overrides: spec.overrides,
-      origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
-      packId: spec.packId,
-      hasPreview: spec.hasPreview,
-      author: spec.author,
-      version: spec.version,
-      revision: spec.revision,
-    },
-    stylePack,
-  );
-}
-
-export function defineFluent2Theme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
-  const styleId = spec.targetStyle ?? "winui3";
-  const stylePack = createStylePackTemplate(styleId, {
-    origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
-    revision: spec.revision,
-    craft: { ...styleDefaults(styleId, "fluent").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
-    shape: spec.shape,
-    state: spec.state,
-    elevation: spec.elevation,
-    typography: spec.typography,
-    layout: spec.layout,
-    motion: spec.motion,
-  });
-  return compileSchemeAgainstStylePack(
-    {
-      id: spec.id,
-      name: spec.name,
-      description: spec.description,
-      targetStyle: styleId,
-      family: spec.family || spec.id,
-      seed: spec.seed,
-      secondarySeed: spec.secondarySeed,
-      tertiarySeed: spec.tertiarySeed,
-      chromaBoost: spec.chromaBoost,
-      overrides: spec.overrides,
-      origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
-      packId: spec.packId,
-      hasPreview: spec.hasPreview,
-      author: spec.author,
-      version: spec.version,
-      revision: spec.revision,
-    },
-    stylePack,
-  );
-}
-

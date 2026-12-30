@@ -635,7 +635,7 @@ async function confirmClearHistory() {
         {{ errorMsg || noticeMsg }}
       </UiAlert>
 
-      <Transition name="md3e-tab-panel" mode="out-in">
+      <Transition name="ui-tab-panel" mode="out-in">
         <div
           v-if="tab === 'pending'"
           key="pending"
@@ -653,10 +653,10 @@ async function confirmClearHistory() {
           <!-- 待命会话 -->
           <section v-if="standbySessions.length > 0" style="display: grid; gap: 8px">
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap">
-              <strong class="md3e-tabular" style="font-size: 13px; color: var(--m3-on-surface)">
+              <strong class="ui-tabular" style="font-size: 13px; color: var(--sys-on-surface)">
                 待命中的对话 ({{ standbySessions.length }})
               </strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant)">
                 仅结束原地待命，不影响已发出的后台任务
               </span>
             </div>
@@ -673,7 +673,7 @@ async function confirmClearHistory() {
                   {{ standbyTargetTitle(session) }}
                 </strong>
                 <span class="reader-meta-divider" />
-                <span style="color: var(--m3-primary); font-weight: 600">待命接收中</span>
+                <span style="color: var(--sys-primary); font-weight: 600">待命接收中</span>
               </div>
               <div style="display: inline-flex; align-items: center; gap: 8px">
                 <UiButton
@@ -728,12 +728,12 @@ async function confirmClearHistory() {
               <div class="queue-group-head">
                 <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap">
                   <UiAvatar kind="plugin" :plugin-id="group.targetSource" :size="16" style="flex-shrink: 0" />
-                  <strong style="font-size: 13px; color: var(--m3-on-surface)">
+                  <strong style="font-size: 13px; color: var(--sys-on-surface)">
                     {{ group.sourceName }} / {{ group.targetLabel }}
                   </strong>
                   <span
                     v-if="group.progressSummary"
-                    style="font-size: 12px; color: var(--m3-on-surface-variant)"
+                    style="font-size: 12px; color: var(--sys-on-surface-variant)"
                   >
                     {{ group.progressSummary }}
                   </span>
@@ -806,8 +806,8 @@ async function confirmClearHistory() {
                 <span
                   :style="{
                     color: group.blockedByReview
-                      ? 'var(--m3-error)'
-                      : 'var(--m3-on-surface-variant)',
+                      ? 'var(--sys-error)'
+                      : 'var(--sys-on-surface-variant)',
                     fontWeight: group.blockedByReview ? 500 : 400,
                   }"
                 >

@@ -156,7 +156,7 @@ test("主题空间导航与沉浸光感光学契约（immersive + navChrome）�
   assert.ok(compiled.stylePack);
   const pkg = materializeDefaultSchemesForStylePack(compiled.stylePack!)[0];
   const attrs = resolveThemeCapabilityAttrs(pkg);
-  assert.equal(attrs["data-surface-material"], "immersive");
+  assert.equal("data-surface-material" in attrs, false);
   assert.equal(attrs["data-nav-chrome"], "rail-pill");
 
   const payload = compileThemeTokenPayload(pkg);

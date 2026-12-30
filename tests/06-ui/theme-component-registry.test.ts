@@ -156,11 +156,11 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
       err instanceof ThemeComponentContractError && err.code === "FORBIDDEN_UNSTYLED_ESCAPE_HATCH",
   );
 
-  // 5. 业务组件退回受管原语 CSS 类名（ui-card / md3e-badge / md3e-switch）
+  // 5. 业务组件退回受管原语 CSS 类名（ui-card / ui-badge / ui-switch）
   for (const rawClassSnippet of [
     '<template><div class="ui-card ui-card--shape-xl">退回卡片</div></template>',
-    '<template><span class="md3e-badge">退回徽章</span></template>',
-    '<template><label class="md3e-switch">退回开关</label></template>',
+    '<template><span class="ui-badge">退回徽章</span></template>',
+    '<template><label class="ui-switch">退回开关</label></template>',
   ]) {
     assert.throws(
       () => validateVueTemplateGovernance("src/components/WildClass.vue", rawClassSnippet),
@@ -233,7 +233,7 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
     () =>
       validateUiComponentCssClasses(
         "src/components/ui/UiChip.vue",
-        `<template><button :class="[variant === 'ref' ? 'ref-pill-trigger' : 'md3e-chip']"><slot /></button></template>`,
+        `<template><button :class="[variant === 'ref' ? 'ref-pill-trigger' : 'ui-chip']"><slot /></button></template>`,
         definedClasses,
       ),
     (err: unknown) =>
@@ -260,12 +260,12 @@ test("负向单元校验：9 类野生组件 / 退回硬编码 H5+CSS / 逃生�
       err instanceof ThemeComponentContractError && err.code === "UNDEFINED_UI_CSS_CLASS",
   );
 
-  // 11. 禁止业务组件用 var(--m3-...) 内联 style/:style 或 <script> 拼字符串手搓卡片/提示条外壳
+  // 11. 禁止业务组件用 var(--sys-...) 内联 style/:style 或 <script> 拼字符串手搓卡片/提示条外壳
   for (const wildSurfaceSnippet of [
-    '<template><div role="status" style="padding: 8px 12px; border-radius: var(--m3-shape-md); background-color: var(--m3-error-container); border: 1px solid var(--m3-error)">手搓警告条</div></template>',
-    `<template><div :style="{ borderColor: 'var(--m3-outline-variant)' }">手搓动态边框</div></template>`,
-    '<template><UiCard selectable style="border-radius: var(--m3-shape-md)">覆盖圆角</UiCard></template>',
-    `<script setup lang="ts">\nconst boxStyle = "padding: 14px; border-radius: var(--m3-shape-lg); background-color: var(--m3-surface-container-low); border: 1px solid var(--m3-outline-variant)";\n</script>\n<template><article :style="boxStyle">绕过门禁卡片</article></template>`,
+    '<template><div role="status" style="padding: 8px 12px; border-radius: var(--sys-shape-md); background-color: var(--sys-error-container); border: 1px solid var(--sys-error)">手搓警告条</div></template>',
+    `<template><div :style="{ borderColor: 'var(--sys-outline-variant)' }">手搓动态边框</div></template>`,
+    '<template><UiCard selectable style="border-radius: var(--sys-shape-md)">覆盖圆角</UiCard></template>',
+    `<script setup lang="ts">\nconst boxStyle = "padding: 14px; border-radius: var(--sys-shape-lg); background-color: var(--sys-surface-container-low); border: 1px solid var(--sys-outline-variant)";\n</script>\n<template><article :style="boxStyle">绕过门禁卡片</article></template>`,
   ]) {
     assert.throws(
       () => validateVueTemplateGovernance("src/components/WildSurfaceBox.vue", wildSurfaceSnippet),

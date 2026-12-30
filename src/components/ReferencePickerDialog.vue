@@ -184,7 +184,7 @@ function submitSelection() {
     @close="emit('close')"
   >
     <div style="display: flex; flex-direction: column; gap: 14px; flex: 1 1 auto; min-height: 0">
-      <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant)">
+      <p style="margin: 0; font-size: 13px; color: var(--sys-on-surface-variant)">
         勾选后将附带参考对话索引，目标助手可按需通过档案馆 MCP 读取对应轮次的完整正文。
       </p>
 
@@ -240,13 +240,13 @@ function submitSelection() {
                 {{ item.title }}
               </strong>
             </div>
-            <span style="font-size: 12px; color: var(--m3-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+            <span style="font-size: 12px; color: var(--sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ item.preview || "暂无摘要" }}
             </span>
           </UiCard>
           <div
             v-if="filteredConversations.length === 0"
-            style="padding: 24px 12px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
+            style="padding: 24px 12px; text-align: center; font-size: 13px; color: var(--sys-on-surface-variant)"
           >
             未找到匹配的历史对话
           </div>
@@ -255,7 +255,7 @@ function submitSelection() {
         <div class="ref-picker-col">
           <div
             v-if="detailLoading"
-            style="padding: 36px 12px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
+            style="padding: 36px 12px; text-align: center; font-size: 13px; color: var(--sys-on-surface-variant)"
           >
             正在读取对话轮次…
           </div>
@@ -272,14 +272,14 @@ function submitSelection() {
               @click="toggleTurn(turn.turnNumber)"
             >
               <strong style="font-size: 13px">{{ turn.title }}</strong>
-              <span style="font-size: 12.5px; line-height: 1.55; color: var(--m3-on-surface-variant); white-space: pre-wrap; max-height: 112px; overflow: hidden">
+              <span style="font-size: 12.5px; line-height: 1.55; color: var(--sys-on-surface-variant); white-space: pre-wrap; max-height: 112px; overflow: hidden">
                 {{ turn.body }}
               </span>
             </UiCard>
           </template>
           <div
             v-else
-            style="padding: 36px 12px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
+            style="padding: 36px 12px; text-align: center; font-size: 13px; color: var(--sys-on-surface-variant)"
           >
             请选择左侧对话查看并勾选轮次
           </div>
@@ -288,7 +288,7 @@ function submitSelection() {
     </div>
 
     <template #actions>
-      <span class="md3e-tabular" style="margin-inline-end: auto; font-size: 13px; color: var(--m3-on-surface-variant)">
+      <span class="ui-tabular" style="margin-inline-end: auto; font-size: 13px; color: var(--sys-on-surface-variant)">
         已选 {{ totalSelectedTurns }} 个轮次
       </span>
       <UiButton variant="outlined" size="sm" @click="emit('close')">

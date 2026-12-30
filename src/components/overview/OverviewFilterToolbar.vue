@@ -185,7 +185,7 @@ function onFilesChanged(files: FileList | null) {
         >
           <UiIcon name="terminal" :size="14" />
           <span>含 CLI</span>
-          <span v-if="cliCount > 0" class="md3e-tabular">({{ cliCount }})</span>
+          <span v-if="cliCount > 0" class="ui-tabular">({{ cliCount }})</span>
         </UiChip>
 
         <span v-if="archivedCount > 0 || internalCount > 0" class="filter-divider" aria-hidden="true" />

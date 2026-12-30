@@ -484,7 +484,7 @@ export function fetchAppLogs(options?: {
 
 export interface ThemesCatalogResponse {
   stylePacks: import("../../shared/theme").StylePackPackage[];
-  themes: import("../../shared/theme").Md3eThemePackage[];
+  themes: import("../../shared/theme").ThemePackage[];
   errors: Array<{ id: string; error: string }>;
   themesDir?: string;
   hasDefaultThemeArchive?: boolean;

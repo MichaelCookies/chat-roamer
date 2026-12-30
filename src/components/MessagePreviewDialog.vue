@@ -97,7 +97,7 @@ watch(
 <template>
   <UiDialog :open="open" :title="title" @close="emit('close')">
     <div style="display: grid; gap: 16px">
-      <p v-if="subtitle" style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant)">
+      <p v-if="subtitle" style="margin: 0; font-size: 13px; color: var(--sys-on-surface-variant)">
         {{ subtitle }}
       </p>
 
@@ -110,7 +110,7 @@ watch(
         <strong style="font-size: 13.5px">2. 被引用轮次的原始正文详情</strong>
         <div
           v-if="loadingDetails"
-          style="padding: 16px; text-align: center; font-size: 13px; color: var(--m3-on-surface-variant)"
+          style="padding: 16px; text-align: center; font-size: 13px; color: var(--sys-on-surface-variant)"
         >
           正在读取引用正文…
         </div>
@@ -132,9 +132,9 @@ watch(
                   <UiAvatar kind="plugin" :plugin-id="refItem.source" :size="15" />
                   <span>{{ refItem.title }}</span>
                 </div>
-                <span style="font-size: 12px; color: var(--m3-primary); font-weight: 600">第 {{ turnNum }} 轮</span>
+                <span style="font-size: 12px; color: var(--sys-primary); font-weight: 600">第 {{ turnNum }} 轮</span>
               </div>
-              <pre style="margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.6; color: var(--m3-on-surface)">{{ turnTexts[refTurnKey(refItem.source, refItem.conversationId, turnNum)] }}</pre>
+              <pre style="margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.6; color: var(--sys-on-surface)">{{ turnTexts[refTurnKey(refItem.source, refItem.conversationId, turnNum)] }}</pre>
             </UiCard>
           </div>
         </template>

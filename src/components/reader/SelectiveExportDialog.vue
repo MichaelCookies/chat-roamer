@@ -210,7 +210,7 @@ async function handleRunSelectedExporter(exporter: ExporterPluginSummary): Promi
             v-if="turns.length > 1"
             variant="ghost"
             size="sm"
-            class="md3e-tabular"
+            class="ui-tabular"
             @click="selectOnlyCurrentTurn"
           >
             仅第 {{ readerExport.currentActiveTurn.value }} 轮
@@ -271,7 +271,7 @@ async function handleRunSelectedExporter(exporter: ExporterPluginSummary): Promi
           @click="handleTurnClick(turn.turnNumber, idx, $event)"
         >
           <div class="selective-export-card-head">
-            <span class="selective-export-turn-num md3e-tabular">
+            <span class="selective-export-turn-num ui-tabular">
               第 {{ turn.turnNumber }} 轮
             </span>
             <UiBadge
@@ -300,7 +300,7 @@ async function handleRunSelectedExporter(exporter: ExporterPluginSummary): Promi
     </div>
 
     <template #actions>
-      <span class="selective-export-count md3e-tabular">
+      <span class="selective-export-count ui-tabular">
         已选 {{ selectedTurns.size }} / {{ turns.length }} 轮
       </span>
 

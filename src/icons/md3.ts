@@ -64,7 +64,7 @@ import {
 } from "@mdi/js";
 
 /**
- * Material Design 3 / MD3E 图标表（仅维护 @mdi/js 路径，禁止混入 Fluent 路径）
+ * Material Design 3 图标表（仅维护 @mdi/js 路径，禁止混入 Fluent 路径）
  */
 export const MD3_ICON_PATHS = {
   "arrow-down": mdiArrowDown,

@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="md3e-overlay-scrollbar-thumb"
+    class="ui-overlay-scrollbar-thumb"
     :class="{ 'is-visible': visible }"
     :style="thumbStyle"
     aria-hidden="true"

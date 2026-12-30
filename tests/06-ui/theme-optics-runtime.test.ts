@@ -5,7 +5,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import { compileDeclarativeThemePack } from "../../shared/theme-schema";
 import { compileThemeTokenPayload, fallbackTheme } from "../../shared/theme";
-import { createMd3eTheme } from "../../src/theme/plugin";
+import { createThemeRuntime } from "../../src/theme/plugin";
 import UiButton from "../../src/components/ui/UiButton.vue";
 import UiCard from "../../src/components/ui/UiCard.vue";
 
@@ -55,7 +55,7 @@ test("旧格式的导航与顶栏布局仍可导入，新格式不从布局猜�
 test("同一 Vue 实例：点光只跟随声明的表面，取消、失焦、切换、卸载和销毁均不遗留触点", async t => {
   const env = setupDomTestEnv();
   env.setFetchHandler(() => ({ themes: [], stylePacks: [], errors: [] }));
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   const panel = mount(defineComponent({
     setup: () => () => h("section", [
       h("div", { "data-ui-optic": "dock" }, [h(UiButton, {}, () => "轮次")]),

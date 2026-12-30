@@ -81,7 +81,7 @@ async function saveMeta() {
               <a
                 v-if="item.href"
                 :href="item.href"
-                style="color: var(--m3-primary)"
+                style="color: var(--sys-primary)"
               >
                 {{ item.value }}
               </a>
@@ -92,30 +92,30 @@ async function saveMeta() {
       </section>
 
       <section>
-        <h3 class="md3e-tabular" style="margin: 0 0 12px; font-size: 15px">
+        <h3 class="ui-tabular" style="margin: 0 0 12px; font-size: 15px">
           Token 消耗分布（总计 {{ detail.stats.totalTokens.toLocaleString() }}）
         </h3>
         <div style="display: grid; gap: 10px">
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span class="md3e-tabular">用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
-              <span class="md3e-tabular">{{ userPct }}%</span>
+              <span class="ui-tabular">用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
+              <span class="ui-tabular">{{ userPct }}%</span>
             </div>
             <UiProgress tone="secondary" :value="Math.max(2, userPct)" />
           </div>
 
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span class="md3e-tabular">模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
-              <span class="md3e-tabular">{{ modelPct }}%</span>
+              <span class="ui-tabular">模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
+              <span class="ui-tabular">{{ modelPct }}%</span>
             </div>
             <UiProgress tone="primary" :value="Math.max(2, modelPct)" />
           </div>
 
           <div>
             <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px">
-              <span class="md3e-tabular">思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
-              <span class="md3e-tabular">{{ thoughtPct }}%</span>
+              <span class="ui-tabular">思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
+              <span class="ui-tabular">{{ thoughtPct }}%</span>
             </div>
             <UiProgress tone="tertiary" :value="Math.max(2, thoughtPct)" />
           </div>
@@ -138,7 +138,7 @@ async function saveMeta() {
             :href="uri"
             target="_blank"
             rel="noopener noreferrer"
-            style="font-size: 13px; color: var(--m3-primary); word-break: break-all"
+            style="font-size: 13px; color: var(--sys-primary); word-break: break-all"
           >
             {{ uri }}
           </a>
@@ -148,7 +148,7 @@ async function saveMeta() {
       <section>
         <h3 style="margin: 0 0 12px; font-size: 15px">本地批注与标签</h3>
         <div style="display: grid; gap: 10px">
-          <label style="display: grid; gap: 4px; font-size: 13px; color: var(--m3-on-surface-variant)">
+          <label style="display: grid; gap: 4px; font-size: 13px; color: var(--sys-on-surface-variant)">
             <span>自定义标签（逗号或空格分隔）</span>
             <UiInput
               v-model="tagsInput"
@@ -156,7 +156,7 @@ async function saveMeta() {
               placeholder="多个标签用逗号或空格分隔"
             />
           </label>
-          <label style="display: grid; gap: 4px; font-size: 13px; color: var(--m3-on-surface-variant)">
+          <label style="display: grid; gap: 4px; font-size: 13px; color: var(--sys-on-surface-variant)">
             <span>个人阅读批注</span>
             <UiTextarea
               v-model="noteInput"
@@ -164,7 +164,7 @@ async function saveMeta() {
             />
           </label>
           <div style="display: flex; align-items: center; justify-content: flex-end; gap: 10px">
-            <span v-if="savedHint" style="font-size: 13px; color: var(--m3-primary); display: inline-flex; align-items: center; gap: 4px">
+            <span v-if="savedHint" style="font-size: 13px; color: var(--sys-primary); display: inline-flex; align-items: center; gap: 4px">
               <UiIcon name="check" :size="16" /> 已保存至本地索引
             </span>
             <UiButton

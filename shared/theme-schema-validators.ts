@@ -1,32 +1,31 @@
 import { assertAllowedKeys, assertPlainObject } from "./theme-fields";
+import legacyIds from "./theme-legacy-ids.json";
 import {
   DEFAULT_TYPOGRAPHY_TOKENS,
-  FLUENT2_TYPOGRAPHY_TOKENS,
-  MD3_COLOR_ROLE_KEYS,
+  PRODUCT_TYPOGRAPHY_TOKENS,
+  THEME_COLOR_ROLE_KEYS,
   THEME_CRAFT_COLOR_KEYS,
   isValidSurfaceStyleId,
   type ColorSchemeSeedSpec,
   type CraftSeedSpec,
-  type Md3ColorRoleKey,
-  type Md3ColorRoles,
-  type Md3ElevationTokens,
-  type Md3LayoutTokens,
-  type Md3MotionSeedSpec,
-  type Md3ShapeScale,
-  type Md3StateTokens,
-  type Md3TypographyTokens,
-  type Md3eThemePackage,
+  type ThemeColorRoleKey,
+  type ThemeColorRoles,
+  type ThemeElevationTokens,
+  type ThemeLayoutTokens,
+  type ThemeMotionSeedSpec,
+  type ThemeShapeScale,
+  type ThemeStateTokens,
+  type ThemeTypographyTokens,
+  type ThemePackage,
   type MotionPreset,
   type MotionPresetName,
   type StylePackPackage,
   type SurfaceStyleId,
-  type ThemeControlChrome,
   type ThemeCraftColorKey,
   type ThemeCraftModeColors,
   type ThemeDialogLayout,
   type ThemeNavChrome,
   type ThemePackOrigin,
-  type ThemeSurfaceMaterial,
 } from "./theme";
 
 export const SAFE_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -37,7 +36,7 @@ export const PX_VALUE_RE = /^\d+(?:\.\d+)?px$/;
 export const UNSAFE_CSS_RE =
   /(?:url\s*\(|@import|expression\s*\(|<\s*style|<\s*script|javascript:)/i;
 
-export const COLOR_ROLE_SET = new Set<string>(MD3_COLOR_ROLE_KEYS);
+export const COLOR_ROLE_SET = new Set<string>(THEME_COLOR_ROLE_KEYS);
 export const CRAFT_COLOR_SET = new Set<string>(THEME_CRAFT_COLOR_KEYS);
 
 export const COLOR_SCHEME_TOP_KEYS = [
@@ -92,8 +91,6 @@ export const BUNDLED_SCHEME_KEYS = new Set([
 
 export const CRAFT_KEYS = new Set([
   "surfaceStyle",
-  "surfaceMaterial",
-  "controlChrome",
   "navChrome",
   "borderWidth",
   "controlRadius",
@@ -108,12 +105,11 @@ export const CRAFT_KEYS = new Set([
   "turnLayout",
   "settingsLayout",
   "dialogLayout",
-  "focusRingStyle",
   "light",
   "dark",
 ]);
 
-export const SHAPE_KEYS = new Set<keyof Md3ShapeScale>([
+export const SHAPE_KEYS = new Set<keyof ThemeShapeScale>([
   "xs",
   "sm",
   "md",
@@ -125,14 +121,14 @@ export const SHAPE_KEYS = new Set<keyof Md3ShapeScale>([
   "full",
 ]);
 
-export const STATE_KEYS = new Set<keyof Md3StateTokens>([
+export const STATE_KEYS = new Set<keyof ThemeStateTokens>([
   "hoverOpacity",
   "focusOpacity",
   "pressedOpacity",
   "disabledOpacity",
 ]);
 
-export const LAYOUT_KEYS = new Set<keyof Md3LayoutTokens>([
+export const LAYOUT_KEYS = new Set<keyof ThemeLayoutTokens>([
   "contentWidthPx",
   "sectionGapPx",
   "gridGapPx",
@@ -158,8 +154,8 @@ export const ALLOWED_FONT_STACKS = new Set([
   '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif',
   '"Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif',
   '"Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif',
-  FLUENT2_TYPOGRAPHY_TOKENS.sans,
-  FLUENT2_TYPOGRAPHY_TOKENS.display,
+  PRODUCT_TYPOGRAPHY_TOKENS.sans,
+  PRODUCT_TYPOGRAPHY_TOKENS.display,
   "system-ui, -apple-system, sans-serif",
   "ui-monospace, monospace",
 ]);
@@ -168,7 +164,7 @@ export interface CompiledDeclarativeThemePack {
   kind: "style-pack" | "color-scheme";
   packId: string;
   stylePack?: StylePackPackage;
-  themes: Md3eThemePackage[];
+  themes: ThemePackage[];
   universalScheme?: ColorSchemeSeedSpec;
 }
 
@@ -232,15 +228,15 @@ export function assertSafeShadow(val: unknown, label: string): string {
 export function validateOverrides(
   raw: unknown,
   labelPrefix = "overrides",
-): { light?: Partial<Md3ColorRoles>; dark?: Partial<Md3ColorRoles> } | undefined {
+): { light?: Partial<ThemeColorRoles>; dark?: Partial<ThemeColorRoles> } | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, labelPrefix);
   assertAllowedKeys(obj, new Set(["light", "dark"]), labelPrefix);
-  const out: { light?: Partial<Md3ColorRoles>; dark?: Partial<Md3ColorRoles> } = {};
+  const out: { light?: Partial<ThemeColorRoles>; dark?: Partial<ThemeColorRoles> } = {};
   for (const mode of ["light", "dark"] as const) {
     if (obj[mode] === undefined) continue;
     const mapObj = assertPlainObject(obj[mode], `${labelPrefix}.${mode}`);
-    const parsed: Partial<Md3ColorRoles> = {};
+    const parsed: Partial<ThemeColorRoles> = {};
     for (const [role, hexVal] of Object.entries(mapObj)) {
       if (!COLOR_ROLE_SET.has(role)) {
         throw new Error(`${labelPrefix}.${mode} 包含未知色彩角色：${role}`);
@@ -251,7 +247,7 @@ export function validateOverrides(
           `${labelPrefix}.${mode}.${role} 必须是 #RRGGBB 或 #RRGGBBAA Hex 颜色`,
         );
       }
-      parsed[role as Md3ColorRoleKey] = hex.toUpperCase();
+      parsed[role as ThemeColorRoleKey] = hex.toUpperCase();
     }
     out[mode] = parsed;
   }
@@ -294,23 +290,6 @@ export function validateCraft(
       );
     }
     out.surfaceStyle = obj.surfaceStyle;
-  }
-  if (obj.surfaceMaterial !== undefined) {
-    if (
-      obj.surfaceMaterial !== "mica" &&
-      obj.surfaceMaterial !== "tonal" &&
-      obj.surfaceMaterial !== "flat" &&
-      obj.surfaceMaterial !== "immersive"
-    ) {
-      throw new Error("craft.surfaceMaterial 仅允许 mica、tonal、flat 或 immersive");
-    }
-    out.surfaceMaterial = obj.surfaceMaterial as ThemeSurfaceMaterial;
-  }
-  if (obj.controlChrome !== undefined) {
-    if (obj.controlChrome !== "fluent" && obj.controlChrome !== "md3") {
-      throw new Error("craft.controlChrome 仅允许 fluent 或 md3");
-    }
-    out.controlChrome = obj.controlChrome as ThemeControlChrome;
   }
   if (obj.navChrome !== undefined) {
     if (obj.navChrome !== "rail-compact" && obj.navChrome !== "rail-pill") {
@@ -409,15 +388,6 @@ export function validateCraft(
     }
     out.dialogLayout = obj.dialogLayout as ThemeDialogLayout;
   }
-  if (obj.focusRingStyle !== undefined) {
-    if (
-      obj.focusRingStyle !== "md3-outline" &&
-      obj.focusRingStyle !== "fluent-dual-ring"
-    ) {
-      throw new Error("craft.focusRingStyle 仅允许 md3-outline 或 fluent-dual-ring");
-    }
-    out.focusRingStyle = obj.focusRingStyle;
-  }
   const light = validateCraftModeColors(obj.light, "light");
   if (light) out.light = light;
   const dark = validateCraftModeColors(obj.dark, "dark");
@@ -425,33 +395,33 @@ export function validateCraft(
   return { ...out, surfaceStyle: styleId };
 }
 
-export function validateShape(raw: unknown): Partial<Md3ShapeScale> | undefined {
+export function validateShape(raw: unknown): Partial<ThemeShapeScale> | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "shape");
   assertAllowedKeys(obj, SHAPE_KEYS as ReadonlySet<string>, "shape");
-  const out: Partial<Md3ShapeScale> = {};
+  const out: Partial<ThemeShapeScale> = {};
   for (const [k, v] of Object.entries(obj)) {
     const px = assertSafeString(v, `shape.${k}`, 16);
     if (!PX_VALUE_RE.test(px)) {
       throw new Error(`shape.${k} 必须是 <number>px 格式`);
     }
-    out[k as keyof Md3ShapeScale] = px;
+    out[k as keyof ThemeShapeScale] = px;
   }
   return out;
 }
 
-export function validateState(raw: unknown): Partial<Md3StateTokens> | undefined {
+export function validateState(raw: unknown): Partial<ThemeStateTokens> | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "state");
   assertAllowedKeys(obj, STATE_KEYS as ReadonlySet<string>, "state");
-  const out: Partial<Md3StateTokens> = {};
+  const out: Partial<ThemeStateTokens> = {};
   for (const [k, v] of Object.entries(obj)) {
-    out[k as keyof Md3StateTokens] = assertFiniteRange(v, 0, 0.5, `state.${k}`);
+    out[k as keyof ThemeStateTokens] = assertFiniteRange(v, 0, 0.5, `state.${k}`);
   }
   return out;
 }
 
-export function validateElevation(raw: unknown): Partial<Md3ElevationTokens> | undefined {
+export function validateElevation(raw: unknown): Partial<ThemeElevationTokens> | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "elevation");
   assertAllowedKeys(
@@ -459,10 +429,11 @@ export function validateElevation(raw: unknown): Partial<Md3ElevationTokens> | u
     new Set(["cardLight", "menu", "dialog", "darkAtmospherePercent"]),
     "elevation",
   );
-  const out: Partial<Md3ElevationTokens> = {};
+  const out: Partial<ThemeElevationTokens> = {};
   for (const key of ["cardLight", "menu", "dialog"] as const) {
     if (obj[key] !== undefined) {
-      out[key] = assertSafeShadow(obj[key], `elevation.${key}`);
+      out[key] = assertSafeShadow(obj[key], `elevation.${key}`)
+        .replaceAll(legacyIds.systemPrefix, "--sys-");
     }
   }
   if (obj.darkAtmospherePercent !== undefined) {
@@ -476,7 +447,7 @@ export function validateElevation(raw: unknown): Partial<Md3ElevationTokens> | u
   return out;
 }
 
-export function validateTypography(raw: unknown): Partial<Md3TypographyTokens> | undefined {
+export function validateTypography(raw: unknown): Partial<ThemeTypographyTokens> | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "typography");
   assertAllowedKeys(
@@ -492,7 +463,7 @@ export function validateTypography(raw: unknown): Partial<Md3TypographyTokens> |
     ]),
     "typography",
   );
-  const out: Partial<Md3TypographyTokens> = {};
+  const out: Partial<ThemeTypographyTokens> = {};
   for (const key of ["sans", "display", "mono"] as const) {
     if (obj[key] === undefined) continue;
     const stack = assertSafeString(obj[key], `typography.${key}`, 240);
@@ -531,25 +502,25 @@ export function validateTypography(raw: unknown): Partial<Md3TypographyTokens> |
   return out;
 }
 
-export function validateLayout(raw: unknown): Partial<Md3LayoutTokens> | undefined {
+export function validateLayout(raw: unknown): Partial<ThemeLayoutTokens> | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "layout");
   assertAllowedKeys(obj, LAYOUT_KEYS as ReadonlySet<string>, "layout");
-  const bounds: Record<keyof Md3LayoutTokens, [number, number]> = {
+  const bounds: Record<keyof ThemeLayoutTokens, [number, number]> = {
     contentWidthPx: [720, 1920],
     sectionGapPx: [8, 80],
     gridGapPx: [8, 48],
     panelRadiusPx: [0, 32],
   };
-  const out: Partial<Md3LayoutTokens> = {};
+  const out: Partial<ThemeLayoutTokens> = {};
   for (const [k, v] of Object.entries(obj)) {
-    const [min, max] = bounds[k as keyof Md3LayoutTokens];
-    out[k as keyof Md3LayoutTokens] = assertFiniteRange(v, min, max, `layout.${k}`);
+    const [min, max] = bounds[k as keyof ThemeLayoutTokens];
+    out[k as keyof ThemeLayoutTokens] = assertFiniteRange(v, min, max, `layout.${k}`);
   }
   return out;
 }
 
-export function validateMotion(raw: unknown): Md3MotionSeedSpec | undefined {
+export function validateMotion(raw: unknown): ThemeMotionSeedSpec | undefined {
   if (raw === undefined) return undefined;
   const obj = assertPlainObject(raw, "motion");
   assertAllowedKeys(
@@ -568,7 +539,7 @@ export function validateMotion(raw: unknown): Md3MotionSeedSpec | undefined {
     ]),
     "motion",
   );
-  const out: Md3MotionSeedSpec = {};
+  const out: ThemeMotionSeedSpec = {};
   if (obj.standardDurationScale !== undefined) {
     out.standardDurationScale = assertFiniteRange(
       obj.standardDurationScale,

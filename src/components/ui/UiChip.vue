@@ -87,7 +87,7 @@ const uiAttrs = useUiComponent("chip", () => ({
     :disabled="disabled"
     :class="[
       variant === 'filter'
-        ? 'md3e-chip'
+        ? 'ui-chip'
         : variant === 'folder'
           ? 'reader-folder-path'
           : variant === 'stat'
@@ -105,7 +105,7 @@ const uiAttrs = useUiComponent("chip", () => ({
     v-bind="uiAttrs"
     :class="[
       variant === 'filter'
-        ? 'md3e-chip'
+        ? 'ui-chip'
         : variant === 'folder'
           ? 'reader-folder-path'
           : variant === 'stat'

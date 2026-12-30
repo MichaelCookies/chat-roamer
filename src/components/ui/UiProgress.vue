@@ -49,8 +49,8 @@ const uiAttrs = useUiComponent("progress", () => ({
   <div
     v-else
     v-bind="uiAttrs"
-    class="md3e-progress"
-    :class="[tone !== 'primary' ? `md3e-progress--tone-${tone}` : '']"
+    class="ui-progress"
+    :class="[tone !== 'primary' ? `ui-progress--tone-${tone}` : '']"
     role="progressbar"
     :aria-valuenow="Math.round(Math.max(0, Math.min(100, value)))"
     aria-valuemin="0"
@@ -59,12 +59,12 @@ const uiAttrs = useUiComponent("progress", () => ({
     data-ui-slot="root"
   >
     <div
-      class="md3e-progress-fill"
+      class="ui-progress-fill"
       data-ui-slot="fill"
       :style="{ flexBasis: `${Math.max(0, Math.min(100, value))}%` }"
     />
-    <div class="md3e-progress-track" data-ui-slot="track">
-      <span class="md3e-progress-stop" data-ui-slot="stop" aria-hidden="true" />
+    <div class="ui-progress-track" data-ui-slot="track">
+      <span class="ui-progress-stop" data-ui-slot="stop" aria-hidden="true" />
     </div>
   </div>
 </template>

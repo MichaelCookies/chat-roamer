@@ -150,9 +150,9 @@ const statusBadge = computed<{
 });
 
 const statusTextColor = computed(() => {
-  if (statusBadge.value.tone === "error") return "var(--m3-error)";
-  if (statusBadge.value.tone === "primary") return "var(--m3-primary)";
-  return "var(--m3-on-surface-variant)";
+  if (statusBadge.value.tone === "error") return "var(--sys-error)";
+  if (statusBadge.value.tone === "primary") return "var(--sys-primary)";
+  return "var(--sys-on-surface-variant)";
 });
 
 const statusFontWeight = computed(() =>
@@ -255,7 +255,7 @@ function handleRetryClick() {
               min-width: 0;
               font-size: 13.5px;
               line-height: 1.4;
-              color: var(--m3-on-surface);
+              color: var(--sys-on-surface);
               overflow: hidden;
               text-overflow: ellipsis;
               white-space: nowrap;
@@ -269,7 +269,7 @@ function handleRetryClick() {
           style="
             font-size: 12px;
             line-height: 1.4;
-            color: var(--m3-on-surface-variant);
+            color: var(--sys-on-surface-variant);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;

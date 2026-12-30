@@ -348,7 +348,7 @@ async function handleGithubInstall() {
           size="md"
           role="tab"
           :aria-selected="activeTab === 'sources'"
-          class="md3e-tabular"
+          class="ui-tabular"
           :active="activeTab === 'sources'"
           @click="activeTab = 'sources'"
         >
@@ -359,7 +359,7 @@ async function handleGithubInstall() {
           size="md"
           role="tab"
           :aria-selected="activeTab === 'exporters'"
-          class="md3e-tabular"
+          class="ui-tabular"
           :active="activeTab === 'exporters'"
           @click="activeTab = 'exporters'"
         >
@@ -415,7 +415,7 @@ async function handleGithubInstall() {
         </template>
       </UiAlert>
 
-      <Transition name="md3e-tab-panel" mode="out-in">
+      <Transition name="ui-tab-panel" mode="out-in">
         <div
           v-if="activeTab === 'sources' || activeTab === 'exporters'"
           :key="activeTab"
@@ -428,7 +428,7 @@ async function handleGithubInstall() {
             class="plugin-manage-card"
             style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"
           >
-            <span style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
+            <span style="font-size: 13.5px; color: var(--sys-on-surface-variant)">
               当前未安装此类别插件
             </span>
             <UiButton

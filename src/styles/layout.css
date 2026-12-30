@@ -93,22 +93,22 @@
   }
   .app-client-reload-stage-hint {
     font-size: 12.5px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     white-space: nowrap;
     flex-shrink: 0;
   }
 
-  /* 桌面固定顶栏与 Windows titleBarOverlay 无缝融合（MD3E 无框软容器） */
+  /* 桌面固定顶栏与 Windows titleBarOverlay 无缝融合 */
   .app-header {
     position: relative;
     flex-shrink: 0;
     z-index: 65;
-    background-color: color-mix(in srgb, var(--m3-surface) 92%, transparent);
+    background-color: color-mix(in srgb, var(--sys-surface) 92%, transparent);
     backdrop-filter: blur(8px);
     transform: translateZ(0);
     contain: layout style;
     border-bottom: 0;
-    box-shadow: 0 1px 0 color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--sys-on-surface) 6%, transparent);
   }
   .app-header-inner {
     max-width: none;
@@ -121,7 +121,7 @@
   }
   [data-desktop-shell="win32"] .app-header {
     height: 56px;
-    background-color: var(--m3-surface);
+    background-color: var(--sys-surface);
     backdrop-filter: none;
     -webkit-app-region: drag;
     user-select: none;
@@ -176,26 +176,26 @@
     min-width: 0;
     flex-shrink: 0;
     text-decoration: none;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .brand-about-btn {
     border: 0;
     background: transparent;
     padding: 0 10px 0 2px;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
     cursor: pointer;
-    transition: background-color var(--m3-motion-effect-fast-duration)
-      var(--m3-motion-effect-fast);
+    transition: background-color var(--sys-motion-effect-fast-duration)
+      var(--sys-motion-effect-fast);
   }
   .brand-icon-only {
     width: 38px;
     height: 38px;
     padding: 0;
     justify-content: center;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
   }
   .brand-about-btn:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
   .brand-badge {
     display: inline-flex;
@@ -204,14 +204,14 @@
     flex-shrink: 0;
     width: 36px;
     height: 36px;
-    border-radius: var(--m3-shape-md);
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
+    border-radius: var(--sys-shape-md);
+    background-color: var(--sys-primary);
+    color: var(--sys-on-primary);
   }
   .brand-logo-mark {
     width: 34px;
     height: 34px;
-    border-radius: var(--m3-shape-sm);
+    border-radius: var(--sys-shape-sm);
     display: block;
     flex-shrink: 0;
     object-fit: contain;
@@ -245,7 +245,7 @@
     font-size: 15px;
     font-weight: 600;
     line-height: 1;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     background-color: transparent;
     padding: 0 4px;
     white-space: nowrap;
@@ -259,30 +259,30 @@
     height: 40px;
     padding: 0 14px;
     border: 0;
-    border-radius: var(--m3-control-radius);
-    background-color: var(--m3-surface-container-high);
-    color: var(--m3-on-surface);
+    border-radius: var(--sys-control-radius);
+    background-color: var(--sys-surface-container-high);
+    color: var(--sys-on-surface);
     font-size: 13.5px;
-    font-weight: var(--m3-weight-label);
+    font-weight: var(--sys-weight-label);
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     text-decoration: none;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-soft-pill:hover {
-    background-color: var(--m3-surface-container-highest);
+    background-color: var(--sys-surface-container-highest);
   }
   .source-switcher-trigger {
     background-color: transparent;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     padding: 0 10px;
   }
   .source-switcher-trigger:hover,
   .source-switcher-trigger[aria-expanded="true"] {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
   }
   .header-overview-stats {
     display: inline-flex;
@@ -291,29 +291,29 @@
     height: 32px;
     padding: 0 10px;
     border: 0;
-    border-radius: var(--m3-shape-sm, 8px);
+    border-radius: var(--sys-shape-sm, 8px);
     background: transparent;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     font-size: 12.5px;
     line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;
     cursor: default;
     transition:
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .header-overview-stats.is-interactive {
     cursor: pointer;
   }
   .header-overview-stats.is-interactive:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
-    color: var(--m3-on-surface);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
+    color: var(--sys-on-surface);
   }
   .header-overview-stats .overview-stat-num {
     font-size: 14.5px;
     font-weight: 700;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     margin-inline-end: 2px;
   }
   .header-overview-stats.is-open .header-stats-chevron {
@@ -329,12 +329,12 @@
     flex: 0 1 auto;
     line-height: 1;
     transition:
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .header-path-capsule:hover {
-    background-color: var(--m3-surface-container-highest);
-    color: var(--m3-on-surface);
+    background-color: var(--sys-surface-container-highest);
+    color: var(--sys-on-surface);
   }
   .header-reader-title-btn {
     display: inline-flex;
@@ -344,9 +344,9 @@
     height: 32px;
     padding: 0 10px;
     border: 0;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     background: transparent;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     font-size: 13.5px;
     font-weight: 600;
     line-height: 1.25;
@@ -355,9 +355,9 @@
     transform: translateY(4px);
     pointer-events: none;
     transition:
-      opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      transform var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      opacity var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      transform var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .header-reader-title-btn.is-visible {
     opacity: 1;
@@ -365,7 +365,7 @@
     pointer-events: auto;
   }
   .header-reader-title-btn.is-visible:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
   .header-reader-title-text {
     overflow: hidden;
@@ -382,20 +382,20 @@
     height: 38px;
     padding: 0 10px 0 13px;
     border: 0;
-    border-radius: var(--m3-search-radius);
-    background-color: var(--m3-surface-container-high);
-    color: var(--m3-on-surface-variant);
+    border-radius: var(--sys-search-radius);
+    background-color: var(--sys-surface-container-high);
+    color: var(--sys-on-surface-variant);
     line-height: 1;
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-search-pill:hover {
-    background-color: var(--m3-surface-container-highest);
-    color: var(--m3-on-surface);
+    background-color: var(--sys-surface-container-highest);
+    color: var(--sys-on-surface);
   }
   @media (max-width: 1279px) {
     .hero-path-slot.header-path-capsule {
@@ -417,13 +417,13 @@
       padding: 0;
       justify-content: center;
       border: 0;
-      border-radius: var(--m3-control-radius);
+      border-radius: var(--sys-control-radius);
       background-color: transparent;
       box-shadow: none;
     }
     .header-search-pill:hover {
-      background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
-      color: var(--m3-on-surface);
+      background-color: color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
+      color: var(--sys-on-surface);
     }
     .header-search-label,
     .header-search-pill .header-kbd {
@@ -444,13 +444,13 @@
     align-items: center;
     height: 22px;
     border: 0;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     padding: 0 8px;
-    background-color: var(--m3-surface-container-lowest);
-    font-family: var(--m3-font-mono);
+    background-color: var(--sys-surface-container-lowest);
+    font-family: var(--sys-font-mono);
     font-size: 11px;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     flex-shrink: 0;
   }
   .header-update-btn {
@@ -461,7 +461,7 @@
     height: 32px;
     padding: 0 11px;
     border: 0;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     font-size: 12.5px;
     font-weight: 600;
     line-height: 1;
@@ -469,36 +469,36 @@
     flex-shrink: 0;
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-update-btn.is-available {
-    background-color: color-mix(in srgb, var(--m3-primary) 13%, transparent);
-    color: var(--m3-primary);
+    background-color: color-mix(in srgb, var(--sys-primary) 13%, transparent);
+    color: var(--sys-primary);
   }
   .header-update-btn.is-available:hover {
-    background-color: color-mix(in srgb, var(--m3-primary) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 20%, transparent);
   }
   .header-update-btn.is-ready {
-    background-color: color-mix(in srgb, var(--m3-success) 13%, transparent);
-    color: var(--m3-success);
+    background-color: color-mix(in srgb, var(--sys-success) 13%, transparent);
+    color: var(--sys-success);
   }
   .header-update-btn.is-ready:hover {
-    background-color: color-mix(in srgb, var(--m3-success) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 20%, transparent);
   }
   [data-theme-variant="dark"] .header-update-btn.is-available {
-    background-color: color-mix(in srgb, var(--m3-primary) 18%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 18%, transparent);
   }
   [data-theme-variant="dark"] .header-update-btn.is-available:hover {
-    background-color: color-mix(in srgb, var(--m3-primary) 26%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 26%, transparent);
   }
   [data-theme-variant="dark"] .header-update-btn.is-ready {
-    background-color: color-mix(in srgb, var(--m3-success) 18%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 18%, transparent);
   }
   [data-theme-variant="dark"] .header-update-btn.is-ready:hover {
-    background-color: color-mix(in srgb, var(--m3-success) 26%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 26%, transparent);
   }
   .header-dock {
     display: inline-flex;
@@ -507,8 +507,8 @@
     height: 40px;
     padding: 4px;
     border: 0;
-    border-radius: var(--m3-shape-xl);
-    background-color: var(--m3-surface-container-high);
+    border-radius: var(--sys-shape-xl);
+    background-color: var(--sys-surface-container-high);
     flex-shrink: 0;
   }
   [data-ui-optic="action"] {
@@ -524,9 +524,9 @@
     left: 50%;
     transform: translateX(-50%) translateY(-2px);
     padding: 5px 10px;
-    border-radius: var(--m3-shape-sm, 8px);
-    background-color: var(--m3-inverse-surface, var(--m3-on-surface));
-    color: var(--m3-inverse-on-surface, var(--m3-surface));
+    border-radius: var(--sys-shape-sm, 8px);
+    background-color: var(--sys-inverse-surface, var(--sys-on-surface));
+    color: var(--sys-inverse-on-surface, var(--sys-surface));
     font-size: 12px;
     font-weight: 500;
     line-height: 1.2;
@@ -535,13 +535,13 @@
     opacity: 0;
     visibility: hidden;
     z-index: 70;
-    box-shadow: var(--m3-shadow-menu);
+    box-shadow: var(--sys-shadow-menu);
     transition:
-      opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      transform var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast),
-      visibility var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      opacity var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      transform var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast),
+      visibility var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-queue-btn:hover .header-tooltip,
   .header-queue-btn:focus-visible .header-tooltip {
@@ -556,17 +556,17 @@
     min-width: 17px;
     height: 17px;
     padding: 0 4px;
-    border-radius: var(--m3-shape-full);
-    background-color: var(--m3-primary);
-    color: var(--m3-on-primary);
+    border-radius: var(--sys-shape-full);
+    background-color: var(--sys-primary);
+    color: var(--sys-on-primary);
     font-size: 11px;
     font-weight: 700;
     line-height: 17px;
     text-align: center;
   }
   .header-queue-badge.is-alert {
-    background-color: var(--m3-error);
-    color: var(--m3-on-error);
+    background-color: var(--sys-error);
+    color: var(--sys-on-error);
   }
   .header-mcp-btn {
     display: inline-flex;
@@ -575,100 +575,100 @@
     height: 32px;
     padding: 0 12px;
     border: 0;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     font-size: 13px;
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
     transition:
-      background-color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast),
-      color var(--m3-motion-effect-fast-duration)
-        var(--m3-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast),
+      color var(--sys-motion-effect-fast-duration)
+        var(--sys-motion-effect-fast);
   }
   .header-mcp-btn.is-off,
   .header-mcp-btn.is-idle {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
-    color: var(--m3-on-surface-variant);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 6%, transparent);
+    color: var(--sys-on-surface-variant);
   }
   .header-mcp-btn.is-off:hover,
   .header-mcp-btn.is-idle:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
-    color: var(--m3-on-surface);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 11%, transparent);
+    color: var(--sys-on-surface);
   }
   .header-mcp-btn.is-off:active,
   .header-mcp-btn.is-idle:active {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 15%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off,
   [data-theme-variant="dark"] .header-mcp-btn.is-idle {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 9%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 9%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off:hover,
   [data-theme-variant="dark"] .header-mcp-btn.is-idle:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 15%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 15%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-off:active,
   [data-theme-variant="dark"] .header-mcp-btn.is-idle:active {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 20%, transparent);
   }
   .header-mcp-btn.is-preparing {
-    background-color: color-mix(in srgb, var(--m3-primary) 13%, transparent);
-    color: var(--m3-primary);
+    background-color: color-mix(in srgb, var(--sys-primary) 13%, transparent);
+    color: var(--sys-primary);
   }
   .header-mcp-btn.is-preparing:hover {
-    background-color: color-mix(in srgb, var(--m3-primary) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 20%, transparent);
   }
   .header-mcp-btn.is-preparing:active {
-    background-color: color-mix(in srgb, var(--m3-primary) 26%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 26%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-preparing {
-    background-color: color-mix(in srgb, var(--m3-primary) 18%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 18%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-preparing:hover {
-    background-color: color-mix(in srgb, var(--m3-primary) 25%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 25%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-preparing:active {
-    background-color: color-mix(in srgb, var(--m3-primary) 31%, transparent);
+    background-color: color-mix(in srgb, var(--sys-primary) 31%, transparent);
   }
   .header-mcp-btn.is-on {
-    background-color: color-mix(in srgb, var(--m3-success) 13%, transparent);
-    color: var(--m3-success);
+    background-color: color-mix(in srgb, var(--sys-success) 13%, transparent);
+    color: var(--sys-success);
   }
   .header-mcp-btn.is-on:hover {
-    background-color: color-mix(in srgb, var(--m3-success) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 20%, transparent);
   }
   .header-mcp-btn.is-on:active {
-    background-color: color-mix(in srgb, var(--m3-success) 26%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 26%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-on {
-    background-color: color-mix(in srgb, var(--m3-success) 18%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 18%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-on:hover {
-    background-color: color-mix(in srgb, var(--m3-success) 25%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 25%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-on:active {
-    background-color: color-mix(in srgb, var(--m3-success) 31%, transparent);
+    background-color: color-mix(in srgb, var(--sys-success) 31%, transparent);
   }
   .header-mcp-btn.is-warn {
-    background-color: color-mix(in srgb, var(--m3-warning) 13%, transparent);
-    color: var(--m3-warning);
+    background-color: color-mix(in srgb, var(--sys-warning) 13%, transparent);
+    color: var(--sys-warning);
   }
   .header-mcp-btn.is-warn:hover {
-    background-color: color-mix(in srgb, var(--m3-warning) 20%, transparent);
+    background-color: color-mix(in srgb, var(--sys-warning) 20%, transparent);
   }
   .header-mcp-btn.is-warn:active {
-    background-color: color-mix(in srgb, var(--m3-warning) 26%, transparent);
+    background-color: color-mix(in srgb, var(--sys-warning) 26%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-warn {
-    background-color: color-mix(in srgb, var(--m3-warning) 18%, transparent);
+    background-color: color-mix(in srgb, var(--sys-warning) 18%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-warn:hover {
-    background-color: color-mix(in srgb, var(--m3-warning) 25%, transparent);
+    background-color: color-mix(in srgb, var(--sys-warning) 25%, transparent);
   }
   [data-theme-variant="dark"] .header-mcp-btn.is-warn:active {
-    background-color: color-mix(in srgb, var(--m3-warning) 31%, transparent);
+    background-color: color-mix(in srgb, var(--sys-warning) 31%, transparent);
   }
   .header-dock-icon-btn {
     display: inline-flex;
@@ -677,7 +677,7 @@
     width: 32px;
     height: 32px;
     border: 0;
-    border-radius: var(--m3-control-radius);
+    border-radius: var(--sys-control-radius);
     background: var(--ui-action-bg);
     color: var(--sys-on-surface-variant);
     cursor: pointer;
@@ -686,8 +686,8 @@
       color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .header-dock-icon-btn:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
-    color: var(--m3-on-surface);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
+    color: var(--sys-on-surface);
   }
 
   .app-select-wrap {
@@ -810,12 +810,12 @@
     display: grid;
     gap: 14px;
     padding: 16px 18px;
-    border-radius: var(--m3-shape-lg);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-lg);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
   }
   [data-theme-variant="dark"] .mcp-master-card {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .mcp-master-top {
     display: flex;
@@ -833,17 +833,17 @@
     align-items: center;
     gap: 10px;
     padding: 6px 10px;
-    border-radius: var(--m3-shape-md);
-    background-color: var(--m3-surface-container);
+    border-radius: var(--sys-shape-md);
+    background-color: var(--sys-surface-container);
     font-size: 12.5px;
   }
   [data-theme-variant="dark"] .mcp-endpoint-row {
-    background-color: var(--m3-surface-container-lowest);
+    background-color: var(--sys-surface-container-lowest);
   }
   .mcp-endpoint-label {
     flex-shrink: 0;
     font-weight: 600;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .mcp-endpoint-url {
     flex: 1 1 auto;
@@ -851,7 +851,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 12px;
   }
   .mcp-section {
@@ -880,21 +880,21 @@
     align-items: flex-start;
     gap: 10px;
     padding: 12px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
     cursor: pointer;
-    transition: border-color var(--m3-motion-effect-fast-duration), background-color var(--m3-motion-effect-fast-duration);
+    transition: border-color var(--sys-motion-effect-fast-duration), background-color var(--sys-motion-effect-fast-duration);
   }
   .mcp-check-card.is-checked {
-    border-color: var(--m3-primary);
-    background-color: color-mix(in srgb, var(--m3-primary-container) 36%, var(--m3-surface-container-low));
+    border-color: var(--sys-primary);
+    background-color: color-mix(in srgb, var(--sys-primary-container) 36%, var(--sys-surface-container-low));
   }
   .mcp-check-sub {
     margin-top: 4px;
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 11.5px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -909,9 +909,9 @@
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
     font-size: 12.5px;
     cursor: pointer;
   }
@@ -924,31 +924,31 @@
     align-items: flex-start;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
     cursor: pointer;
   }
   .mcp-tool-row.is-checked {
-    border-color: color-mix(in srgb, var(--m3-secondary) 45%, transparent);
+    border-color: color-mix(in srgb, var(--sys-secondary) 45%, transparent);
   }
   .mcp-tool-name {
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 12.5px;
     font-weight: 600;
   }
   .mcp-tool-desc {
     margin-top: 2px;
     font-size: 12.5px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     line-height: 1.45;
   }
   .mcp-empty-telemetry {
     padding: 14px;
-    border-radius: var(--m3-shape-md);
-    border: 1px dashed var(--m3-outline-variant);
+    border-radius: var(--sys-shape-md);
+    border: 1px dashed var(--sys-outline-variant);
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     text-align: center;
   }
   .mcp-session-list {
@@ -961,9 +961,9 @@
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
-    border-radius: var(--m3-shape-md);
-    border: 1px solid var(--m3-outline-variant);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    background-color: var(--sys-surface-container-low);
     font-size: 12.5px;
   }
   .mcp-call-log {
@@ -976,33 +976,33 @@
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border-radius: var(--m3-shape-sm, 8px);
-    background-color: var(--m3-surface-container-low);
+    border-radius: var(--sys-shape-sm, 8px);
+    background-color: var(--sys-surface-container-low);
     font-size: 12px;
   }
   .mcp-call-time {
     font-family: var(--app-font);
     font-variant-numeric: tabular-nums;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .mcp-call-client {
     font-weight: 600;
   }
   .mcp-call-method {
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 11.5px;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
   }
   .mcp-call-args {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .mcp-details {
-    border: 1px solid var(--m3-outline-variant);
-    border-radius: var(--m3-shape-md);
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: var(--sys-shape-md);
     overflow: hidden;
   }
   .mcp-details-summary {
@@ -1014,25 +1014,25 @@
     padding: 10px 14px;
     border: 0;
     background: transparent;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     font: inherit;
     font-size: 13.5px;
     font-weight: 600;
     text-align: start;
     cursor: pointer;
-    transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    transition: background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .mcp-details-summary:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+    background-color: color-mix(in srgb, var(--sys-on-surface) 6%, transparent);
   }
   .mcp-code-wrap {
-    border: 1px solid var(--m3-outline-variant);
-    border-radius: var(--m3-shape-md);
-    background-color: var(--m3-surface-container-low);
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: var(--sys-shape-md);
+    background-color: var(--sys-surface-container-low);
     overflow: hidden;
   }
   [data-theme-variant="dark"] .mcp-code-wrap {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .mcp-code-head {
     display: flex;
@@ -1040,16 +1040,16 @@
     justify-content: space-between;
     gap: 12px;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--m3-outline-variant);
+    border-bottom: 1px solid var(--sys-outline-variant);
   }
   .mcp-code-pre {
     margin: 0;
     padding: 12px 14px;
     overflow-x: auto;
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 12.5px;
     line-height: 1.55;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .plugin-manage-card {
     padding: 18px 20px;
@@ -1074,7 +1074,7 @@
     gap: 8px;
     min-width: 0;
   }
-  .plugin-dir-row > .md3e-input {
+  .plugin-dir-row > .ui-input {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -1083,28 +1083,28 @@
     min-width: 0;
     min-height: 41px;
     padding: 0 6px 0 14px;
-    border: 1px solid var(--m3-outline-variant);
-    border-radius: var(--m3-shape-md);
-    background-color: var(--m3-surface-container-lowest);
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: var(--sys-shape-md);
+    background-color: var(--sys-surface-container-lowest);
     display: flex;
     align-items: center;
     gap: 6px;
     transition:
-      border-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast),
-      box-shadow var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+      border-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      box-shadow var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   [data-theme-variant="dark"] .plugin-path-input-wrap {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .plugin-path-input-wrap:focus-within {
-    border-color: var(--m3-primary);
-    box-shadow: inset 0 0 0 1px var(--m3-primary);
+    border-color: var(--sys-primary);
+    box-shadow: inset 0 0 0 1px var(--sys-primary);
   }
   .plugin-path-input-wrap.is-error {
-    border-color: var(--m3-error);
+    border-color: var(--sys-error);
   }
   .plugin-path-input-wrap.is-warn {
-    border-color: var(--m3-tertiary);
+    border-color: var(--sys-tertiary);
   }
   .plugin-path-input-native {
     flex: 1 1 0;
@@ -1114,12 +1114,12 @@
     border: 0;
     outline: none;
     background: transparent;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     font: inherit;
     font-size: 13.5px;
   }
   .plugin-path-input-native::placeholder {
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     opacity: 0.72;
   }
   .plugin-path-input-native:disabled {
@@ -1131,16 +1131,16 @@
     min-width: 0;
     min-height: 41px;
     padding: 0 6px 0 14px;
-    border: 1px solid var(--m3-outline-variant);
-    border-radius: var(--m3-shape-md);
-    background-color: var(--m3-surface-container-low);
+    border: 1px solid var(--sys-outline-variant);
+    border-radius: var(--sys-shape-md);
+    background-color: var(--sys-surface-container-low);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
   [data-theme-variant="dark"] .plugin-readonly-path-bar {
-    background-color: var(--m3-surface-container);
+    background-color: var(--sys-surface-container);
   }
   .plugin-mode-grid,
   .plugin-perm-grid {
@@ -1154,7 +1154,7 @@
     align-items: stretch;
     gap: 6px;
     padding: 12px 14px;
-    border-radius: var(--m3-shape-md);
+    border-radius: var(--sys-shape-md);
   }
   .plugin-perm-card:disabled {
     opacity: 0.55;
@@ -1173,7 +1173,7 @@
   .plugin-perm-desc {
     font-size: 12.5px;
     line-height: 1.5;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .plugin-card-actions {
     display: flex;
@@ -1182,7 +1182,7 @@
     gap: 10px;
     flex-wrap: wrap;
     padding-top: 4px;
-    border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 50%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--sys-outline-variant) 50%, transparent);
   }
   @media (max-width: 640px) {
     .plugin-mode-grid,
@@ -1194,9 +1194,9 @@
   .app-footer {
     margin-top: 0;
     padding-block: 24px;
-    border-top: 1px solid var(--m3-outline-variant);
+    border-top: 1px solid var(--sys-outline-variant);
     font-size: 13px;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .app-footer-inner {
     display: flex;
@@ -1229,13 +1229,13 @@
     margin: 0;
     font-size: 20px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
   }
   .viewport-guard-desc {
     margin: 0;
     font-size: 14px;
     line-height: 1.65;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   @media screen and (max-width: 767.98px), screen and (max-height: 479.98px) {
     .app-shell {

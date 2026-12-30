@@ -606,7 +606,7 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               </span>
               <span
                 class="settings-row-desc"
-                style="font-family: var(--m3-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block"
+                style="font-family: var(--sys-font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block"
                 :title="storageInfo.currentDir"
               >
                 {{ storageInfo.currentDir }}
@@ -614,7 +614,7 @@ const closeBehaviorOptions: Array<{ value: DesktopCloseBehavior; label: string }
               <span
                 v-if="storageError"
                 role="alert"
-                style="font-size: 12px; color: var(--m3-error)"
+                style="font-size: 12px; color: var(--sys-error)"
               >
                 {{ storageError }}
               </span>

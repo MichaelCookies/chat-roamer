@@ -61,7 +61,7 @@ function submitReset() {
 <template>
   <UiDialog :open="open" :title="title" @close="emit('close')">
     <div style="display: grid; gap: 12px">
-      <p v-if="description" style="font-size: 13.5px; color: var(--m3-on-surface-variant)">
+      <p v-if="description" style="font-size: 13.5px; color: var(--sys-on-surface-variant)">
         {{ description }}
       </p>
       <UiInput

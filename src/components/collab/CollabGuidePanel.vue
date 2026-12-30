@@ -89,11 +89,11 @@ const masterExternalAction = computed(() =>
     shape="lg"
     class="collab-guide-card"
   >
-    <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--m3-primary)">
+    <div style="display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--sys-primary)">
       <UiSpinner inline />
       <span>{{ sources.getPluginLabel(activeStandbyTarget.source) }} 正在处理当前轮次</span>
     </div>
-    <p style="margin: 0; font-size: 13px; color: var(--m3-on-surface-variant); line-height: 1.55">
+    <p style="margin: 0; font-size: 13px; color: var(--sys-on-surface-variant); line-height: 1.55">
       当前轮次完成后将由助手钩子自动接管并切入待命状态，无需手动去窗口发送启动口令。
     </p>
   </UiCard>
@@ -108,7 +108,7 @@ const masterExternalAction = computed(() =>
       <strong style="font-size: 14px">
         {{ copiedFlag ? "已自动复制启动口令，请切回助手窗口粘贴并回车" : "请复制下方启动口令，切回助手窗口粘贴并回车" }}
       </strong>
-      <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.5">
+      <p style="margin: 0; font-size: 12.5px; color: var(--sys-on-surface-variant); line-height: 1.5">
         目标窗口：{{ sources.getPluginLabel(activeStandbyTarget.source) }} 《{{ activeStandbyTarget.title }}》
       </p>
     </div>
@@ -135,7 +135,7 @@ const masterExternalAction = computed(() =>
           <span>{{ standbyExternalAction.label }}</span>
         </UiButton>
       </div>
-      <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--m3-on-surface-variant)">
+      <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sys-on-surface-variant)">
         <UiSpinner inline />
         <span>{{ activeQueuedStandbyMail ? "等待助手触发进入待命…" : "正在检测助手待命状态…" }}</span>
       </span>
@@ -151,7 +151,7 @@ const masterExternalAction = computed(() =>
     <strong style="font-size: 13.5px">
       主控派活方：{{ sources.getPluginLabel(guideMasterSide.source) }} 《{{ guideMasterSide.title }}》
     </strong>
-    <p style="margin: 0; font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
+    <p style="margin: 0; font-size: 12.5px; color: var(--sys-on-surface-variant); line-height: 1.55">
       {{
         hasInitialTask
           ? "已将你填写的首轮协作任务写入主控端结对配置；待命方就绪后，复制下方启动指令粘贴到主控窗口发送即可直接推进，无需再手动补输任务。"

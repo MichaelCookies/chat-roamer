@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="md3e-teaching-tip">
+    <Transition name="ui-teaching-tip">
       <UiTeachingTip
         v-if="step"
         :key="step.id"
@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
         <div class="teaching-tip-footer" data-ui-slot="footer">
           <span
             v-if="totalSteps > 1"
-            class="teaching-tip-step md3e-tabular"
+            class="teaching-tip-step ui-tabular"
           >
             {{ stepIndex + 1 }} / {{ totalSteps }}
           </span>

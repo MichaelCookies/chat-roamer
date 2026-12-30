@@ -6,7 +6,7 @@ import { builtinHost } from "../support/builtin-plugins";
 import { DEFAULT_PLUGIN_ICON } from "../../core/plugin-manifest";
 import {
   DEFAULT_TYPOGRAPHY_TOKENS,
-  FLUENT2_TYPOGRAPHY_TOKENS,
+  PRODUCT_TYPOGRAPHY_TOKENS,
   builtinThemes,
   compileThemeCss,
 } from "../../shared/theme";
@@ -90,8 +90,8 @@ test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
   for (const file of vueFiles) {
     const template = extractTemplate(fs.readFileSync(file, "utf8"));
     assert.ok(
-      !template.includes("md3e-select--pill"),
-      `${path.relative(ROOT, file)} 仍使用已淘汰的 md3e-select--pill`,
+      !template.includes("ui-select--pill"),
+      `${path.relative(ROOT, file)} 仍使用已淘汰的 ui-select--pill`,
     );
     assert.ok(
       !/<select\b/i.test(template),
@@ -101,13 +101,13 @@ test("UI 模板不使用裸复选框排阵与已淘汰胶囊 select", () => {
     for (const tag of inputs) {
       if (!/type\s*=\s*["']checkbox["']/i.test(tag)) continue;
       assert.ok(
-        /md3e-switch-input|md3e-checkbox-input|filter-cli-checkbox-input/.test(tag),
+        /ui-switch-input|ui-checkbox-input|filter-cli-checkbox-input/.test(tag),
         `${path.relative(ROOT, file)} 发现未经封装的原生 checkbox：${tag}`,
       );
     }
     assert.ok(
-      !/v-for\s*=\s*["'][^"']*["'][\s\S]{0,180}?md3e-checkbox-input/.test(template),
-      `${path.relative(ROOT, file)} 禁止使用 md3e-checkbox-input 构成复选框列表排阵（卡片与列表多选请使用 .ui-selectable）`,
+      !/v-for\s*=\s*["'][^"']*["'][\s\S]{0,180}?ui-checkbox-input/.test(template),
+      `${path.relative(ROOT, file)} 禁止使用 ui-checkbox-input 构成复选框列表排阵（卡片与列表多选请使用 .ui-selectable）`,
     );
   }
 });
@@ -127,8 +127,8 @@ test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () 
 
   for (const stack of [
     DEFAULT_TYPOGRAPHY_TOKENS.sans,
-    FLUENT2_TYPOGRAPHY_TOKENS.sans,
-    FLUENT2_TYPOGRAPHY_TOKENS.display,
+    PRODUCT_TYPOGRAPHY_TOKENS.sans,
+    PRODUCT_TYPOGRAPHY_TOKENS.display,
   ]) {
     const yaheiIdx = stack.indexOf("Microsoft YaHei UI");
     const segoeIdx = stack.indexOf("Segoe UI");
@@ -146,9 +146,9 @@ test("样式表按钮与徽章保持对称内边距与零单边 1px 补偿", () 
     ".ui-btn {",
     ".ui-text-trigger {",
     ".ui-btn--sm {",
-    ".md3e-chip {",
-    ".md3e-checkbox {",
-    ".md3e-radio-row {",
+    ".ui-chip {",
+    ".ui-checkbox {",
+    ".ui-radio-row {",
   ]) {
     const idx = componentsCss.indexOf(selector);
     assert.ok(idx >= 0, `components.css 缺少 ${selector}`);
@@ -209,7 +209,7 @@ test("禁用普通组件点按圆角塌缩、过冲曲线、hover 上浮位移�
     // 1. 禁止普通按钮、标签与卡片在 :active 时改变 border-radius
     for (const selRe of [
       /\.ui-btn:active[^{]*\{/g,
-      /\.md3e-chip:active[^{]*\{/g,
+      /\.ui-chip:active[^{]*\{/g,
       /\.ui-card--interactive:active[^{]*\{/g,
     ]) {
       for (const m of css.matchAll(selRe)) {
@@ -252,12 +252,12 @@ test("禁用普通组件点按圆角塌缩、过冲曲线、hover 上浮位移�
   for (const requiredSelector of [
     ".ui-dialog",
     ".ui-menu-surface",
-    ".md3e-collapse",
-    ".md3e-popover-enter-active",
-    ".md3e-page-enter-active",
-    ".md3e-loading-shape",
-    ".md3e-spinner",
-    ".md3e-inline-spinner",
+    ".ui-collapse",
+    ".ui-popover-enter-active",
+    ".ui-page-enter-active",
+    ".ui-loading-shape",
+    ".ui-spinner",
+    ".ui-inline-spinner",
   ]) {
     assert.ok(rmBody.includes(requiredSelector), `prefers-reduced-motion 缺少 ${requiredSelector}`);
   }
@@ -269,10 +269,10 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   assert.ok(componentsCss.includes("@starting-style"), "components.css 缺少弹窗 @starting-style 入场过渡");
   assert.ok(componentsCss.includes("allow-discrete"), "components.css 缺少弹窗 allow-discrete 退场过渡");
-  assert.ok(componentsCss.includes(".md3e-collapse"), "components.css 缺少 .md3e-collapse 平滑折叠原语");
-  assert.ok(componentsCss.includes(".md3e-collapse.is-instant"), "components.css 缺少超长折叠降级开关 .is-instant");
-  assert.ok(componentsCss.includes(".md3e-page-enter-active"), "components.css 缺少 .md3e-page-enter-active 路由转场");
-  assert.ok(!componentsCss.includes(".md3e-page-leave-active"), "路由转场须零等待，不得包含 .md3e-page-leave-active");
+  assert.ok(componentsCss.includes(".ui-collapse"), "components.css 缺少 .ui-collapse 平滑折叠原语");
+  assert.ok(componentsCss.includes(".ui-collapse.is-instant"), "components.css 缺少超长折叠降级开关 .is-instant");
+  assert.ok(componentsCss.includes(".ui-page-enter-active"), "components.css 缺少 .ui-page-enter-active 路由转场");
+  assert.ok(!componentsCss.includes(".ui-page-leave-active"), "路由转场须零等待，不得包含 .ui-page-leave-active");
 
   const appearanceVue = fs.readFileSync(
     path.join(ROOT, "src/components/AppearanceDialog.vue"),
@@ -290,16 +290,16 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
   for (const file of vueFiles) {
     const template = extractTemplate(fs.readFileSync(file, "utf8"));
     const rel = path.relative(ROOT, file).replace(/\\/g, "/");
-    for (const deadCls of ["md3e-split-btn", "md3e-split-lead", "md3e-split-trail"]) {
+    for (const deadCls of ["ui-split-btn", "ui-split-lead", "ui-split-trail"]) {
       assert.ok(
         !new RegExp(`\\b${deadCls}\\b`).test(template),
         `${rel} 不得使用已废弃的分体按钮类名 ${deadCls}`,
       );
     }
-    if (template.includes("md3e-split-wrap")) {
+    if (template.includes("ui-split-wrap")) {
       assert.ok(
-        template.includes("md3e-split-leading") && template.includes("md3e-split-trailing"),
-        `${rel} 使用 md3e-split-wrap 时必须同时包含 md3e-split-leading 与 md3e-split-trailing`,
+        template.includes("ui-split-leading") && template.includes("ui-split-trailing"),
+        `${rel} 使用 ui-split-wrap 时必须同时包含 ui-split-leading 与 ui-split-trailing`,
       );
     }
   }
@@ -316,18 +316,18 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
     }
   }
 
-  const switchAfterIdx = componentsCss.indexOf(".md3e-switch-input::after {");
+  const switchAfterIdx = componentsCss.indexOf(".ui-switch-input::after {");
   assert.ok(switchAfterIdx >= 0);
   const { body: switchAfterBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", switchAfterIdx));
   assert.ok(
     !/transition\s*:[^;]*(?:\bwidth\b|\bheight\b)/i.test(switchAfterBody),
-    ".md3e-switch-input::after 不得直接过渡 width/height（请使用 GPU transform: scale）",
+    ".ui-switch-input::after 不得直接过渡 width/height（请使用 GPU transform: scale）",
   );
 
-  const progressFillIdx = componentsCss.indexOf(".md3e-progress-fill {");
+  const progressFillIdx = componentsCss.indexOf(".ui-progress-fill {");
   assert.ok(progressFillIdx >= 0);
   const { body: progressFillBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", progressFillIdx));
-  assert.ok(!/flex-basis/i.test(progressFillBody), ".md3e-progress-fill 不得过渡布局属性 flex-basis");
+  assert.ok(!/flex-basis/i.test(progressFillBody), ".ui-progress-fill 不得过渡布局属性 flex-basis");
 
   const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
   const tokenSegIdx = overviewCss.indexOf(".token-split-seg {");
@@ -335,12 +335,12 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
   const { body: tokenSegBody } = extractBalancedBlock(overviewCss, overviewCss.indexOf("{", tokenSegIdx));
   assert.ok(!/transition\s*:[^;]*\bwidth\b/i.test(tokenSegBody), ".token-split-seg 不得过渡布局属性 width");
 
-  const stepperValIdx = componentsCss.indexOf(".md3e-stepper-val {");
+  const stepperValIdx = componentsCss.indexOf(".ui-stepper-val {");
   assert.ok(stepperValIdx >= 0);
   const { body: stepperValBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", stepperValIdx));
-  assert.ok(!/--m3-font-mono/.test(stepperValBody), ".md3e-stepper-val 不得强套等宽字体以防中文混排基线错位");
+  assert.ok(!/--sys-font-mono/.test(stepperValBody), ".ui-stepper-val 不得强套等宽字体以防中文混排基线错位");
 
-  for (const selector of [".md3e-seg-pending {", ".md3e-seg-composer {"]) {
+  for (const selector of [".ui-seg-pending {", ".ui-seg-composer {"]) {
     const idx = componentsCss.indexOf(selector);
     assert.ok(idx >= 0);
     const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
@@ -388,13 +388,13 @@ test("交互遮罩伪元素须继承圆角，且组件样式表无重复或废�
   const menuItemDefs = [...componentsCss.matchAll(/\.ui-menu-item\s*\{/g)];
   assert.equal(menuItemDefs.length, 1, "components.css 中的 .ui-menu-item 定义必须唯一");
   assert.ok(!/\.ui-menu\s*\{/.test(componentsCss), "components.css 不得保留已淘汰的 .ui-menu");
-  assert.ok(!componentsCss.includes(".md3e-select--pill"), "components.css 不得保留已淘汰的 .md3e-select--pill");
+  assert.ok(!componentsCss.includes(".ui-select--pill"), "components.css 不得保留已淘汰的 .ui-select--pill");
 
-  const spinnerIdx = componentsCss.indexOf(".md3e-spinner {");
-  assert.ok(spinnerIdx >= 0, "components.css 缺少 .md3e-spinner 样式块");
+  const spinnerIdx = componentsCss.indexOf(".ui-spinner {");
+  assert.ok(spinnerIdx >= 0, "components.css 缺少 .ui-spinner 样式块");
   const { body: spinnerBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", spinnerIdx));
-  assert.ok(!/background-color\s*:/i.test(spinnerBody), ".md3e-spinner 默认无容器模式不应自带圆形 background-color");
-  assert.ok(!/border-radius\s*:\s*50%/i.test(spinnerBody), ".md3e-spinner 默认无容器模式不应自带 border-radius: 50%");
+  assert.ok(!/background-color\s*:/i.test(spinnerBody), ".ui-spinner 默认无容器模式不应自带圆形 background-color");
+  assert.ok(!/border-radius\s*:\s*50%/i.test(spinnerBody), ".ui-spinner 默认无容器模式不应自带 border-radius: 50%");
 });
 
 test("浮层菜单表面须自适应内容宽度、裁剪溢出且模板禁止写死固定宽度", () => {
@@ -531,11 +531,11 @@ test("去胶囊化与分段控件原语守卫", () => {
   );
   assert.ok(
     !/var\(--(?:sys|m3)-shape-full\)|9999px/i.test(activeBody),
-    ".ui-segmented-item.is-active 不得使用 9999px/--m3-shape-full 以免浏览器跳过圆角插值动画",
+    ".ui-segmented-item.is-active 不得使用 9999px/--sys-shape-full 以免浏览器跳过圆角插值动画",
   );
   assert.ok(
-    componentsCss.includes(".md3e-tab-panel-enter-active"),
-    "components.css 缺少 .md3e-tab-panel-enter-active Tab 内容过渡",
+    componentsCss.includes(".ui-tab-panel-enter-active"),
+    "components.css 缺少 .ui-tab-panel-enter-active Tab 内容过渡",
   );
   assert.ok(
     componentsCss.includes(".ui-segmented-item,\n") || componentsCss.includes(".ui-segmented-item,"),
@@ -547,7 +547,7 @@ test("去胶囊化与分段控件原语守卫", () => {
   assert.ok(switcherIdx >= 0, "layout.css 缺少 .source-switcher-trigger");
   const { body: switcherBody } = extractBalancedBlock(layoutCss, layoutCss.indexOf("{", switcherIdx));
   assert.ok(
-    !/var\(--m3-secondary-container\)/.test(switcherBody),
+    !/var\(--sys-secondary-container\)/.test(switcherBody),
     "顶栏 .source-switcher-trigger 不得使用蓝色胶囊底纹",
   );
 
@@ -757,7 +757,7 @@ test("壳层唯一入口、层叠 z-index 序列与桌面特权协议静态门�
 
   const componentsCss = readStripCssComments(path.join(ROOT, "src/styles/components.css"));
   const layoutCss = readStripCssComments(path.join(ROOT, "src/styles/layout.css"));
-  const thumbRuleMatch = componentsCss.match(/\.md3e-overlay-scrollbar-thumb\s*\{[^}]*z-index:\s*(\d+)/);
+  const thumbRuleMatch = componentsCss.match(/\.ui-overlay-scrollbar-thumb\s*\{[^}]*z-index:\s*(\d+)/);
   const headerRuleMatch = layoutCss.match(/\.app-header\s*\{[^}]*z-index:\s*(\d+)/);
   const menuRuleMatch = layoutCss.match(/\.app-select-menu\s*\{[^}]*z-index:\s*(\d+)/);
   assert.ok(thumbRuleMatch && headerRuleMatch && menuRuleMatch, "须显式声明悬浮滚动条、顶栏与下拉菜单的 z-index");
@@ -846,19 +846,19 @@ test("确认类弹窗必须使用 UiDialog confirm 官方变体，禁用自造�
     assert.doesNotMatch(confirm!, /#actions|<UiRadioGroup\b/, `${name} 不得自己拼装确认栏或选择器`);
   }
 
-  // 2) .md3e-alert--info / --success / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --m3-*
+  // 2) .ui-alert--info / --success / --warning / --error 严禁绕过 --ui-alert-* 硬写 color-mix 或 --sys-*
   for (const alertMod of [
-    ".md3e-alert--info {",
-    ".md3e-alert--success {",
-    ".md3e-alert--warning {",
-    ".md3e-alert--error {",
+    ".ui-alert--info {",
+    ".ui-alert--success {",
+    ".ui-alert--warning {",
+    ".ui-alert--error {",
   ]) {
     const idx = componentsCss.indexOf(alertMod);
     assert.ok(idx >= 0, `components.css 缺少 ${alertMod}`);
     const { body } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", idx));
     assert.ok(
-      !body.includes("color-mix(") && !body.includes("var(--m3-"),
-      `${alertMod} 须全量消费主题引擎派生的 var(--ui-alert-*) 契约令牌，禁止静态样式表手写混色或跨层直引 --m3-*`,
+      !body.includes("color-mix(") && !body.includes("var(--sys-"),
+      `${alertMod} 须全量消费主题引擎派生的 var(--ui-alert-*) 契约令牌，禁止静态样式表手写混色或跨层直引 --sys-*`,
     );
   }
 

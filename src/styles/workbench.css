@@ -160,8 +160,8 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    background-color: var(--m3-surface);
-    border-inline-end: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: var(--sys-surface);
+    border-inline-end: 1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
     overflow: hidden;
     z-index: 35;
   }
@@ -185,7 +185,7 @@
     display: grid;
     gap: 8px;
     padding: 10px 12px;
-    border-bottom: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
   .wb-master-title-row {
     display: flex;
@@ -203,7 +203,7 @@
     font-size: 13.5px;
     font-weight: 600;
     line-height: 1;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -212,7 +212,7 @@
     font-size: 11.5px;
     font-weight: 500;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -236,7 +236,7 @@
   .wb-master-chips::-webkit-scrollbar {
     display: none;
   }
-  .wb-master-chips .md3e-chip {
+  .wb-master-chips .ui-chip {
     min-height: 26px;
     padding: 0 9px;
     font-size: 12px;
@@ -322,7 +322,7 @@
     font-size: 13.5px;
     font-weight: 600;
     line-height: 1.38;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -348,7 +348,7 @@
     width: 24px;
     height: 24px;
     opacity: 0;
-    transition: opacity var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
+    transition: opacity var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
   .wb-session-action-btn.is-starred,
   .wb-session-item:hover .wb-session-action-btn,
@@ -359,7 +359,7 @@
     margin: 0;
     font-size: 12.5px;
     line-height: 1.45;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -379,7 +379,7 @@
     min-width: 0;
     font-size: 12px;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .wb-session-cwd,
   .wb-session-branch {
@@ -402,7 +402,7 @@
     gap: 8px;
     font-size: 11.5px;
     line-height: 1;
-    color: var(--m3-on-surface-variant);
+    color: var(--sys-on-surface-variant);
   }
   .wb-session-foot-tags,
   .wb-session-foot-metrics {
@@ -433,8 +433,8 @@
     flex: 0 0 auto;
     display: flex;
     flex-direction: column;
-    background-color: var(--m3-surface);
-    border-inline-start: 1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+    background-color: var(--sys-surface);
+    border-inline-start: 1px solid color-mix(in srgb, var(--sys-on-surface) 8%, transparent);
     overflow: hidden;
   }
   .reader-ref-split-head {
@@ -444,7 +444,7 @@
     justify-content: space-between;
     gap: 8px;
     padding: 10px 14px;
-    border-bottom: 1px solid color-mix(in srgb, var(--m3-on-surface) 7%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--sys-on-surface) 7%, transparent);
   }
   .reader-ref-split-title-wrap {
     display: flex;
@@ -456,13 +456,13 @@
   .reader-ref-split-source {
     font-size: 12px;
     font-weight: 600;
-    color: var(--m3-primary);
+    color: var(--sys-primary);
     flex-shrink: 0;
   }
   .reader-ref-split-title {
     font-size: 13.5px;
     font-weight: 600;
-    color: var(--m3-on-surface);
+    color: var(--sys-on-surface);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

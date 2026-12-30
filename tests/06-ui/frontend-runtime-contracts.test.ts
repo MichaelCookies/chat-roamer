@@ -270,7 +270,7 @@ test("前端运行时契约 1：AppHeader 顶栏 MCP 五态（off/idle/preparing
   };
   await nextTick();
   assert.ok(mcpBtn().classes().includes("is-preparing"));
-  assert.equal(mcpBtn().find(".md3e-inline-spinner").exists(), true, "同步工具态必须显示内联加载旋转指示器");
+  assert.equal(mcpBtn().find(".ui-inline-spinner").exists(), true, "同步工具态必须显示内联加载旋转指示器");
   assert.equal(mcpBtn().text().trim(), "助手准备中");
 
   // 4. warn 态：客户端正在运行但连接掉线

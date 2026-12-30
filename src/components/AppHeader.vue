@@ -109,7 +109,7 @@ function toggleQuickVariant() {
           <UiButton
             v-if="activePlugin && (overviewState.activeCount > 0 || overviewState.totalTurns > 0)"
             variant="bare"
-            class="header-overview-stats md3e-tabular"
+            class="header-overview-stats ui-tabular"
             :class="{
               'is-interactive': overviewState.hasAnalytics,
               'is-open': overviewState.analyticsOpen,
@@ -141,7 +141,7 @@ function toggleQuickVariant() {
               v-if="overviewState.hasAnalytics"
               name="chevron-down"
               :size="14"
-              class="md3e-disclosure-chevron header-stats-chevron"
+              class="ui-disclosure-chevron header-stats-chevron"
             />
           </UiButton>
         </template>
@@ -199,7 +199,7 @@ function toggleQuickVariant() {
         <UiButton
           v-if="updateNoticeLabel && onOpenUpdate"
           variant="bare"
-          class="header-update-btn md3e-tabular"
+          class="header-update-btn ui-tabular"
           :class="updateNoticeTone === 'success' ? 'is-ready' : 'is-available'"
           :title="updateNoticeTitle || updateNoticeLabel"
           :aria-label="updateNoticeTitle || updateNoticeLabel"
@@ -235,7 +235,7 @@ function toggleQuickVariant() {
           <UiButton
             variant="bare"
             data-ui-optic="action"
-            class="header-mcp-btn md3e-tabular"
+            class="header-mcp-btn ui-tabular"
             data-tour-anchor="mcp"
             :class="mcpStateClass"
             :title="mcpTooltip"

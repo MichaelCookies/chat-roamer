@@ -47,7 +47,7 @@ function stepBy(delta: number) {
 <template>
   <div
     v-bind="uiAttrs"
-    class="md3e-stepper"
+    class="ui-stepper"
     role="group"
     :aria-label="label"
     data-ui-slot="root"
@@ -55,20 +55,20 @@ function stepBy(delta: number) {
     <button
       type="button"
       data-ui-slot="dec"
-      class="md3e-stepper-btn"
+      class="ui-stepper-btn"
       :disabled="disabled || modelValue <= min"
       :aria-label="decLabel"
       @click="stepBy(-step)"
     >
       −
     </button>
-    <span data-ui-slot="value" class="md3e-stepper-val md3e-tabular">
+    <span data-ui-slot="value" class="ui-stepper-val ui-tabular">
       <slot>{{ modelValue }}{{ suffix ? ` ${suffix}` : "" }}</slot>
     </span>
     <button
       type="button"
       data-ui-slot="inc"
-      class="md3e-stepper-btn"
+      class="ui-stepper-btn"
       :disabled="disabled || modelValue >= max"
       :aria-label="incLabel"
       @click="stepBy(step)"

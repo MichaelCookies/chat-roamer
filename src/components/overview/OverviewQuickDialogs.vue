@@ -29,7 +29,7 @@ const emit = defineEmits<{
 <template>
   <UiDialog :open="dirDialogOpen" :title="`切换 ${plugin.name} 数据目录`" @close="emit('update:dirDialogOpen', false)">
     <div style="display: grid; gap: 12px">
-      <p style="font-size: 14px; color: var(--m3-on-surface-variant)">
+      <p style="font-size: 14px; color: var(--sys-on-surface-variant)">
         指定 {{ plugin.name }} 对话历史所在的本地文件夹路径。
       </p>
       <div class="plugin-dir-row">
@@ -62,7 +62,7 @@ const emit = defineEmits<{
 
   <UiDialog :open="linkDialogOpen" :title="`通过链接直达 ${plugin.name} 会话`" @close="emit('update:linkDialogOpen', false)">
     <div style="display: grid; gap: 12px">
-      <p style="font-size: 14px; color: var(--m3-on-surface-variant)">
+      <p style="font-size: 14px; color: var(--sys-on-surface-variant)">
         粘贴深度链接或会话 UUID，支持直达活跃、已归档与内部子代理记录。
       </p>
       <UiInput

@@ -33,10 +33,10 @@ const uiAttrs = useUiComponent("search-input", () => ({
 }));
 
 const defaultClasses = computed(() => {
-  if (props.variant === "outline") return ["md3e-input", "md3e-input--pill", "reader-outline-input"];
-  if (props.variant === "dialog") return ["md3e-input"];
-  if (props.variant === "header") return ["md3e-input", "md3e-input--pill"];
-  return ["md3e-input", "md3e-input--pill"];
+  if (props.variant === "outline") return ["ui-input", "ui-input--pill", "reader-outline-input"];
+  if (props.variant === "dialog") return ["ui-input"];
+  if (props.variant === "header") return ["ui-input", "ui-input--pill"];
+  return ["ui-input", "ui-input--pill"];
 });
 
 function onInput(event: Event) {

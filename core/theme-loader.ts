@@ -5,7 +5,7 @@ import {
   assembleThemeCatalog,
   fallbackTheme,
   type ColorSchemeSeedSpec,
-  type Md3eThemePackage,
+  type ThemePackage,
   type StylePackPackage,
   type ThemePackOrigin,
 } from "../shared/theme";
@@ -48,7 +48,7 @@ export interface ThemePackLoadError {
 
 export interface RawThemeDirectoryResult {
   stylePacks: StylePackPackage[];
-  themes: Md3eThemePackage[];
+  themes: ThemePackage[];
   universalSchemes: ColorSchemeSeedSpec[];
   errors: ThemePackLoadError[];
   reservedIds: Set<string>;
@@ -56,7 +56,7 @@ export interface RawThemeDirectoryResult {
 
 export interface ThemePackLoadResult {
   stylePacks: StylePackPackage[];
-  themes: Md3eThemePackage[];
+  themes: ThemePackage[];
   errors: ThemePackLoadError[];
   themesDir?: string;
   hasDefaultThemeArchive?: boolean;
@@ -95,7 +95,7 @@ export function loadThemeDirectoryRaw(
 
   const origin: ThemePackOrigin = options.origin ?? "user";
   const stylePacks: StylePackPackage[] = [];
-  const themes: Md3eThemePackage[] = [];
+  const themes: ThemePackage[] = [];
   const universalSchemes: ColorSchemeSeedSpec[] = [];
   const errors: ThemePackLoadError[] = [];
   const reservedIds = new Set<string>();

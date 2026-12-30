@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
         <span class="reader-outline-title">轮次大纲</span>
         <UiButton
           variant="bare"
-          class="reader-outline-count md3e-tabular"
+          class="reader-outline-count ui-tabular"
           :class="{ 'is-detached': isDetached }"
           :title="isDetached ? '定位到当前阅读轮次' : undefined"
           @click="recenterToActiveTurn"
@@ -238,7 +238,7 @@ onBeforeUnmount(() => {
             :title="`#${t.turnNumber} ${t.summary}`"
             @click="selectTurn(t.id, t.turnNumber)"
           >
-            <span class="reader-toc-num md3e-tabular">#{{ t.turnNumber }}</span>
+            <span class="reader-toc-num ui-tabular">#{{ t.turnNumber }}</span>
             <span class="reader-toc-text">{{ t.summary }}</span>
           </UiNavItem>
         </li>

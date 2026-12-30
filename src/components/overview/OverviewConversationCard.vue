@@ -72,7 +72,7 @@ function formatCwdShort(item: ConversationSummary): string {
             <UiIcon
               :name="item.meta.starred ? 'star' : 'star-outline'"
               :size="18"
-              :style="item.meta.starred ? { color: 'var(--m3-primary)' } : { opacity: 0.72 }"
+              :style="item.meta.starred ? { color: 'var(--sys-primary)' } : { opacity: 0.72 }"
             />
           </UiIconButton>
         </div>
@@ -121,12 +121,12 @@ function formatCwdShort(item: ConversationSummary): string {
       </div>
     </div>
 
-    <footer class="conversation-card-footer md3e-tabular">
+    <footer class="conversation-card-footer ui-tabular">
       <span style="display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap">
         <span>{{ formatDateRange(item.startedAt, item.endedAt, item.updatedAt).text }}</span>
         <template v-if="progress">
           <span class="reader-meta-divider" />
-          <span style="font-weight: 600; color: var(--m3-primary)">上次读到 {{ progress.turnNumber }} 轮</span>
+          <span style="font-weight: 600; color: var(--sys-primary)">上次读到 {{ progress.turnNumber }} 轮</span>
         </template>
       </span>
       <span style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0">

@@ -50,7 +50,7 @@ const svgHtml = computed(() =>
   <span
     v-if="kind === 'plugin' && svgHtml"
     v-bind="uiAttrs"
-    class="md3e-plugin-icon"
+    class="ui-plugin-icon"
     :style="{ width: sizePx, height: sizePx }"
     :role="label ? 'img' : undefined"
     :aria-label="label || undefined"

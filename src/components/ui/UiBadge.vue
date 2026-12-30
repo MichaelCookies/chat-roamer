@@ -23,13 +23,13 @@ const uiAttrs = useUiComponent("badge", () => ({
 <template>
   <span
     v-bind="uiAttrs"
-    class="md3e-badge"
+    class="ui-badge"
     :class="[
-      `md3e-badge--tone-${tone}`,
+      `ui-badge--tone-${tone}`,
       {
-        'md3e-badge--shape-soft': shape === 'soft',
-        'md3e-tabular': tabular,
-        'md3e-badge--mono': tabular,
+        'ui-badge--shape-soft': shape === 'soft',
+        'ui-tabular': tabular,
+        'ui-badge--mono': tabular,
       },
     ]"
     data-ui-slot="root"

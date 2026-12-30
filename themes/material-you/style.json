@@ -28,6 +28,102 @@
     "selected": "12px",
     "full": "9999px"
   },
+  "elevation": {
+    "cardLight": "0 1px 2px color-mix(in srgb, var(--sys-scrim) 4%, transparent)",
+    "menu": "0 8px 24px color-mix(in srgb, var(--sys-scrim) 22%, transparent)",
+    "dialog": "0 16px 40px color-mix(in srgb, var(--sys-scrim) 28%, transparent)",
+    "darkAtmospherePercent": 22
+  },
+  "typography": {
+    "sans": "\"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", \"HarmonyOS Sans SC\", \"HarmonyOS Sans\", system-ui, -apple-system, sans-serif",
+    "display": "\"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", \"HarmonyOS Sans SC\", \"HarmonyOS Sans\", system-ui, -apple-system, sans-serif",
+    "bodySizePx": 16,
+    "displayWeight": 750
+  },
+  "layout": {
+    "panelRadiusPx": 12
+  },
+  "motion": {
+    "standardDurationScale": 0.8,
+    "exitEasing": "cubic-bezier(0.3, 0, 1, 1)",
+    "exitFastDuration": 140,
+    "exitDefaultDuration": 160,
+    "menuExitDistance": 4,
+    "menuExitScale": 0.96,
+    "panelExitScale": 0.97,
+    "pageDuration": 180,
+    "pageDistance": 6,
+    "presets": {
+      "spatialFast": {
+        "duration": 200,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "standardEasing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 8,
+        "scale": 0.98,
+        "track": "spatial"
+      },
+      "spatialDefault": {
+        "duration": 240,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "standardEasing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 12,
+        "scale": 1,
+        "track": "spatial"
+      },
+      "spatialSlow": {
+        "duration": 300,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "standardEasing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 16,
+        "scale": 0.98,
+        "track": "spatial"
+      },
+      "effectFast": {
+        "duration": 150,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 0,
+        "scale": 0.98,
+        "track": "effect"
+      },
+      "effectDefault": {
+        "duration": 220,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 0,
+        "scale": 0.98,
+        "track": "effect"
+      },
+      "effectSlow": {
+        "duration": 300,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 0,
+        "scale": 1,
+        "track": "effect"
+      },
+      "menu": {
+        "duration": 180,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "standardEasing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 6,
+        "scale": 0.96,
+        "track": "spatial"
+      },
+      "panel": {
+        "duration": 220,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "standardEasing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 8,
+        "scale": 0.97,
+        "track": "spatial"
+      },
+      "feedback": {
+        "duration": 220,
+        "easing": "cubic-bezier(0.2, 0, 0, 1)",
+        "distance": 0,
+        "scale": 0.98,
+        "track": "effect"
+      }
+    }
+  },
   "capabilities": {
     "iconSet": "md3",
     "menuIndicator": "check",
@@ -36,6 +132,69 @@
   },
   "ui": {
     "shared": {
+      "--ui-focus-outline-color": "var(--sys-primary)",
+      "--ui-focus-shadow": "none",
+      "--ui-icon-btn-size": "40px",
+      "--ui-icon-btn-sm-size": "36px",
+      "--ui-split-gap": "2px",
+      "--ui-split-height": "40px",
+      "--ui-split-trailing-width": "40px",
+      "--ui-split-leading-radius": "999px 4px 4px 999px",
+      "--ui-split-trailing-radius": "4px 999px 999px 4px",
+      "--ui-split-inner-hover-radius": "10px",
+      "--ui-split-inner-active-radius": "14px",
+      "--ui-badge-radius": "var(--sys-shape-full)",
+      "--ui-badge-padding-x": "9px",
+      "--ui-badge-font-size": "13px",
+      "--ui-badge-weight": "var(--sys-weight-label)",
+      "--ui-badge-primary-bg": "var(--sys-primary-container)",
+      "--ui-badge-primary-color": "var(--sys-on-primary-container)",
+      "--ui-chip-min-height": "36px",
+      "--ui-chip-padding-x": "16px",
+      "--ui-chip-radius": "var(--sys-shape-pill-btn)",
+      "--ui-chip-bg": "var(--sys-surface-container-low)",
+      "--ui-chip-border-color": "var(--sys-outline-variant)",
+      "--ui-chip-color": "var(--sys-on-surface-variant)",
+      "--ui-chip-hover-bg": "var(--sys-surface-container-high)",
+      "--ui-chip-hover-border-color": "var(--sys-outline-variant)",
+      "--ui-chip-active-bg": "var(--sys-secondary-container)",
+      "--ui-chip-active-color": "var(--sys-on-secondary-container)",
+      "--ui-chip-active-border-color": "transparent",
+      "--ui-field-radius": "var(--sys-shape-md)",
+      "--ui-field-border-color": "var(--sys-outline-variant)",
+      "--ui-field-border-bottom-color": "var(--sys-outline-variant)",
+      "--ui-field-focus-border-color": "var(--sys-primary)",
+      "--ui-field-focus-shadow": "0 0 0 1px var(--sys-primary)",
+      "--ui-field-stepper-btn-radius": "var(--sys-shape-sm)",
+      "--ui-checkbox-size": "18px",
+      "--ui-checkbox-radius": "2px",
+      "--ui-checkbox-border-width": "2px",
+      "--ui-checkbox-border-color": "var(--sys-on-surface-variant)",
+      "--ui-checkbox-bg": "transparent",
+      "--ui-checkbox-hover-border-color": "var(--sys-on-surface)",
+      "--ui-checkbox-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 6%, transparent)",
+      "--ui-checkbox-check-inset": "1px",
+      "--ui-radio-border-width": "2px",
+      "--ui-radio-border-color": "var(--sys-on-surface-variant)",
+      "--ui-radio-bg": "transparent",
+      "--ui-radio-checked-border-width": "2px",
+      "--ui-radio-checked-bg": "transparent",
+      "--ui-radio-dot-display": "block",
+      "--ui-disclosure-radius": "var(--sys-shape-md)",
+      "--ui-disclosure-bg": "var(--sys-surface-container-low)",
+      "--ui-alert-radius": "var(--sys-shape-md)",
+      "--ui-alert-border": "0",
+      "--ui-alert-close-radius": "var(--sys-shape-full)",
+      "--ui-release-inline-close-display": "inline-flex",
+      "--ui-release-floating-close-display": "none",
+      "--ui-release-badge-radius": "6px",
+      "--ui-release-action-height": "36px",
+      "--ui-release-action-radius": "var(--sys-shape-full)",
+      "--ui-release-action-bg": "color-mix(in srgb, var(--sys-on-surface) 3%, var(--sys-surface-container-lowest))",
+      "--ui-release-action-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 14%, transparent)",
+      "--ui-release-action-border-bottom": "color-mix(in srgb, var(--sys-on-surface) 14%, transparent)",
+      "--ui-release-action-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 7%, var(--sys-surface-container-lowest))",
+      "--ui-release-action-active-bg": "color-mix(in srgb, var(--sys-on-surface) 9%, var(--sys-surface-container-lowest))",
       "--ui-action-back-size": "40px",
       "--ui-dock-bar-radius": "var(--sys-shape-lg)",
       "--ui-dock-bar-backdrop": "none",
@@ -113,6 +272,10 @@
       "--ui-btn-fab-active-radius": "16px"
     },
     "light": {
+      "--ui-badge-neutral-bg": "var(--sys-surface-container)",
+      "--ui-field-bg": "var(--sys-surface-container-low)",
+      "--ui-field-focus-bg": "var(--sys-surface-container-low)",
+      "--ui-disclosure-border": "1px solid color-mix(in srgb, var(--sys-outline-variant) 70%, transparent)",
       "--ui-action-back-bg": "var(--sys-surface-container-high)",
       "--ui-action-back-hover-bg": "var(--sys-surface-container-highest)",
       "--ui-rail-bg": "var(--sys-surface-container-low)",
@@ -143,6 +306,10 @@
       "--ui-selectable-selected-bg": "color-mix(in srgb, var(--sys-primary-container) 36%, var(--sys-surface-container-lowest))"
     },
     "dark": {
+      "--ui-badge-neutral-bg": "var(--sys-surface-container-highest)",
+      "--ui-field-bg": "var(--sys-surface-container)",
+      "--ui-field-focus-bg": "var(--sys-surface-container)",
+      "--ui-disclosure-border": "0",
       "--ui-action-back-bg": "var(--sys-surface-container-high)",
       "--ui-action-back-hover-bg": "var(--sys-surface-container-highest)",
       "--ui-rail-bg": "var(--sys-surface-container)",

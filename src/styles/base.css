@@ -2,7 +2,7 @@
   html {
     height: 100dvh;
     overflow: hidden;
-    background-color: var(--m3-background);
+    background-color: var(--sys-background);
     font-family: var(--app-font);
     color-scheme: light;
   }
@@ -25,7 +25,7 @@
     height: 100dvh;
     overflow: hidden;
     background-color: transparent;
-    color: var(--m3-on-background);
+    color: var(--sys-on-background);
     font-family: var(--app-font);
   }
   @page {
@@ -37,8 +37,8 @@
     body {
       height: auto !important;
       overflow: visible !important;
-      background-color: var(--m3-surface-container-lowest) !important;
-      color: var(--m3-on-surface) !important;
+      background-color: var(--sys-surface-container-lowest) !important;
+      color: var(--sys-on-surface) !important;
     }
     body::before {
       display: none !important;
@@ -50,8 +50,8 @@
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background-color: var(--m3-background);
-    background-image: var(--m3-atmosphere-bg);
+    background-color: var(--sys-background);
+    background-image: var(--sys-atmosphere-bg);
     background-repeat: no-repeat;
     background-size: cover;
     transform: translateZ(0);
@@ -99,17 +99,16 @@
     line-height: 1.75;
   }
   code {
-    font-family: var(--m3-font-mono);
+    font-family: var(--sys-font-mono);
     font-size: 14px;
     overflow-wrap: anywhere;
   }
-  .ui-tabular,
-  .md3e-tabular {
+  .ui-tabular {
     font-variant-numeric: tabular-nums;
   }
-  .md3e-emphasis-display {
-    font-family: var(--m3-font-display);
-    font-weight: var(--m3-weight-display);
+  .ui-emphasis-display {
+    font-family: var(--sys-font-display);
+    font-weight: var(--sys-weight-display);
     letter-spacing: -0.02em;
   }
   @media (prefers-reduced-motion: reduce) {

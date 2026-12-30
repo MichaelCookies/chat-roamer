@@ -184,7 +184,7 @@ const readPermDisabled = computed(
         </span>
         <strong style="font-size: 15px">{{ pkg.name }}</strong>
         <template v-if="pkg.origin === 'external'">
-          <span class="md3e-tabular" style="font-size: 12.5px; color: var(--m3-on-surface-variant)">
+          <span class="ui-tabular" style="font-size: 12.5px; color: var(--sys-on-surface-variant)">
             v{{ pkg.version }}
           </span>
           <UiBadge
@@ -211,11 +211,11 @@ const readPermDisabled = computed(
       <template v-if="pkg.sourceSpec">（{{ pkg.sourceSpec }}）</template>
     </UiAlert>
 
-    <p style="font-size: 13.5px; color: var(--m3-on-surface-variant); line-height: 1.55">
+    <p style="font-size: 13.5px; color: var(--sys-on-surface-variant); line-height: 1.55">
       {{ pkg.description }}
     </p>
 
-    <p v-if="pkg.installMode === 'link' && pkg.localDir" style="font-size: 12.5px; color: var(--m3-on-surface-variant); word-break: break-all">
+    <p v-if="pkg.installMode === 'link' && pkg.localDir" style="font-size: 12.5px; color: var(--sys-on-surface-variant); word-break: break-all">
       开发目录：{{ pkg.localDir }}
     </p>
 
@@ -251,14 +251,14 @@ const readPermDisabled = computed(
           <template #suffix>
             <span
               v-if="savedHint && !isDirDirty"
-              style="display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--m3-primary); white-space: nowrap; flex-shrink: 0"
+              style="display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--sys-primary); white-space: nowrap; flex-shrink: 0"
             >
               <UiIcon name="check" :size="14" />
               已保存
             </span>
             <span
               v-else-if="!isDirDirty && typeof primaryProfile?.conversationCount === 'number'"
-              class="plugin-profile-meta md3e-tabular"
+              class="plugin-profile-meta ui-tabular"
               style="padding: 0 6px"
             >
               {{ primaryProfile.conversationCount }} 条会话
@@ -299,7 +299,7 @@ const readPermDisabled = computed(
       <p
         v-if="dirIssue"
         style="font-size: 12.5px; line-height: 1.45"
-        :style="{ color: dirIssue.tone === 'error' ? 'var(--m3-error)' : 'var(--m3-tertiary)' }"
+        :style="{ color: dirIssue.tone === 'error' ? 'var(--sys-error)' : 'var(--sys-tertiary)' }"
       >
         {{ dirIssue.text }}
       </p>
@@ -367,7 +367,7 @@ const readPermDisabled = computed(
             </div>
 
             <div class="plugin-profile-actions">
-              <span class="plugin-profile-meta md3e-tabular">
+              <span class="plugin-profile-meta ui-tabular">
                 {{ formatProfileStatusText(profile) }}
               </span>
 
@@ -473,7 +473,7 @@ const readPermDisabled = computed(
     </div>
 
     <template v-if="pkg.permissions.length > 0">
-      <p v-if="readPermDisabled" style="font-size: 12.5px; color: var(--m3-tertiary); line-height: 1.45">
+      <p v-if="readPermDisabled" style="font-size: 12.5px; color: var(--sys-tertiary); line-height: 1.45">
         已关闭「读取本地会话记录」权限，重新开启后方可读取该来源的对话列表。
       </p>
       <div v-if="pkg.origin === 'external'" class="plugin-perm-grid">
@@ -493,7 +493,7 @@ const readPermDisabled = computed(
             <span>{{ PERMISSION_META[perm].label }}</span>
             <span
               v-if="PERMISSION_META[perm].elevated"
-              style="font-size: 11.5px; font-weight: 600; color: var(--m3-tertiary); line-height: 1; flex-shrink: 0"
+              style="font-size: 11.5px; font-weight: 600; color: var(--sys-tertiary); line-height: 1; flex-shrink: 0"
             >
               高权限
             </span>
@@ -528,7 +528,7 @@ const readPermDisabled = computed(
               <span>{{ PERMISSION_META[perm].label }}</span>
               <span
                 v-if="PERMISSION_META[perm].elevated"
-                style="font-size: 11.5px; font-weight: 600; color: var(--m3-tertiary); line-height: 1; flex-shrink: 0"
+                style="font-size: 11.5px; font-weight: 600; color: var(--sys-tertiary); line-height: 1; flex-shrink: 0"
               >
                 高权限
               </span>
@@ -540,7 +540,7 @@ const readPermDisabled = computed(
     </template>
 
     <div class="plugin-card-actions">
-      <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
+      <span style="font-size: 12px; color: var(--sys-on-surface-variant)">
         {{ pkg.author ? `作者 ${pkg.author}` : (pkg.sourceSpec || (pkg.origin === "builtin" ? "预装插件" : "外部扩展插件")) }}
       </span>
       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">

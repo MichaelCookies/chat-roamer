@@ -40,7 +40,7 @@ defineExpose({ textareaEl: textareaRef, focus });
     ref="textareaRef"
     v-bind="uiAttrs"
     data-ui-slot="control"
-    :class="variant === 'default' ? 'md3e-textarea' : ''"
+    :class="variant === 'default' ? 'ui-textarea' : ''"
     :value="modelValue"
     :disabled="disabled"
     @input="onInput"

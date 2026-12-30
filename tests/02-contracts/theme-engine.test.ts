@@ -9,7 +9,7 @@ import {
   ALL_DECLARED_CSS_VARS,
   DEFAULT_SURFACE_STYLE,
   DEFAULT_THEME_ID,
-  MD3_COLOR_ROLE_KEYS,
+  THEME_COLOR_ROLE_KEYS,
   THEME_CRAFT_COLOR_KEYS,
   builtinStylePacks,
   builtinThemes,
@@ -19,6 +19,7 @@ import {
   fallbackStylePack,
   fluentWindowsBlueTheme,
   resolveCounterpartThemeId,
+  resolveThemeCapabilityAttrs,
   themesForPack,
   validateCssVarReferences,
 } from "../../shared/theme";
@@ -57,8 +58,8 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
   assert.equal(builtinStylePacks[0].origin, "fallback");
   assert.equal(builtinThemes.length, 1);
   assert.equal(builtinThemes[0].id, "default");
-  assert.equal(fallbackStylePack.craft.surfaceMaterial, "mica");
-  assert.equal(fallbackStylePack.craft.controlChrome, "fluent");
+  assert.equal(resolveThemeCapabilityAttrs(fallbackTheme)["data-icon-set"], "fluent");
+  for (const field of ["surfaceMaterial", "controlChrome", "focusRingStyle"]) assert.ok(!(field in fallbackStylePack.craft));
   assert.equal(fallbackStylePack.craft.dialogLayout, "command-bar");
 
   // 发行目录可增减；从每份源清单独立核对名称、顺序、配色总数。
@@ -85,9 +86,9 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
   assert.equal(catalog.stylePacks.find(pack => pack.id === "winui3")?.name, "WinUI3");
   assert.equal(catalog.stylePacks.find(pack => pack.id === "material-you")?.name, "Material You");
   const fluentThemes = themesForPack("winui3", catalog.themes);
-  const md3eThemes = themesForPack("material-you", catalog.themes);
+  const themeIds = themesForPack("material-you", catalog.themes);
   assert.equal(fluentThemes.length, 5);
-  assert.equal(md3eThemes.length, 5);
+  assert.equal(themeIds.length, 5);
   assert.equal(catalog.themes.length, manifests.reduce((n, pack) =>
     n + (Array.isArray(pack.schemeOrder) ? pack.schemeOrder.length : themesForPack(String(pack.id), catalog.themes).length), 0));
 
@@ -104,7 +105,7 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
     "winui-orchid",
   );
 
-  const md3eNames = new Set(md3eThemes.map((t) => t.name));
+  const md3eNames = new Set(themeIds.map((t) => t.name));
   for (const ft of fluentThemes) {
     assert.equal(
       md3eNames.has(ft.name),
@@ -113,10 +114,10 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
     );
   }
 
-  const indigoTheme = md3eThemes.find((t) => t.id === "indigo")!;
+  const indigoTheme = themeIds.find((t) => t.id === "indigo")!;
   assert.ok(indigoTheme);
-  assert.equal(indigoTheme.craft.surfaceMaterial, "tonal");
-  assert.equal(indigoTheme.craft.controlChrome, "md3");
+  assert.equal(resolveThemeCapabilityAttrs(indigoTheme)["data-icon-set"], "md3");
+  for (const field of ["surfaceMaterial", "controlChrome", "focusRingStyle"]) assert.ok(!(field in indigoTheme.craft));
   assert.equal(indigoTheme.craft.borderWidth, 0);
   assert.equal(indigoTheme.craft.controlRadius, 9999);
   assert.equal(indigoTheme.craft.headerChrome, "elevated");
@@ -128,8 +129,8 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
   assert.equal(fluentWindowsBlueTheme.seed, "#0078D4");
   assert.equal(fluentWindowsBlueTheme.palette.light.primary, "#0067C0");
   assert.equal(fluentWindowsBlueTheme.palette.dark.primary, "#60CDFF");
-  assert.equal(fluentWindowsBlueTheme.craft.surfaceMaterial, "mica");
-  assert.equal(fluentWindowsBlueTheme.craft.controlChrome, "fluent");
+  assert.equal(resolveThemeCapabilityAttrs(fluentWindowsBlueTheme)["data-icon-set"], "fluent");
+  for (const field of ["surfaceMaterial", "controlChrome", "focusRingStyle"]) assert.ok(!(field in fluentWindowsBlueTheme.craft));
   assert.equal(fluentWindowsBlueTheme.craft.borderWidth, 1);
   assert.equal(fluentWindowsBlueTheme.craft.controlRadius, 4);
   assert.equal(fluentWindowsBlueTheme.craft.searchRadius, 9999);
@@ -167,22 +168,22 @@ test("framework default baseline uses 'default' ID while themes/ directory packs
     assert.ok(css.startsWith("@layer tokens{"));
     assert.ok(css.includes('[data-theme-variant="light"]'));
     assert.ok(css.includes('[data-theme-variant="dark"]'));
-    assert.ok(css.includes('[data-md3e-scheme="standard"]'));
-    assert.ok(css.includes("--m3-border-width:"));
-    assert.ok(css.includes("--m3-control-radius:"));
-    assert.ok(css.includes("--m3-flyout-radius:"));
+    assert.ok(css.includes('[data-motion-scheme="standard"]'));
+    assert.ok(css.includes("--sys-border-width:"));
+    assert.ok(css.includes("--sys-control-radius:"));
+    assert.ok(css.includes("--sys-flyout-radius:"));
     assert.ok(css.includes("--craft-surface-stroke:"));
     assert.ok(css.includes("--craft-control-bottom-stroke:"));
 
     for (const mode of ["light", "dark"] as const) {
-      for (const role of MD3_COLOR_ROLE_KEYS) {
+      for (const role of THEME_COLOR_ROLE_KEYS) {
         const hex = theme.palette[mode][role];
         assert.match(
           hex,
           HEX_6_RE,
           `${theme.id}.${mode}.${role} (${hex}) must be strict 6-digit uppercase hex`,
         );
-        assert.ok(css.includes(`--m3-${role}:`));
+        assert.ok(css.includes(`--sys-${role}:`));
       }
       for (const craftKey of THEME_CRAFT_COLOR_KEYS) {
         const hex = theme.craft[mode][craftKey];
@@ -305,19 +306,18 @@ test("Theme HAL 依赖倒置：宿主不再加载特定风格样式表，契约�
     "utf-8",
   );
   assert.ok(
-    !pickerVue.includes("ui-menu-surface md3e-model-grouped-menu"),
-    "ModelConfigPicker.vue 外层定位壳 .md3e-model-grouped-menu 不得混挂视觉表面类 .ui-menu-surface",
+    !pickerVue.includes("ui-menu-surface model-grouped-menu"),
+    "ModelConfigPicker.vue 外层定位壳 .model-grouped-menu 不得混挂视觉表面类 .ui-menu-surface",
   );
 });
 
-test("运行时组件契约只消费 ui 声明，不再从 surfaceMaterial/controlChrome 推导控件表现", () => {
+test("运行时组件契约只消费 ui 声明，不再从旧 craft 字段推导控件表现", () => {
   const make = (surfaceMaterial: "mica" | "tonal", controlChrome: "fluent" | "md3") =>
     compileThemeTokenPayload({
       ...fallbackTheme,
       craft: {
         ...fallbackTheme.craft,
-        surfaceMaterial,
-        controlChrome,
+        ...{ surfaceMaterial, controlChrome },
         specularRimStrength: 0,
         ambientGlowStrength: 0,
       },

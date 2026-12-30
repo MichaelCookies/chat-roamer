@@ -298,3 +298,49 @@ test("存量保护：编译后的令牌允许干净的已登记值，拒绝野�
     assert.throws(() => validateTier2TokenPayload(bad), /UNDECLARED_TIER2_TOKEN|UNSAFE_TIER2_TOKEN_VALUE/);
   }
 });
+
+test("换调色算法不换控件、动效和布局；显式光学值不能被默认强度覆盖", () => {
+  const make = (colorSystem: string) => compileDeclarativeThemePack({
+    schemaVersion: 3, kind: "style-pack", id: "test-palette", name: "Demo", colorSystem,
+    schemes: [scheme], ui: { shared: { "--ui-specular-rim": "none", "--ui-ambient-glow": "none" }, light: {}, dark: {} },
+  }).themes[0];
+  const baseline = make("custom");
+  assert.notDeepEqual(baseline.palette, make("tonal").palette);
+  for (const name of ["fluent", "flat", "tonal"]) {
+    const current = make(name);
+    assert.deepEqual(current.motion, baseline.motion);
+    assert.deepEqual(current.layout, baseline.layout);
+    assert.deepEqual(current.typography, baseline.typography);
+    assert.deepEqual(resolveThemeCapabilityAttrs(current), resolveThemeCapabilityAttrs(baseline));
+    const tokens = compileThemeTokenPayload(current);
+    assert.deepEqual(tokens.shared, compileThemeTokenPayload(baseline).shared);
+    assert.equal(tokens.shared["--ui-ambient-glow"], "none");
+    assert.equal(tokens.shared["--ui-specular-rim"], "none");
+  }
+  assert.throws(() => make("constructor"), /colorSystem/);
+});
+
+test("旧包字段只在导入时生效，兼容 beta2 的 v3 包且不覆盖显式能力", () => {
+  const input = {
+    schemaVersion: 3, kind: "style-pack", id: "legacy-demo", name: "Demo", colorSystem: "custom",
+    craft: { controlChrome: "md3", surfaceMaterial: "tonal", focusRingStyle: "md3-outline" },
+    schemes: [scheme],
+  };
+  const legacy = compileDeclarativeThemePack(input);
+  const modern = compileDeclarativeThemePack({ ...input, craft: {}, colorSystem: "tonal" });
+  assert.deepEqual(legacy.themes[0].palette, modern.themes[0].palette);
+  assert.equal(legacy.themes[0].capabilities?.iconSet, "md3");
+  assert.equal(compileThemeTokenPayload(legacy.themes[0]).shared["--ui-icon-btn-size"], "40px");
+  for (const craft of [legacy.stylePack!.craft, legacy.themes[0].craft]) {
+    for (const key of Object.keys(input.craft)) assert.ok(!Object.hasOwn(craft, key));
+  }
+  const explicit = compileDeclarativeThemePack({ ...input, colorSystem: "flat", capabilities: { iconSet: "fluent" },
+    ui: { shared: { "--ui-icon-btn-size": "33px" }, light: {}, dark: {} },
+  });
+  assert.equal(explicit.stylePack!.paletteMode, "flat");
+  assert.equal(explicit.themes[0].capabilities?.iconSet, "fluent");
+  assert.equal(compileThemeTokenPayload(explicit.themes[0]).shared["--ui-icon-btn-size"], "33px");
+  for (const key of Object.keys(input.craft)) {
+    assert.throws(() => compileDeclarativeThemePack({ ...input, craft: { [key]: "constructor" } }), /仅允许/);
+  }
+});

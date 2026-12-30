@@ -125,7 +125,7 @@ function handleSubmit() {
       <p
         v-if="installError"
         role="alert"
-        style="font-size: 12.5px; color: var(--m3-error); line-height: 1.45"
+        style="font-size: 12.5px; color: var(--sys-error); line-height: 1.45"
       >
         {{ installError }}
       </p>

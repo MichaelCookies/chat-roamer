@@ -118,8 +118,8 @@ function handleDanger(item: ContextMail) {
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--user">你</span>
-            <span class="md3e-tabular">第 {{ turnNumber }} 轮</span>
-            <span v-if="formatDateTime(item.createdAt)" class="msg-time md3e-tabular">
+            <span class="ui-tabular">第 {{ turnNumber }} 轮</span>
+            <span v-if="formatDateTime(item.createdAt)" class="msg-time ui-tabular">
               {{ formatDateTime(item.createdAt) }}
             </span>
           </div>
@@ -153,7 +153,7 @@ function handleDanger(item: ContextMail) {
         <header class="chat-turn-head">
           <div class="chat-turn-role">
             <span class="chat-role-avatar chat-role-avatar--model">AI</span>
-            <span class="reader-inline-thinking-title md3e-tabular">
+            <span class="reader-inline-thinking-title ui-tabular">
               <UiSpinner inline />
               <span>
                 后台正在执行<template v-if="(item.targetProgress?.toolCallCount ?? 0) > 0">（已运行 {{ item.targetProgress!.toolCallCount }} 步）</template>…

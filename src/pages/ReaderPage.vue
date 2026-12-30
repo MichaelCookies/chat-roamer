@@ -694,7 +694,7 @@ onBeforeUnmount(() => {
 
         <div :ref="(el) => (viewport.streamContainerRef.value = el as HTMLElement | null)" class="reader-stream">
           <div v-if="viewport.hiddenEarlierCount.value > 0" class="window-boundary-bar">
-            <span class="md3e-tabular">上方还有 {{ viewport.hiddenEarlierCount.value }} 条消息未展开</span>
+            <span class="ui-tabular">上方还有 {{ viewport.hiddenEarlierCount.value }} 条消息未展开</span>
             <div style="display: inline-flex; gap: 8px; flex-wrap: wrap">
               <UiButton variant="tonal" size="sm" @click="viewport.loadEarlier">加载更早 {{ Math.min(LOAD_STEP, viewport.hiddenEarlierCount.value) }} 条</UiButton>
               <UiButton variant="text" tone="primary" size="sm" @click="viewport.jumpToStart">回到第 1 轮</UiButton>
@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
           />
 
           <div v-if="viewport.hiddenLaterCount.value > 0" :ref="(el) => (viewport.bottomSentinelRef.value = el as HTMLElement | null)" class="window-boundary-bar">
-            <span class="md3e-tabular">下方还有 {{ viewport.hiddenLaterCount.value }} 条消息，向下滚动自动加载</span>
+            <span class="ui-tabular">下方还有 {{ viewport.hiddenLaterCount.value }} 条消息，向下滚动自动加载</span>
             <div style="display: inline-flex; gap: 8px; flex-wrap: wrap">
               <UiButton variant="tonal" size="sm" @click="viewport.loadLater">加载后续 {{ Math.min(LOAD_STEP, viewport.hiddenLaterCount.value) }} 条</UiButton>
               <UiButton variant="text" tone="primary" size="sm" @click="viewport.jumpToEnd">直达末尾</UiButton>
@@ -745,7 +745,7 @@ onBeforeUnmount(() => {
             @open-external="openExternalClient"
           />
 
-          <UiCard v-if="!isLocalAssistant" shape="lg" class="reader-tail-section" style="padding: 16px 20px; font-size: 13px; color: var(--m3-on-surface-variant)">
+          <UiCard v-if="!isLocalAssistant" shape="lg" class="reader-tail-section" style="padding: 16px 20px; font-size: 13px; color: var(--sys-on-surface-variant)">
             此对话为云盘下载的本地静态归档，不可直接续聊；可在本地编程助手对话底部的「跨助手协作」中将其选为参考源。
           </UiCard>
         </div>
@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
                 class="reader-float-pill-action"
                 @click="viewport.scrollToTurn(viewport.resumePrompt.value!.messageId, viewport.resumePrompt.value!.turnNumber)"
               >
-                <span class="md3e-tabular">回到上次读的第 {{ viewport.resumePrompt.value.turnNumber }} 轮</span>
+                <span class="ui-tabular">回到上次读的第 {{ viewport.resumePrompt.value.turnNumber }} 轮</span>
               </UiButton>
               <UiIconButton
                 variant="bare"

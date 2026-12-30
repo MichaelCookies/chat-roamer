@@ -496,7 +496,7 @@ function formatShortTime(iso: string): string {
             <UiAvatar kind="plugin" :plugin-id="src.id" :size="17" />
             <div style="min-width: 0; flex: 1">
               <strong style="font-size: 13.5px; display: block">{{ src.name }}</strong>
-              <span style="font-size: 12px; color: var(--m3-on-surface-variant)">
+              <span style="font-size: 12px; color: var(--sys-on-surface-variant)">
                 {{
                   !src.enabled
                     ? "插件已停用"
@@ -709,7 +709,7 @@ function formatShortTime(iso: string): string {
               >
                 <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap">
                   <strong style="font-size: 13px">{{ TOOL_LABELS[tool.name]?.title || tool.name }}</strong>
-                  <span style="font-family: var(--m3-font-mono); font-size: 11.5px; color: var(--m3-on-surface-variant)">{{ tool.name }}</span>
+                  <span style="font-family: var(--sys-font-mono); font-size: 11.5px; color: var(--sys-on-surface-variant)">{{ tool.name }}</span>
                 </div>
                 <span class="mcp-tool-desc">{{ TOOL_LABELS[tool.name]?.desc || tool.description }}</span>
               </UiCard>
@@ -742,14 +742,14 @@ function formatShortTime(iso: string): string {
               <strong style="font-size: 13px">最近接口调用记录</strong>
               <span
                 v-if="hasTelemetryActivity"
-                class="md3e-tabular"
-                style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--m3-on-surface-variant)"
+                class="ui-tabular"
+                style="display: inline-flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--sys-on-surface-variant)"
               >
-                <span>活跃连接 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.sessions.length }}</strong></span>
+                <span>活跃连接 <strong style="color: var(--sys-on-surface); font-weight: 600">{{ status.telemetry.sessions.length }}</strong></span>
                 <span class="reader-meta-divider" />
-                <span>累计请求 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.totalCalls }}</strong></span>
+                <span>累计请求 <strong style="color: var(--sys-on-surface); font-weight: 600">{{ status.telemetry.totalCalls }}</strong></span>
                 <span class="reader-meta-divider" />
-                <span>拦截 <strong style="color: var(--m3-on-surface); font-weight: 600">{{ status.telemetry.blockedCalls }}</strong></span>
+                <span>拦截 <strong style="color: var(--sys-on-surface); font-weight: 600">{{ status.telemetry.blockedCalls }}</strong></span>
               </span>
             </div>
             <div v-if="status.telemetry.recentCalls.length === 0" class="mcp-empty-telemetry">
@@ -761,16 +761,16 @@ function formatShortTime(iso: string): string {
                 :key="item.id"
                 class="mcp-call-row"
               >
-                <span class="mcp-call-time md3e-tabular">{{ formatShortTime(item.timestamp) }}</span>
+                <span class="mcp-call-time ui-tabular">{{ formatShortTime(item.timestamp) }}</span>
                 <span class="mcp-call-client" :title="item.clientName">{{ formatPluginClientName(item.clientName, sources.state.plugins) }}</span>
                 <code class="mcp-call-method">{{ item.toolName || item.method }}</code>
                 <span class="mcp-call-args" :title="item.argsSummary || item.errorMessage">
                   {{ item.errorMessage || item.argsSummary || "—" }}
                 </span>
                 <span
-                  class="md3e-tabular"
+                  class="ui-tabular"
                   style="font-size: 12px; font-weight: 600"
-                  :style="{ color: item.ok ? 'var(--m3-on-surface-variant)' : 'var(--m3-error)' }"
+                  :style="{ color: item.ok ? 'var(--sys-on-surface-variant)' : 'var(--sys-error)' }"
                 >
                   {{ item.ok ? formatDurationMs(item.durationMs) : item.blocked ? "已拦截" : "失败" }}
                 </span>

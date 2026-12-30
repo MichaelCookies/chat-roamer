@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test, { after } from "node:test";
 import { flushPromises, mount } from "@vue/test-utils";
+import UiIcon from "../../src/components/ui/UiIcon.vue";
+import { FLUENT_ICON_PATHS, MD3_ICON_PATHS } from "../../src/icons";
 import AppearanceDialog from "../../src/components/AppearanceDialog.vue";
 import { assembleThemeCatalog, compileThemeCss, fallbackTheme, resolveThemeCapabilityAttrs } from "../../shared/theme";
-import { createMd3eTheme } from "../../src/theme/plugin";
+import { createThemeRuntime } from "../../src/theme/plugin";
 
 after(closeSharedDomWindow);
 
@@ -20,7 +22,7 @@ const onlyOther = {
 const empty = { themes: [], stylePacks: [], errors: [] };
 const key = "chat-roamer.theme";
 const snapshot = "chat-roamer.theme-snapshot";
-type Runtime = ReturnType<typeof createMd3eTheme>;
+type Runtime = ReturnType<typeof createThemeRuntime>;
 
 function assertApplied(runtime: Runtime, expected: typeof blue) {
   const root = document.documentElement;
@@ -40,7 +42,7 @@ function assertApplied(runtime: Runtime, expected: typeof blue) {
 test("未选、首屏、刷新与恢复默认使用产品蓝；仅剩其他主题时不擅自替用户选择", async t => {
   const env = setupDomTestEnv();
   env.setFetchHandler(() => reversed);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   t.after(() => { runtime.dispose(); env.cleanup(); });
   assertApplied(runtime, fallbackTheme);
   await flushPromises();
@@ -67,7 +69,7 @@ test("未选、首屏、刷新与恢复默认使用产品蓝；仅剩其他主�
 test("选择排第一的其他包也要记住；重启、重排不丢选择，包移除才清掉偏好和旧快照", async t => {
   const env = setupDomTestEnv();
   env.setFetchHandler(() => reversed);
-  let runtime = createMd3eTheme();
+  let runtime = createThemeRuntime();
   t.after(() => { runtime.dispose(); env.cleanup(); });
   await flushPromises();
   runtime.setTheme(other.id);
@@ -75,7 +77,7 @@ test("选择排第一的其他包也要记住；重启、重排不丢选择，�
   runtime.setPreference("dark");
   runtime.dispose();
   env.setFetchHandler(() => ({ ...catalog, errors: [] }));
-  runtime = createMd3eTheme();
+  runtime = createThemeRuntime();
   await flushPromises();
   assertApplied(runtime, other);
   env.setFetchHandler(() => { throw new Error("目录请求暂不可用"); });
@@ -99,7 +101,7 @@ test("冷启动时已删除的包不能靠旧快照重新出现，确认空目�
   localStorage.setItem(snapshot, JSON.stringify(other));
   env.setFetchHandler(url => url === "/api/themes/import-dir"
     ? { ...onlyOther, importedPackId: other.targetStyle } : empty);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   t.after(() => { runtime.dispose(); env.cleanup(); });
   assertApplied(runtime, fallbackTheme);
   await flushPromises();
@@ -117,7 +119,7 @@ test("旧偏好仍可选择已安装的配色；同 ID 损坏更新不能把旧 
   const env = setupDomTestEnv();
   localStorage.setItem("aistudio-archive.theme", "fluent-emerald");
   env.setFetchHandler(() => reversed);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   t.after(() => { runtime.dispose(); env.cleanup(); });
   await flushPromises();
   const green = catalog.themes.find(t => t.id === "winui-green")!;
@@ -137,7 +139,7 @@ test("空目录下能从真实设置入口重新导入、选择和恢复默认�
   const env = setupDomTestEnv();
   env.setFetchHandler(url => url === "/api/themes/import"
     ? { ...onlyOther, importedPackId: other.targetStyle } : empty);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   const wrapper = mount(AppearanceDialog, {
     props: { open: true }, attachTo: document.body, global: { plugins: [runtime] },
   });
@@ -181,7 +183,7 @@ test("空目录下能从真实设置入口重新导入、选择和恢复默认�
 test("较早的目录请求即使最后返回，也不能恢复已删除的主题", async t => {
   const env = setupDomTestEnv();
   env.setFetchHandler(() => reversed);
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   t.after(() => { runtime.dispose(); env.cleanup(); });
   await flushPromises();
   runtime.setTheme(other.id);
@@ -210,7 +212,7 @@ test("预装与手动主题都能取消或确认卸载；缺少默认包时仍�
     if (method === "GET" && url === "/api/themes") return reversed;
     throw new Error(`unexpected ${method} ${url}`);
   });
-  const runtime = createMd3eTheme();
+  const runtime = createThemeRuntime();
   const wrapper = mount(AppearanceDialog, {
     props: { open: true }, attachTo: document.body, global: { plugins: [runtime] },
   });
@@ -256,4 +258,31 @@ test("预装与手动主题都能取消或确认卸载；缺少默认包时仍�
   assert.match(wrapper.get(".theme-recommendation a").attributes("href") ?? "", /\/releases\/download\/v[^/]+\/winui3\.zip$/);
   assert.equal(wrapper.get(".theme-recommendation a").attributes("target"), "_blank");
   assert.ok(wrapper.get(".theme-recommendation").text().includes("当前使用基础蓝"));
+});
+
+test("同一图标按声明切换路径，缺失时只回退这一枚，卸载后恢复产品默认", async t => {
+  const env = setupDomTestEnv();
+  env.setFetchHandler(() => reversed);
+  const runtime = createThemeRuntime();
+  const icon = mount(UiIcon, { props: { name: "update" }, global: { plugins: [runtime] } });
+  t.after(() => { icon.unmount(); runtime.dispose(); env.cleanup(); });
+  const check = async (active: string, actual: string, path: string) => {
+    await flushPromises();
+    const root = document.documentElement;
+    for (const attr of ["data-control-chrome", "data-surface-material", "data-focus-ring"]) {
+      assert.equal(root.hasAttribute(attr), false);
+    }
+    assert.equal(root.dataset.iconSet, active);
+    assert.equal(icon.attributes("data-icon-set"), actual);
+    assert.equal(icon.get("path").attributes("d"), path);
+  };
+  await check("fluent", "fluent", FLUENT_ICON_PATHS.update!);
+  runtime.setTheme(other.id);
+  await check("md3", "md3", MD3_ICON_PATHS.update);
+  runtime.registerExternalThemes([], [], []);
+  await check("fluent", "fluent", FLUENT_ICON_PATHS.update!);
+  await icon.setProps({ name: "archive" });
+  await check("fluent", "md3", MD3_ICON_PATHS.archive);
+  await icon.setProps({ name: "update" });
+  await check("fluent", "fluent", FLUENT_ICON_PATHS.update!);
 });

@@ -13,7 +13,7 @@ function handleAction(toast: AppToastItem) {
 
 <template>
   <div class="app-toast-host" aria-live="polite" aria-label="系统通知">
-    <TransitionGroup name="md3e-toast" tag="div" class="app-toast-stack">
+    <TransitionGroup name="ui-toast" tag="div" class="app-toast-stack">
       <UiToast
         v-for="toast in toasts"
         :key="toast.id"

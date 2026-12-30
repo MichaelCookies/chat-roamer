@@ -31,7 +31,7 @@ const classes = computed(() => {
   if (props.variant === "bare") return [{ "is-active": props.active }];
   if (props.variant === "ghost") {
     return [
-      "md3e-icon-trigger",
+      "ui-icon-trigger",
       {
         "is-primary": props.tone === "primary",
         "is-danger": props.tone === "danger",

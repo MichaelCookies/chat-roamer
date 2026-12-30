@@ -39,14 +39,14 @@ function onToggle() {
 <template>
   <div
     v-bind="uiAttrs"
-    class="md3e-disclosure"
+    class="ui-disclosure"
     :class="{ 'is-open': open }"
     data-ui-slot="root"
   >
     <button
       type="button"
       data-ui-slot="summary"
-      :class="['md3e-disclosure-summary', summaryClass]"
+      :class="['ui-disclosure-summary', summaryClass]"
       :aria-expanded="open"
       @click="onToggle"
     >
@@ -55,16 +55,16 @@ function onToggle() {
         v-if="showChevron"
         name="chevron-down"
         :size="18"
-        class="md3e-disclosure-chevron"
+        class="ui-disclosure-chevron"
         data-ui-slot="chevron"
       />
     </button>
     <div
-      class="md3e-collapse"
+      class="ui-collapse"
       :class="{ 'is-open': open, 'is-instant': instant }"
     >
-      <div class="md3e-collapse-inner">
-        <div :class="['md3e-disclosure-body', bodyClass]" data-ui-slot="body">
+      <div class="ui-collapse-inner">
+        <div :class="['ui-disclosure-body', bodyClass]" data-ui-slot="body">
           <slot />
         </div>
       </div>
