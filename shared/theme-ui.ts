@@ -14,6 +14,7 @@ export const LIGHT_TARGETS = ["rail", "dock", "action"] as const;
 export type LightTarget = typeof LIGHT_TARGETS[number];
 
 export interface ThemeCapabilities {
+  iconSet?: "fluent" | "md3";
   menuIndicator?: "bar" | "check";
   pointLight?: boolean;
   pointLightTargets?: readonly LightTarget[];
@@ -372,7 +373,8 @@ export function validateCapabilities(raw: unknown): ThemeCapabilities | undefine
   if (raw === undefined) return;
   const out: ThemeCapabilities = {};
   for (const [key, value] of Object.entries(assertPlainObject(raw, "capabilities"))) {
-    if (key === "pointLight" && typeof value === "boolean") out.pointLight = value;
+    if (key === "iconSet" && (value === "fluent" || value === "md3")) out.iconSet = value;
+    else if (key === "pointLight" && typeof value === "boolean") out.pointLight = value;
     else if (key === "pointLightTargets") {
       if (!Array.isArray(value) || !value.length || value.length > LIGHT_TARGETS.length ||
           new Set(value).size !== value.length || !value.every(role => LIGHT_TARGETS.includes(role))) {

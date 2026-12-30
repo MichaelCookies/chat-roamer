@@ -1,4 +1,5 @@
 export const THEME_CAPABILITY_CONTRACT = {
+  iconSet: { attr: "data-icon-set", values: ["fluent", "md3"] },
   pointLight: { attr: "data-point-light", values: ["false", "true"] },
   menuIndicator: { attr: "data-menu-indicator", values: ["bar", "check"] },
   cardHover: { attr: "data-card-hover", values: ["overlay", "surface"] },
@@ -17,6 +18,7 @@ export type ThemeCapabilityAttrName = (typeof THEME_CAPABILITY_CONTRACT)[ThemeCa
 export type ThemeCapabilityAttrs = Record<ThemeCapabilityAttrName, string>;
 
 export const THEME_CAPABILITY_ATTR_MAP: Readonly<Record<ThemeCapabilityAttrName, readonly string[]>> = {
+  "data-icon-set": THEME_CAPABILITY_CONTRACT.iconSet.values,
   "data-point-light": THEME_CAPABILITY_CONTRACT.pointLight.values,
   "data-menu-indicator": THEME_CAPABILITY_CONTRACT.menuIndicator.values,
   "data-card-hover": THEME_CAPABILITY_CONTRACT.cardHover.values,

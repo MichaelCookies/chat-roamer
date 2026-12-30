@@ -29,6 +29,7 @@
     "full": "9999px"
   },
   "capabilities": {
+    "iconSet": "fluent",
     "menuIndicator": "bar",
     "pointLight": false,
     "cardHover": "surface"

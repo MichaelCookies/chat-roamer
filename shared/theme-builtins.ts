@@ -45,6 +45,7 @@ export const fallbackStylePack: StylePackPackage = createStylePackTemplate(
     defaultThemeId: DEFAULT_THEME_ID,
     colorSystem: "fluent",
     ui: FLUENT_UI_PRESET,
+    capabilities: { iconSet: "fluent" },
     origin: "fallback",
     revision: 1,
   },

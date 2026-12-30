@@ -17,6 +17,7 @@ export function resolveThemeCapabilityAttrs(theme: Md3eThemePackage): ThemeCapab
   const navChrome = craft.navChrome;
   const caps = validateCapabilities(theme.capabilities);
   const attrs: ThemeCapabilityAttrs = {
+    "data-icon-set": caps?.iconSet ?? (craft.controlChrome === "fluent" ? "fluent" : "md3"),
     "data-point-light": String(caps?.pointLight ?? false),
     "data-menu-indicator": caps?.menuIndicator ?? "bar",
     "data-card-hover": caps?.cardHover ?? "surface",
