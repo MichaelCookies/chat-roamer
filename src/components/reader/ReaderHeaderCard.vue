@@ -129,9 +129,9 @@ const tokenDistribution = computed(() => {
   const s = props.detail.stats;
   const total = Math.max(1, s.totalTokens);
   const segs: ProgressSegment[] = [];
-  if (s.userTokens > 0) segs.push({ key: "user", percent: (s.userTokens / total) * 100, className: "token-split-seg--user" });
-  if (s.modelTokens > 0) segs.push({ key: "model", percent: (s.modelTokens / total) * 100, className: "token-split-seg--model" });
-  if (s.thoughtTokens > 0) segs.push({ key: "thought", percent: (s.thoughtTokens / total) * 100, className: "token-split-seg--thought" });
+  if (s.userTokens > 0) segs.push({ key: "user", percent: (s.userTokens / total) * 100, tone: "secondary" });
+  if (s.modelTokens > 0) segs.push({ key: "model", percent: (s.modelTokens / total) * 100, tone: "primary" });
+  if (s.thoughtTokens > 0) segs.push({ key: "thought", percent: (s.thoughtTokens / total) * 100, tone: "tertiary" });
   return {
     segments: segs,
     thoughtShare: Math.round((s.thoughtTokens / total) * 100),

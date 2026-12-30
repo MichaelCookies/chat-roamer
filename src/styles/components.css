@@ -39,16 +39,27 @@
     transform: rotate(360deg);
   }
 }
-@keyframes uiMorphSpin {
-  0% {
-    transform: rotate(0deg) scale(1);
-  }
-  50% {
-    transform: rotate(180deg) scale(0.88);
-  }
-  100% {
-    transform: rotate(360deg) scale(1);
-  }
+@keyframes ui-ring-turn {
+  to { transform: rotate(360deg); }
+}
+@keyframes ui-ring-sweep {
+  0% { stroke-dasharray: 8 92; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 72 28; stroke-dashoffset: -15; }
+  100% { stroke-dasharray: 8 92; stroke-dashoffset: -100; }
+}
+/* 一致的路径拓扑使浏览器能在轮廓间插值。所有路径都属于受控组件，不接受包内 SVG。 */
+@keyframes ui-shape-cycle {
+  0%, 100% { d: path("M16 2 Q22 2 26 6 Q30 10 30 16 Q30 22 26 26 Q22 30 16 30 Q10 30 6 26 Q2 22 2 16 Q2 10 6 6 Q10 2 16 2Z"); }
+  14% { d: path("M16 3 Q25 3 27 5 Q29 7 29 16 Q29 25 27 27 Q25 29 16 29 Q7 29 5 27 Q3 25 3 16 Q3 7 5 5 Q7 3 16 3Z"); }
+  28% { d: path("M16 6 Q31 0 26 10 Q34 16 26 22 Q31 32 16 26 Q8 34 6 23 Q-2 16 6 9 Q8 -2 16 6Z"); }
+  43% { d: path("M16 1 Q19 1 25 7 Q31 13 31 16 Q31 19 25 25 Q19 31 16 31 Q13 31 7 25 Q1 19 1 16 Q1 13 7 7 Q13 1 16 1Z"); }
+  57% { d: path("M16 3 Q22 3 25 10 Q28 16 30 22 Q32 29 25 29 Q20 29 16 29 Q12 29 7 29 Q0 29 2 22 Q4 16 7 10 Q10 3 16 3Z"); }
+  71% { d: path("M16 8 Q30 -4 28 8 Q27 14 24 16 Q36 30 24 28 Q18 27 16 24 Q2 36 4 24 Q5 18 8 16 Q-4 2 8 4 Q14 5 16 8Z"); }
+  86% { d: path("M16 6 Q22 6 25 6 Q31 6 31 16 Q31 26 25 26 Q22 26 16 26 Q10 26 7 26 Q1 26 1 16 Q1 6 7 6 Q10 6 16 6Z"); }
+}
+@keyframes ui-progress-travel {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(320%); }
 }
 @layer components {
   .ui-icon,
@@ -835,6 +846,13 @@
     font-size: 13px;
     line-height: 34px;
   }
+  .ui-search-input { border-radius: var(--sys-search-radius); }
+  .ui-search-input[data-ui-variant="dialog"] { border-radius: var(--ui-search-dialog-radius); }
+  .ui-search-input[data-ui-variant="outline"] {
+    height: 32px;
+    line-height: 30px;
+    font-size: 12.5px;
+  }
   .ui-textarea {
     resize: vertical;
     min-height: 84px;
@@ -854,43 +872,52 @@
   .ui-switch-input {
     appearance: none;
     position: relative;
-    width: 48px;
-    height: 28px;
+    box-sizing: border-box;
+    width: var(--ui-switch-width);
+    height: var(--ui-switch-height);
     margin: 0;
     border-radius: var(--sys-shape-full);
-    border: 2px solid var(--sys-outline);
-    background-color: var(--sys-surface-container-highest);
+    border: var(--ui-switch-border-width) solid var(--ui-switch-outline);
+    background-color: var(--ui-switch-bg);
     cursor: pointer;
     flex-shrink: 0;
     transition:
-      background-color var(--sys-motion-effect-fast-duration)
-        var(--sys-motion-effect-fast),
-      border-color var(--sys-motion-effect-fast-duration)
-        var(--sys-motion-effect-fast);
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      border-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
+  }
+  .ui-switch-input.ui-switch-input--sm {
+    width: var(--ui-switch-sm-width);
+    height: var(--ui-switch-sm-height);
   }
   .ui-switch-input::after {
     content: "";
     position: absolute;
     inset-block-start: 50%;
-    inset-inline-start: 2px;
-    width: 20px;
-    height: 20px;
+    inset-inline-start: calc(4px - var(--ui-switch-border-width));
+    height: calc(100% - 8px + 2 * var(--ui-switch-border-width));
+    aspect-ratio: 1;
     border-radius: 50%;
-    background-color: var(--sys-outline);
-    transform: translate(0, -50%) scale(0.7);
+    background-color: var(--ui-switch-thumb);
+    transform: translateY(-50%) scale(var(--ui-switch-rest-scale));
     transition:
-      transform var(--sys-motion-effect-default-duration)
-        var(--sys-motion-effect-default),
-      background-color var(--sys-motion-effect-fast-duration)
-        var(--sys-motion-effect-fast);
+      transform var(--sys-motion-effect-default-duration) var(--sys-motion-effect-default),
+      scale var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast),
+      background-color var(--sys-motion-effect-fast-duration) var(--sys-motion-effect-fast);
   }
+  /* 切包同时改变轨道宽高时，旧滑块不能从新轨道外滑入。 */
+  html[data-theme-switching="1"] .ui-switch-input::after { transition: none; }
+  .ui-switch-input:hover:not(:disabled)::after { scale: 1.1; }
+  .ui-switch-input:active:not(:disabled)::after { scale: 1.28 1.1; }
   .ui-switch-input:checked {
     border-color: var(--sys-primary);
     background-color: var(--sys-primary);
   }
   .ui-switch-input:checked::after {
     background-color: var(--sys-on-primary);
-    transform: translate(20px, -50%) scale(1);
+    transform: translate(calc(var(--ui-switch-width) - var(--ui-switch-height)), -50%) scale(1);
+  }
+  .ui-switch-input--sm:checked::after {
+    transform: translate(calc(var(--ui-switch-sm-width) - var(--ui-switch-sm-height)), -50%) scale(1);
   }
 
   /* 标准单选与单个勾选框原语（用于对话框确认项，严禁用于卡片列表多选排阵） */
@@ -1073,78 +1100,126 @@
     overflow-wrap: anywhere;
   }
 
-  /* 12px 粗轨分段进度条 & 加载圈 */
+  /* 进度先占用准确的百分比；间隔和终点只能使用剩下的空间。 */
   .ui-progress {
     display: flex;
     align-items: center;
-    gap: 4px;
+    position: relative;
+    overflow: hidden;
     width: 100%;
-    height: 10px;
+    height: max(var(--ui-progress-fill-height), var(--sys-progress-track-height), var(--ui-progress-stop-size));
   }
   .ui-progress-fill {
-    flex: 0 1 0%;
-    min-width: 6px;
-    height: 100%;
-    border-radius: var(--sys-shape-full);
+    flex: none;
+    height: var(--ui-progress-fill-height);
+    border-radius: var(--ui-progress-radius);
     background-color: var(--sys-primary);
   }
   .ui-progress-track {
     position: relative;
     flex: 1 1 0;
-    min-width: 8px;
-    height: min(100%, var(--sys-progress-track-height));
-    border-radius: var(--sys-shape-full);
-    background-color: var(--sys-surface-container-high);
+    min-width: 0;
+    height: var(--sys-progress-track-height);
+    border-radius: var(--ui-progress-radius);
   }
-  [data-theme-variant="dark"] .ui-progress-track {
-    background-color: var(--sys-surface-container-highest);
+  .ui-progress-track::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--ui-progress-track-bg);
+  }
+  .ui-progress[role="progressbar"][aria-valuenow]:not([aria-valuenow="0"]) .ui-progress-track::before {
+    inset-inline-start: min(100%, var(--ui-progress-gap));
   }
   .ui-progress-stop {
     position: absolute;
     inset-block-start: 50%;
-    inset-inline-end: 4px;
-    width: 4px;
-    height: 4px;
+    inset-inline-end: 0;
+    width: min(100%, var(--ui-progress-stop-size));
+    aspect-ratio: 1;
     border-radius: 50%;
     transform: translateY(-50%);
     background-color: var(--sys-primary);
+  }
+  .ui-progress[role="meter"],
+  .ui-progress[role="meter"] .ui-progress-fill,
+  .ui-progress[role="meter"] .ui-progress-track {
+    height: var(--ui-meter-height);
+  }
+  .ui-progress:not([aria-valuenow]) .ui-progress-fill {
+    position: absolute;
+    z-index: 1;
+    width: 32%;
+    animation: ui-progress-travel 1.6s ease-in-out infinite both;
   }
   .ui-progress--tone-secondary .ui-progress-fill,
   .ui-progress--tone-secondary .ui-progress-stop {
     background-color: var(--sys-secondary);
   }
+  .ui-progress-segments {
+    display: flex;
+    overflow: hidden;
+    width: 100%;
+    height: var(--ui-meter-height);
+    border-radius: var(--ui-progress-radius);
+    background-color: var(--ui-progress-track-bg);
+  }
+  .ui-progress-segment {
+    height: 100%;
+    min-width: 0;
+    background-color: var(--sys-primary);
+  }
+  /* 分界画在段内，不用 gap 或最小宽度重分配每一段的占比。 */
+  .ui-progress-segment + .ui-progress-segment {
+    box-shadow: inset 1px 0 var(--sys-surface);
+  }
+  .ui-progress-segment[data-ui-tone="secondary"],
+  .ui-progress--tone-secondary[role="meter"] .ui-progress-fill {
+    background-color: var(--ui-meter-secondary);
+  }
+  .ui-progress-segment[data-ui-tone="tertiary"],
   .ui-progress--tone-tertiary .ui-progress-fill,
   .ui-progress--tone-tertiary .ui-progress-stop {
     background-color: var(--sys-tertiary);
   }
 
-  .ui-progress-ring-svg {
-    display: none;
-  }
-
   .ui-spinner {
-    width: 38px;
-    height: 38px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: flex;
+    width: var(--ui-spinner-size);
+    height: var(--ui-spinner-size);
     flex-shrink: 0;
   }
-  .ui-spinner::before {
-    content: "";
-    width: 36px;
-    height: 36px;
-    background-color: var(--sys-primary);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2.2c1.1 0 1.8.9 2.3 1.9.4.7 1 1 1.8.8 1.1-.3 2.2-.1 2.9.6.7.7.9 1.8.6 2.9-.2.8.1 1.4.8 1.8 1 .5 1.9 1.2 1.9 2.3s-.9 1.8-1.9 2.3c-.7.4-1 1-.8 1.8.3 1.1.1 2.2-.6 2.9-.7.7-1.8.9-2.9.6-.8-.2-1.4.1-1.8.8-.5 1-1.2 1.9-2.3 1.9s-1.8-.9-2.3-1.9c-.4-.7-1-1-1.8-.8-1.1.3-2.2.1-2.9-.6-.7-.7-.9-1.8-.6-2.9.2-.8-.1-1.4-.8-1.8C2.9 13.8 2 13.1 2 12s.9-1.8 1.9-2.3c.7-.4 1-1 .8-1.8-.3-1.1-.1-2.2.6-2.9.7-.7 1.8-.9 2.9-.6.8.2 1.4-.1 1.8-.8C10.2 3.1 10.9 2.2 12 2.2z'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2.2c1.1 0 1.8.9 2.3 1.9.4.7 1 1 1.8.8 1.1-.3 2.2-.1 2.9.6.7.7.9 1.8.6 2.9-.2.8.1 1.4.8 1.8 1 .5 1.9 1.2 1.9 2.3s-.9 1.8-1.9 2.3c-.7.4-1 1-.8 1.8.3 1.1.1 2.2-.6 2.9-.7.7-1.8.9-2.9.6-.8-.2-1.4.1-1.8.8-.5 1-1.2 1.9-2.3 1.9s-1.8-.9-2.3-1.9c-.4-.7-1-1-1.8-.8-1.1.3-2.2.1-2.9-.6-.7-.7-.9-1.8-.6-2.9.2-.8-.1-1.4-.8-1.8C2.9 13.8 2 13.1 2 12s.9-1.8 1.9-2.3c.7-.4 1-1 .8-1.8-.3-1.1-.1-2.2.6-2.9.7-.7 1.8-.9 2.9-.6.8.2 1.4-.1 1.8-.8C10.2 3.1 10.9 2.2 12 2.2z'/%3E%3C/svg%3E");
-    -webkit-mask-size: contain;
-    mask-size: contain;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: center;
-    mask-position: center;
-    animation: uiMorphSpin 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    transform-origin: center;
+  .ui-inline-spinner {
+    display: inline-flex;
+    width: var(--ui-spinner-inline-size);
+    height: var(--ui-spinner-inline-size);
+    flex-shrink: 0;
+    vertical-align: middle;
+  }
+  .ui-progress-ring-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    animation: ui-ring-turn 2s linear infinite both;
+  }
+  .ui-progress-ring-arc {
+    fill: none;
+    stroke: var(--sys-primary);
+    stroke-width: 2.85;
+    stroke-linecap: round;
+    stroke-dasharray: 72 28;
+    animation: ui-ring-sweep 1.5s ease-in-out infinite both;
+  }
+  .ui-inline-spinner .ui-progress-ring-arc { stroke-width: 3.4; }
+  .ui-loading-shape {
+    display: none;
+    fill: var(--sys-primary);
+  }
+  [data-loading-indicator="morph"] .ui-progress-ring-arc { display: none; }
+  [data-loading-indicator="morph"] .ui-loading-shape {
+    display: block;
+    animation: ui-shape-cycle 4.2s var(--sys-motion-spatial-default) infinite both;
   }
 
   /* ============================================================
@@ -1419,31 +1494,6 @@
     color: var(--sys-on-surface);
   }
 
-  /* 8 瓣几何形态加载指示器 */
-  .ui-loading-shape {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    animation: uiMorphSpin 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    transform-origin: center;
-  }
-  .ui-inline-spinner {
-    width: 14px;
-    height: 14px;
-    display: inline-block;
-    flex-shrink: 0;
-    background-color: var(--sys-primary);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2.2c1.1 0 1.8.9 2.3 1.9.4.7 1 1 1.8.8 1.1-.3 2.2-.1 2.9.6.7.7.9 1.8.6 2.9-.2.8.1 1.4.8 1.8 1 .5 1.9 1.2 1.9 2.3s-.9 1.8-1.9 2.3c-.7.4-1 1-.8 1.8.3 1.1.1 2.2-.6 2.9-.7.7-1.8.9-2.9.6-.8-.2-1.4.1-1.8.8-.5 1-1.2 1.9-2.3 1.9s-1.8-.9-2.3-1.9c-.4-.7-1-1-1.8-.8-1.1.3-2.2.1-2.9-.6-.7-.7-.9-1.8-.6-2.9.2-.8-.1-1.4-.8-1.8C2.9 13.8 2 13.1 2 12s.9-1.8 1.9-2.3c.7-.4 1-1 .8-1.8-.3-1.1-.1-2.2.6-2.9.7-.7 1.8-.9 2.9-.6.8.2 1.4-.1 1.8-.8C10.2 3.1 10.9 2.2 12 2.2z'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M12 2.2c1.1 0 1.8.9 2.3 1.9.4.7 1 1 1.8.8 1.1-.3 2.2-.1 2.9.6.7.7.9 1.8.6 2.9-.2.8.1 1.4.8 1.8 1 .5 1.9 1.2 1.9 2.3s-.9 1.8-1.9 2.3c-.7.4-1 1-.8 1.8.3 1.1.1 2.2-.6 2.9-.7.7-1.8.9-2.9.6-.8-.2-1.4.1-1.8.8-.5 1-1.2 1.9-2.3 1.9s-1.8-.9-2.3-1.9c-.4-.7-1-1-1.8-.8-1.1.3-2.2.1-2.9-.6-.7-.7-.9-1.8-.6-2.9.2-.8-.1-1.4-.8-1.8C2.9 13.8 2 13.1 2 12s.9-1.8 1.9-2.3c.7-.4 1-1 .8-1.8-.3-1.1-.1-2.2.6-2.9.7-.7 1.8-.9 2.9-.6.8.2 1.4-.1 1.8-.8C10.2 3.1 10.9 2.2 12 2.2z'/%3E%3C/svg%3E");
-    -webkit-mask-size: contain;
-    mask-size: contain;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: center;
-    mask-position: center;
-    animation: uiMorphSpin 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    transform-origin: center;
-  }
   .pending-mail-excerpt {
     margin: 0;
     font-size: 13px;
@@ -1455,6 +1505,11 @@
     overflow: hidden;
   }
   @media (prefers-reduced-motion: reduce) {
+    .ui-progress:not([aria-valuenow]) .ui-progress-fill {
+      animation: none;
+      width: 100%;
+      mask-image: repeating-linear-gradient(110deg, black 0 5px, transparent 5px 10px);
+    }
     .ui-dialog,
     .ui-dialog::backdrop,
     .ui-menu-surface,
@@ -1476,15 +1531,13 @@
     .ui-popover-leave-active,
     .ui-page-enter-active,
     .ui-spinner,
-    .ui-spinner::before,
     .ui-inline-spinner,
-    .ui-loading-shape,
+    [data-loading-indicator="morph"] .ui-loading-shape,
     .ui-progress-ring-svg,
     .ui-progress-ring-arc,
     .ui-overlay-scrollbar-thumb,
     .ui-segmented-item,
     .ui-switch-input::after,
-    .ui-switch-input.model-switch-sm::after,
     .ui-checkbox-input,
     .ui-checkbox-input::after,
     .ui-radio-row,
@@ -1873,18 +1926,6 @@
     font-weight: 500;
     color: var(--sys-on-surface-variant);
   }
-  .ui-switch-input.model-switch-sm {
-    width: 38px;
-    height: 22px;
-  }
-  .ui-switch-input.model-switch-sm::after {
-    width: 14px;
-    height: 14px;
-    inset-inline-start: 2px;
-  }
-  .ui-switch-input.model-switch-sm:checked::after {
-    transform: translate(16px, -50%) scale(1);
-  }
   .model-custom-input-wrap {
     padding: 0 4px 2px;
   }
@@ -2266,10 +2307,4 @@
     justify-content: space-between;
     gap: 8px;
   }
-}
-
-
-.ui-progress-ring-svg--inline {
-  width: 1em;
-  height: 1em;
 }

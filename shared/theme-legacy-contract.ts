@@ -37,7 +37,7 @@ export function adaptLegacyPresentation(
   const defaults = legacy.controls?.defaults;
   return {
     defaults,
-    capabilities: legacy.controls ? { iconSet: legacy.controls.iconSet, ...capabilities } : capabilities,
+    capabilities: legacy.controls ? { iconSet: legacy.controls.iconSet, ...defaults?.capabilities, ...capabilities } : capabilities,
     ui: defaults || legacy.focus ? {
       shared: { ...defaults?.ui.shared, ...legacy.focus, ...ui?.shared },
       light: { ...defaults?.ui.light, ...ui?.light },
@@ -151,6 +151,7 @@ const legacyDefaults = {
     ambientGlowStrength: 0, progressTrackHeight: 10, headerChrome: "elevated",
     turnLayout: "cards", settingsLayout: "separated", dialogLayout: "command-bar",
   },
+  capabilities: { loadingIndicator: "morph" },
   ui: {
     "shared": {
       "--ui-focus-outline-color": "var(--sys-primary)",
@@ -181,6 +182,26 @@ const legacyDefaults = {
       "--ui-chip-active-bg": "var(--sys-secondary-container)",
       "--ui-chip-active-color": "var(--sys-on-secondary-container)",
       "--ui-chip-active-border-color": "transparent",
+      "--ui-spinner-size": "38px",
+      "--ui-spinner-inline-size": "16px",
+      "--ui-progress-fill-height": "var(--sys-progress-track-height)",
+      "--ui-progress-gap": "4px",
+      "--ui-meter-height": "7px",
+      "--ui-progress-stop-size": "4px",
+      "--ui-progress-track-bg": "var(--sys-secondary-container)",
+      "--ui-switch-width": "48px",
+      "--ui-switch-height": "28px",
+      "--ui-switch-sm-width": "38px",
+      "--ui-switch-sm-height": "22px",
+      "--ui-switch-border-width": "2px",
+      "--ui-switch-bg": "var(--sys-surface-container-highest)",
+      "--ui-switch-outline": "var(--sys-outline)",
+      "--ui-switch-thumb": "var(--sys-outline)",
+      "--ui-switch-rest-scale": "0.7",
+      "--ui-search-trigger-bg": "var(--sys-surface-container-high)",
+      "--ui-search-trigger-border": "0",
+      "--ui-search-trigger-height": "38px",
+      "--ui-search-dialog-radius": "var(--sys-shape-md)",
       "--ui-field-radius": "var(--sys-shape-md)",
       "--ui-field-border-color": "var(--sys-outline-variant)",
       "--ui-field-border-bottom-color": "var(--sys-outline-variant)",

@@ -60,15 +60,13 @@ const lastCheckedText = computed(() =>
   formatCheckedAtLabel(props.state.lastCheckedAt),
 );
 
-const progressPercent = computed(() =>
-  Math.max(0, Math.min(100, Math.round(props.state.progressPercent ?? 0))),
-);
-
 const transferLabel = computed(() => {
   if (props.state.totalBytes > 0) {
     return `${formatBytesCompact(props.state.transferredBytes)} / ${formatBytesCompact(props.state.totalBytes)}`;
   }
-  return "正在连接更新源…";
+  return props.state.transferredBytes > 0
+    ? `已下载 ${formatBytesCompact(props.state.transferredBytes)}`
+    : "正在连接更新源…";
 });
 
 const speedLabel = computed(() =>
@@ -311,12 +309,12 @@ function handleTogglePrerelease(checked: boolean) {
           v-if="state.status === 'downloading'"
           class="update-progress-embed"
         >
-          <UiProgress :value="progressPercent" label="更新下载进度" />
+          <UiProgress :value="state.progressPercent" label="更新下载进度" />
           <div class="update-progress-meta ui-tabular">
             <span>{{ transferLabel }}</span>
             <span class="update-progress-right">
               <span v-if="speedLabel">{{ speedLabel }}</span>
-              <strong class="update-progress-percent">{{ progressPercent }}%</strong>
+              <strong v-if="state.progressPercent != null" class="update-progress-percent">{{ state.progressPercent }}%</strong>
             </span>
           </div>
         </div>

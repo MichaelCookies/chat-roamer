@@ -330,14 +330,17 @@ test("旧包字段只在导入时生效，兼容 beta2 的 v3 包且不覆盖显
   const modern = compileDeclarativeThemePack({ ...input, craft: {}, colorSystem: "tonal" });
   assert.deepEqual(legacy.themes[0].palette, modern.themes[0].palette);
   assert.equal(legacy.themes[0].capabilities?.iconSet, "md3");
+  assert.equal(resolveThemeCapabilityAttrs(legacy.themes[0])["data-loading-indicator"], "morph");
+  assert.equal(resolveThemeCapabilityAttrs(modern.themes[0])["data-loading-indicator"], "ring");
   assert.equal(compileThemeTokenPayload(legacy.themes[0]).shared["--ui-icon-btn-size"], "40px");
   for (const craft of [legacy.stylePack!.craft, legacy.themes[0].craft]) {
     for (const key of Object.keys(input.craft)) assert.ok(!Object.hasOwn(craft, key));
   }
-  const explicit = compileDeclarativeThemePack({ ...input, colorSystem: "flat", capabilities: { iconSet: "fluent" },
+  const explicit = compileDeclarativeThemePack({ ...input, colorSystem: "flat", capabilities: { iconSet: "fluent", loadingIndicator: "ring" },
     ui: { shared: { "--ui-icon-btn-size": "33px" }, light: {}, dark: {} },
   });
   assert.equal(explicit.stylePack!.paletteMode, "flat");
+  assert.equal(resolveThemeCapabilityAttrs(explicit.themes[0])["data-loading-indicator"], "ring");
   assert.equal(explicit.themes[0].capabilities?.iconSet, "fluent");
   assert.equal(compileThemeTokenPayload(explicit.themes[0]).shared["--ui-icon-btn-size"], "33px");
   for (const key of Object.keys(input.craft)) {

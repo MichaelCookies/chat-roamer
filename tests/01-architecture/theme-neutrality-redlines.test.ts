@@ -7,7 +7,8 @@ import { parse } from "vue/compiler-sfc";
 import { parseThemeJsoncObject } from "../../core/theme-pack-fs";
 
 // 迁移单元和全站退出条件分开。不要为了迁移部分控件，把全站违规写进豁免清单。
-const slice = ["UiButton", "UiCard", "UiSegmented", "UiDialog", "UiFlyout", "UiMenuItem", "UiSelect"];
+const slice = ["UiButton", "UiCard", "UiSegmented", "UiDialog", "UiFlyout", "UiMenuItem", "UiSelect",
+  "UiProgress", "UiSpinner", "UiSearchInput", "UiSwitch"];
 const legacyNaming = /md\d+e|--m\d+-/i;
 const stylePacks = fs.readdirSync("themes", { withFileTypes: true })
   .filter(entry => entry.isDirectory() && !entry.name.startsWith("."))
@@ -66,7 +67,7 @@ test("已迁移的基础组件都不依赖旧设计前缀或具体业务页类�
   for (const name of slice) {
     const source = fs.readFileSync(`src/components/ui/${name}.vue`, "utf8");
     if (legacyNaming.test(source)) issues.push(`${name} 仍使用旧设计前缀`);
-    if (/["'`]reader-[\w-]+/.test(source)) issues.push(`${name} 仍直接引用阅读页样式`);
+    if (/["'`](?:reader-|token-split-|model-switch-)[\w-]+/.test(source)) issues.push(`${name} 仍直接引用业务页样式`);
   }
   checkFindings(issues);
 });
@@ -76,7 +77,7 @@ test("已迁移的组件样式不能按主题或旧材质分派，不能从旧�
   for (const file of sources("src/styles")) {
     const css = fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const [, selector, declarations] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/\.(?:ui-(?:btn|card|segmented|selectable|text-trigger|dialog|confirm|menu)|app-select)\b/.test(selector)) continue;
+      if (!/\.(?:ui-(?:btn|card|segmented|selectable|text-trigger|dialog|confirm|menu|progress|spinner|loading-shape|inline-spinner|search-input|switch)|app-select)\b/.test(selector)) continue;
       if (themeSelector.test(selector)) issues.push(`${file}: ${selector.trim()}`);
       if (legacyNaming.test(declarations)) {
         issues.push(`${file}: ${selector.trim()} 引用旧令牌`);

@@ -296,6 +296,10 @@ export function compileDeclarativeThemePack(
 
   const ui = validateUi(obj.ui);
   const capabilities = validateCapabilities(obj.capabilities);
+  if (obj.schemaVersion < 3 && (capabilities?.loadingIndicator !== undefined ||
+      Object.keys(ui?.shared ?? {}).some(key => /^--ui-(?:spinner|progress|meter|switch|search)-/.test(key)))) {
+    throw new Error("加载、进度、开关及搜索配置需要格式版本 3。");
+  }
   // v3 才可写入导航、停靠栏、阅读流、操作面与光效的样式。老版本只读既有能力。
   const hasShellTokens = ui && [ui.shared, ui.light, ui.dark].some(map =>
     Object.keys(map).some(key => /^--ui-(?:light|action|rail|dock-bar|turn)-/.test(key)),

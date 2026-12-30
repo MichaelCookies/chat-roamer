@@ -329,11 +329,13 @@ test("全链路动效原语完备性：弹窗 @starting-style、平滑折叠、�
   const { body: progressFillBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", progressFillIdx));
   assert.ok(!/flex-basis/i.test(progressFillBody), ".ui-progress-fill 不得过渡布局属性 flex-basis");
 
-  const overviewCss = readStripCssComments(path.join(ROOT, "src/styles/overview.css"));
-  const tokenSegIdx = overviewCss.indexOf(".token-split-seg {");
+  const tokenSegIdx = componentsCss.indexOf(".ui-progress-segment {");
   assert.ok(tokenSegIdx >= 0);
-  const { body: tokenSegBody } = extractBalancedBlock(overviewCss, overviewCss.indexOf("{", tokenSegIdx));
-  assert.ok(!/transition\s*:[^;]*\bwidth\b/i.test(tokenSegBody), ".token-split-seg 不得过渡布局属性 width");
+  const { body: tokenSegBody } = extractBalancedBlock(componentsCss, componentsCss.indexOf("{", tokenSegIdx));
+  for (const body of [progressFillBody, tokenSegBody]) {
+    assert.doesNotMatch(body, /transition\s*:[^;]*\b(?:width|flex-basis|all)\b/i, "进度填充和分段图不得过渡布局属性");
+    assert.doesNotMatch(body, /min-width\s*:\s*[1-9]/i, "零占比不能被强制画出正宽度");
+  }
 
   const stepperValIdx = componentsCss.indexOf(".ui-stepper-val {");
   assert.ok(stepperValIdx >= 0);
@@ -634,7 +636,7 @@ test("去胶囊化与分段控件原语守卫", () => {
     "utf8",
   );
   assert.ok(
-    !overviewCardSrc.includes("token-split-bar") && !overviewCardSrc.includes("formatSize("),
+    !overviewCardSrc.includes("token-split-bar") && !overviewCardSrc.includes("<UiProgress") && !overviewCardSrc.includes("formatSize("),
     "OverviewConversationCard.vue 须保持三层克制阅读流，不得堆叠三色进度条或磁盘文件大小",
   );
 

@@ -340,6 +340,12 @@ test("桌面更新控制器：发现更新不自动下载、切换预览版立�
 
   // 4. 用户点击下载 -> 进度回报 -> 下载完成
   mockUpdater.nextDownloadHandler = async () => {
+    assert.equal(controller.getState().progressPercent, null);
+    mockUpdater.emit("download-progress", { percent: 0, transferred: 512, total: 0 });
+    assert.equal(controller.getState().progressPercent, null);
+    assert.equal(controller.getState().transferredBytes, 512);
+    mockUpdater.emit("download-progress", { percent: 0, transferred: 0, total: 6_100_000 });
+    assert.equal(controller.getState().progressPercent, 0);
     mockUpdater.emit("download-progress", {
       percent: 62.4,
       transferred: 3_800_000,

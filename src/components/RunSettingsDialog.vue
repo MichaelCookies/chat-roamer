@@ -101,7 +101,7 @@ async function saveMeta() {
               <span class="ui-tabular">用户提问 ({{ detail.stats.userTokens.toLocaleString() }})</span>
               <span class="ui-tabular">{{ userPct }}%</span>
             </div>
-            <UiProgress tone="secondary" :value="Math.max(2, userPct)" />
+            <UiProgress kind="meter" label="提问 Token 占比" tone="secondary" :value="userPct" />
           </div>
 
           <div>
@@ -109,7 +109,7 @@ async function saveMeta() {
               <span class="ui-tabular">模型回复 ({{ detail.stats.modelTokens.toLocaleString() }})</span>
               <span class="ui-tabular">{{ modelPct }}%</span>
             </div>
-            <UiProgress tone="primary" :value="Math.max(2, modelPct)" />
+            <UiProgress kind="meter" label="回复 Token 占比" tone="primary" :value="modelPct" />
           </div>
 
           <div>
@@ -117,7 +117,7 @@ async function saveMeta() {
               <span class="ui-tabular">思考过程 ({{ detail.stats.thoughtTokens.toLocaleString() }})</span>
               <span class="ui-tabular">{{ thoughtPct }}%</span>
             </div>
-            <UiProgress tone="tertiary" :value="Math.max(2, thoughtPct)" />
+            <UiProgress kind="meter" label="思考 Token 占比" tone="tertiary" :value="thoughtPct" />
           </div>
         </div>
       </section>

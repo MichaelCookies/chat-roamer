@@ -59,6 +59,18 @@ test("不认识的主题可独立切换顶栏和阅读流；同一条消息切�
     render();
   }
   runtime.setPreference("light");
+  // 相同的搜索入口在不同顶栏、返回按钮尺寸下保持自己的几何和材质。
+  for (const [chrome, back] of [["seamless", 28], ["seamless", 44], ["elevated", 44]] as const) {
+    await apply(chrome, "cards", {
+      shared: { "--ui-action-back-size": `${back}px`, "--ui-search-trigger-height": "37px",
+        "--ui-search-trigger-radius": "15px", "--ui-search-trigger-bg": "#EEFFEE" },
+      light: {}, dark: {},
+    });
+    const trigger = style(".header-search-pill");
+    assert.equal(trigger.height, "37px");
+    assert.equal(trigger.borderTopLeftRadius, "15px");
+    assert.equal(trigger.backgroundColor.toUpperCase(), "#EEFFEE");
+  }
   await apply("seamless", "cards", {
     shared: {}, light: { "--ui-turn-user-bg": "#CCEEFF", "--ui-turn-model-bg": "#EEEEEE" }, dark: {},
   });

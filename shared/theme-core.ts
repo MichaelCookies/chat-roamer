@@ -18,6 +18,7 @@ export function resolveThemeCapabilityAttrs(theme: ThemePackage): ThemeCapabilit
   const caps = validateCapabilities(theme.capabilities);
   const attrs: ThemeCapabilityAttrs = {
     "data-icon-set": caps?.iconSet ?? DEFAULT_THEME_ICON_SET,
+    "data-loading-indicator": caps?.loadingIndicator ?? "ring",
     "data-point-light": String(caps?.pointLight ?? false),
     "data-menu-indicator": caps?.menuIndicator ?? "bar",
     "data-card-hover": caps?.cardHover ?? "surface",

@@ -385,11 +385,11 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 38px;
+    height: var(--ui-search-trigger-height);
     padding: 0 10px 0 13px;
-    border: 0;
-    border-radius: var(--sys-search-radius);
-    background-color: var(--sys-surface-container-high);
+    border: var(--ui-search-trigger-border);
+    border-radius: var(--ui-search-trigger-radius);
+    background-color: var(--ui-search-trigger-bg);
     color: var(--sys-on-surface-variant);
     line-height: 1;
     cursor: pointer;
@@ -398,13 +398,6 @@
         var(--sys-motion-effect-fast),
       color var(--sys-motion-effect-fast-duration)
         var(--sys-motion-effect-fast);
-  }
-  @media (min-width: 1024px) {
-    [data-header-chrome="seamless"] .header-search-pill {
-      height: var(--ui-action-back-size);
-      border: var(--sys-border-width) solid var(--ui-field-border-color);
-      background-color: var(--ui-field-bg);
-    }
   }
   .header-search-pill:hover {
     background-color: var(--sys-surface-container-highest);

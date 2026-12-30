@@ -19,26 +19,16 @@ const uiAttrs = useUiComponent("spinner", () => ({
 
 <template>
   <span
-    v-if="inline"
     v-bind="uiAttrs"
-    class="ui-inline-spinner"
+    :class="inline ? 'ui-inline-spinner' : 'ui-spinner'"
     data-ui-slot="root"
-    aria-hidden="true"
+    :role="inline ? undefined : 'status'"
+    :aria-hidden="inline ? true : undefined"
+    :aria-label="inline ? undefined : label || undefined"
   >
-    <svg class="ui-progress-ring-svg ui-progress-ring-svg--inline" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
-      <circle class="ui-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
+    <svg class="ui-progress-ring-svg" viewBox="0 0 32 32" aria-hidden="true">
+      <circle class="ui-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" data-ui-slot="ring" />
+      <path class="ui-loading-shape" data-ui-slot="shape" d="M16 2 Q30 2 30 16 Q30 30 16 30 Q2 30 2 16 Q2 2 16 2Z" />
     </svg>
   </span>
-  <div
-    v-else
-    v-bind="uiAttrs"
-    class="ui-spinner"
-    role="status"
-    :aria-label="label || undefined"
-    data-ui-slot="root"
-  >
-    <svg class="ui-progress-ring-svg" viewBox="0 0 32 32" aria-hidden="true" data-ui-slot="ring">
-      <circle class="ui-progress-ring-arc" cx="16" cy="16" r="13" pathLength="100" />
-    </svg>
-  </div>
 </template>

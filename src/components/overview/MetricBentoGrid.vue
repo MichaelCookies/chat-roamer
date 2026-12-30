@@ -104,7 +104,8 @@ function formatCompactTokens(tokens: number): string {
       </div>
       <div v-if="activeTotals.thoughtTokens > 0" class="metric-token-bar-row">
         <UiProgress
-          :value="Math.max(4, thoughtSharePct)"
+          kind="meter"
+          :value="thoughtSharePct"
           tone="tertiary"
           class="metric-progress"
           label="思考 Token 占比"

@@ -62,13 +62,13 @@ function tokenSegments(item: ConversationSummary): ProgressSegment[] {
   const total = Math.max(1, item.stats.totalTokens);
   const segs: ProgressSegment[] = [];
   if (item.stats.userTokens > 0) {
-    segs.push({ key: "user", percent: (item.stats.userTokens / total) * 100, className: "token-split-seg--user" });
+    segs.push({ key: "user", percent: (item.stats.userTokens / total) * 100, tone: "secondary" });
   }
   if (item.stats.modelTokens > 0) {
-    segs.push({ key: "model", percent: (item.stats.modelTokens / total) * 100, className: "token-split-seg--model" });
+    segs.push({ key: "model", percent: (item.stats.modelTokens / total) * 100, tone: "primary" });
   }
   if (item.stats.thoughtTokens > 0) {
-    segs.push({ key: "thought", percent: (item.stats.thoughtTokens / total) * 100, className: "token-split-seg--thought" });
+    segs.push({ key: "thought", percent: (item.stats.thoughtTokens / total) * 100, tone: "tertiary" });
   }
   return segs;
 }
@@ -168,38 +168,48 @@ const displayedItems = computed(() =>
             <div
               v-if="row.stats.userTokens > 0 || row.stats.thoughtTokens > 0"
               :style="{
-                width: `${Math.max(4, Math.round((row.stats.totalTokens / maxTokens) * 100))}%`,
+                width: `${(row.stats.totalTokens / maxTokens) * 100}%`,
               }"
             >
               <UiProgress :segments="tokenSegments(row)" :label="`${row.title} Token 构成`" />
             </div>
             <UiProgress
               v-else
-              :value="Math.max(4, Math.round((row.stats.totalTokens / maxTokens) * 100))"
+              kind="meter"
+              :label="`${row.title} Token 总量相对占比`"
+              :value="(row.stats.totalTokens / maxTokens) * 100"
             />
           </template>
 
           <UiProgress
             v-else-if="breakdownMetric === 'turns'"
+            kind="meter"
+            :label="`${row.title} 轮次相对占比`"
             tone="secondary"
-            :value="Math.max(4, Math.round((row.stats.turnCount / maxTurns) * 100))"
+            :value="(row.stats.turnCount / maxTurns) * 100"
           />
 
           <UiProgress
             v-else-if="breakdownMetric === 'tools'"
+            kind="meter"
+            :label="`${row.title} 工具操作相对占比`"
             tone="tertiary"
-            :value="(row.stats.toolCallCount ?? 0) > 0 ? Math.max(6, Math.round(((row.stats.toolCallCount ?? 0) / maxTools) * 100)) : 2"
+            :value="((row.stats.toolCallCount ?? 0) / maxTools) * 100"
           />
 
           <UiProgress
             v-else-if="breakdownMetric === 'thoughtPct'"
+            kind="meter"
+            :label="`${row.title} 思考占比`"
             tone="tertiary"
-            :value="Math.max(2, getThoughtPct(row))"
+            :value="getThoughtPct(row)"
           />
 
           <UiProgress
             v-else
-            :value="row.stats.groundingCount > 0 ? Math.max(8, Math.round((row.stats.groundingCount / maxGrounding) * 100)) : 2"
+            kind="meter"
+            :label="`${row.title} 联网溯源相对占比`"
+            :value="(row.stats.groundingCount / maxGrounding) * 100"
           />
         </div>
 

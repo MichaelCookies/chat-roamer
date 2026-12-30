@@ -226,14 +226,17 @@ export function createDesktopUpdaterController(
       });
 
       activeUpdater.on("download-progress", (progress: ProgressInfo) => {
-        const pct = Number.isFinite(progress.percent)
+        // 尚无总量时，传输库也可能报告 0；不要把等待误报成已知的零进度。
+        const total = Number.isFinite(progress.total) && progress.total > 0 ? progress.total : 0;
+        const transferred = Number.isFinite(progress.transferred) ? Math.max(0, progress.transferred) : 0;
+        const pct = total > 0 && Number.isFinite(progress.percent)
           ? Math.max(0, Math.min(100, Math.round(progress.percent)))
-          : 0;
+          : null;
         patchState({
           status: "downloading",
           progressPercent: pct,
-          transferredBytes: Math.max(0, Number(progress.transferred) || 0),
-          totalBytes: Math.max(0, Number(progress.total) || 0),
+          transferredBytes: transferred,
+          totalBytes: total,
           bytesPerSecond: Math.max(0, Number(progress.bytesPerSecond) || 0),
           errorMessage: null,
         });
@@ -396,7 +399,7 @@ export function createDesktopUpdaterController(
     const updater = ensureUpdater();
     patchState({
       status: "downloading",
-      progressPercent: 0,
+      progressPercent: null,
       transferredBytes: 0,
       totalBytes: 0,
       bytesPerSecond: 0,

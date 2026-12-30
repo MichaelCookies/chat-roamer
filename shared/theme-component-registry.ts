@@ -68,6 +68,8 @@ export const FORBIDDEN_BUSINESS_PRIMITIVE_CLASSES = [
   "ui-progress",
   "ui-progress-track",
   "ui-progress-fill",
+  "ui-progress-segments",
+  "ui-progress-segment",
   "ui-alert",
   "ui-dialog",
   "ui-dialog-surface",
@@ -276,6 +278,9 @@ export const THEME_COMPONENT_REGISTRY = {
       "--sys-surface-container-low",
       "--craft-input-fill",
     ],
+    uiContractVars: [
+      "--ui-search-dialog-radius",
+    ],
   },
   textarea: {
     id: "textarea",
@@ -303,6 +308,17 @@ export const THEME_COMPONENT_REGISTRY = {
       size: ["sm", "md"],
     },
     tokens: ["--sys-primary", "--sys-on-primary", "--sys-outline"],
+    uiContractVars: [
+      "--ui-switch-width",
+      "--ui-switch-height",
+      "--ui-switch-sm-width",
+      "--ui-switch-sm-height",
+      "--ui-switch-border-width",
+      "--ui-switch-bg",
+      "--ui-switch-outline",
+      "--ui-switch-thumb",
+      "--ui-switch-rest-scale",
+    ],
   },
   stepper: {
     id: "stepper",
@@ -471,15 +487,25 @@ export const THEME_COMPONENT_REGISTRY = {
     id: "progress",
     vueComponentName: "UiProgress",
     category: "feedback",
-    slots: ["root", "track", "fill", "stop"],
+    slots: ["root", "track", "fill", "stop", "segment"],
     variants: {
       tone: ["primary", "secondary", "tertiary"],
+      kind: ["progress", "meter", "segments"],
     },
     tokens: [
       "--sys-primary",
       "--sys-secondary",
       "--sys-tertiary",
       "--sys-progress-track-height",
+    ],
+    uiContractVars: [
+      "--ui-progress-fill-height",
+      "--ui-meter-height",
+      "--ui-meter-secondary",
+      "--ui-progress-gap",
+      "--ui-progress-stop-size",
+      "--ui-progress-track-bg",
+      "--ui-progress-radius",
     ],
   },
   alert: {
@@ -545,11 +571,15 @@ export const THEME_COMPONENT_REGISTRY = {
     id: "spinner",
     vueComponentName: "UiSpinner",
     category: "feedback",
-    slots: ["root", "ring"],
+    slots: ["root", "ring", "shape"],
     variants: {
       size: ["inline", "default"],
     },
     tokens: ["--sys-primary"],
+    uiContractVars: [
+      "--ui-spinner-size",
+      "--ui-spinner-inline-size",
+    ],
   },
   dialog: {
     id: "dialog",

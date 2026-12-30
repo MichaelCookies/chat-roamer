@@ -22,6 +22,7 @@ export type LightTarget = typeof LIGHT_TARGETS[number];
 export interface ThemeCapabilities {
   iconSet?: ThemeIconSetId;
   menuIndicator?: "bar" | "check";
+  loadingIndicator?: "ring" | "morph";
   pointLight?: boolean;
   pointLightTargets?: readonly LightTarget[];
   cardHover?: "overlay" | "surface";
@@ -156,6 +157,29 @@ const sharedDefaults: Record<SharedKey, string> = {
   "--ui-chip-active-bg": "var(--sys-primary)",
   "--ui-chip-active-color": "var(--sys-on-primary)",
   "--ui-chip-active-border-color": "var(--sys-primary)",
+  "--ui-progress-fill-height": "max(4px, var(--sys-progress-track-height))",
+  "--ui-meter-height": "6px",
+  "--ui-meter-secondary": "color-mix(in srgb, var(--sys-secondary) 64%, var(--sys-surface))",
+  "--ui-progress-gap": "0px",
+  "--ui-progress-stop-size": "0px",
+  "--ui-progress-track-bg": "color-mix(in srgb, var(--sys-on-surface) 22%, transparent)",
+  "--ui-progress-radius": "var(--sys-shape-full)",
+  "--ui-spinner-size": "32px",
+  "--ui-spinner-inline-size": "16px",
+  "--ui-switch-width": "40px",
+  "--ui-switch-height": "20px",
+  "--ui-switch-sm-width": "34px",
+  "--ui-switch-sm-height": "18px",
+  "--ui-switch-border-width": "1px",
+  "--ui-switch-bg": "transparent",
+  "--ui-switch-outline": "color-mix(in srgb, var(--sys-on-surface) 44%, transparent)",
+  "--ui-switch-thumb": "color-mix(in srgb, var(--sys-on-surface) 62%, transparent)",
+  "--ui-switch-rest-scale": "1",
+  "--ui-search-dialog-radius": "var(--sys-search-radius)",
+  "--ui-search-trigger-bg": "var(--ui-field-bg)",
+  "--ui-search-trigger-border": "var(--sys-border-width) solid var(--ui-field-border-color)",
+  "--ui-search-trigger-height": "34px",
+  "--ui-search-trigger-radius": "var(--sys-search-radius)",
   "--ui-field-radius": "var(--sys-control-radius)",
   "--ui-field-border-color": "color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
   "--ui-field-border-bottom-color": "var(--sys-outline)",
@@ -318,6 +342,19 @@ function isValue(key: string, value: string): boolean {
   if (/^(?:--ui-(?:icon-btn(?:-sm)?-size|split-(?:gap|height|trailing-width)|chip-min-height|badge-padding-x|checkbox-size|checkbox-border-width|checkbox-check-inset|radio-border-width|radio-checked-border-width))$/.test(key)) {
     return isPixels(value, 0, 128);
   }
+  if (key === "--ui-spinner-size") return isPixels(value, 20, 64);
+  if (key === "--ui-spinner-inline-size") return isPixels(value, 12, 20);
+  if (key === "--ui-meter-height") return isPixels(value, 1, 16);
+  if (key === "--ui-progress-fill-height") return isPixels(value, 1, 16) || value === "var(--sys-progress-track-height)";
+  if (key === "--ui-progress-gap" || key === "--ui-progress-stop-size") return isPixels(value, 0, 8);
+  if (key === "--ui-search-trigger-height") return isPixels(value, 28, 44);
+  if (key === "--ui-switch-width") return isPixels(value, 36, 60);
+  if (key === "--ui-switch-height") return isPixels(value, 18, 30);
+  if (key === "--ui-switch-sm-width") return isPixels(value, 30, 48);
+  if (key === "--ui-switch-sm-height") return isPixels(value, 16, 24);
+  if (key === "--ui-switch-border-width") return isPixels(value, 0, 2);
+  if (key === "--ui-switch-rest-scale") return /^(?:0\.[6-9]\d?|1)$/.test(value);
+  if (key.startsWith("--ui-search-") && key.endsWith("-radius") && value === "var(--sys-search-radius)") return true;
   if (key === "--ui-action-back-size") return isPixels(value, 28, 44);
   if (key === "--ui-rail-indicator-width") return isPixels(value, 0, 5);
   if (key === "--ui-light-size" || key === "--ui-light-rim-size") return isPixels(value, 16, 240);
@@ -412,6 +449,7 @@ export function validateCapabilities(raw: unknown): ThemeCapabilities | undefine
       }
       out.pointLightTargets = [...value];
     } else if (key === "menuIndicator" && (value === "bar" || value === "check")) out.menuIndicator = value;
+    else if (key === "loadingIndicator" && (value === "ring" || value === "morph")) out.loadingIndicator = value;
     else if (key === "cardHover" && (value === "overlay" || value === "surface")) out.cardHover = value;
     else throw new Error(`capabilities.${key} 不是已登记的能力或取值`);
   }

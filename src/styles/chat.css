@@ -107,11 +107,6 @@
     padding: 0 10px 8px;
     flex-shrink: 0;
   }
-  .reader-outline-input {
-    height: 32px;
-    line-height: 30px;
-    font-size: 12.5px;
-  }
   .reader-outline-list {
     padding: 4px 8px 10px;
   }

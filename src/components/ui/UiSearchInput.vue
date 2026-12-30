@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useAttrs } from "vue";
+import { ref, useAttrs } from "vue";
 import { useUiComponent } from "../../theme/useThemeComponent";
 
 defineOptions({ inheritAttrs: false });
@@ -32,13 +32,6 @@ const uiAttrs = useUiComponent("search-input", () => ({
   variant: props.variant,
 }));
 
-const defaultClasses = computed(() => {
-  if (props.variant === "outline") return ["ui-input", "ui-input--pill", "reader-outline-input"];
-  if (props.variant === "dialog") return ["ui-input"];
-  if (props.variant === "header") return ["ui-input", "ui-input--pill"];
-  return ["ui-input", "ui-input--pill"];
-});
-
 function onInput(event: Event) {
   emit("update:modelValue", (event.target as HTMLInputElement).value);
 }
@@ -63,7 +56,8 @@ defineExpose({ inputEl: inputRef, focus, select });
     :value="modelValue"
     :placeholder="placeholder"
     :disabled="disabled"
-    :class="[defaultClasses, inputClass, attrs.class]"
+    class="ui-input ui-search-input"
+    :class="[{ 'ui-input--pill': variant !== 'dialog' }, inputClass]"
     @input="onInput"
   />
 </template>

@@ -29,6 +29,7 @@
     "full": "9999px"
   },
   "capabilities": {
+    "loadingIndicator": "ring",
     "iconSet": "fluent",
     "menuIndicator": "bar",
     "pointLight": false,
@@ -36,6 +37,8 @@
   },
   "ui": {
     "shared": {
+      "--ui-progress-stop-size": "0px",
+      "--ui-progress-gap": "0px",
       "--ui-dock-bar-radius": "var(--sys-flyout-radius)",
       "--ui-dock-bar-backdrop": "blur(var(--sys-backdrop-blur)) saturate(165%)",
       "--ui-dialog-radius": "var(--sys-flyout-radius)",
