@@ -280,9 +280,12 @@ export function compileDeclarativeThemePack(
   if (
     rawColorSystem !== undefined &&
     rawColorSystem !== "default" &&
-    rawColorSystem !== "custom"
+    rawColorSystem !== "custom" &&
+    rawColorSystem !== "fluent" &&
+    rawColorSystem !== "tonal" &&
+    rawColorSystem !== "flat"
   ) {
-    throw new Error('colorSystem 仅允许 "default" 或 "custom"');
+    throw new Error('colorSystem 仅允许 default、custom、fluent、tonal 或 flat');
   }
 
   const hasSchemesArray = obj.schemes !== undefined;

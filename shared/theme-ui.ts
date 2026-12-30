@@ -2,10 +2,9 @@ import { assertAllowedKeys, assertPlainObject } from "./theme-fields";
 import { SYSTEM_COLOR_KEYS, type UiContractModeVarKey, type UiContractSharedVarKey } from "./theme-contract";
 
 // 只为已经迁移的组件开放输入。输出契约的其余变量不是主题包的写入权限。
-type ControlKey = `--ui-${"light" | "action" | "rail" | "dock-bar" | "btn" | "dock-btn" | "dialog" | "confirm" | "menu" | "select" | "flyout" | "segmented" | "card" | "selectable"}-${string}`;
-type SharedKey = Exclude<Extract<UiContractSharedVarKey, ControlKey>,
+type SharedKey = Exclude<UiContractSharedVarKey,
   "--ui-menu-check-display" | "--ui-rail-width" | "--ui-rail-item-radius" | "--ui-rail-indicator-display">;
-type ModeKey = Extract<UiContractModeVarKey, ControlKey>;
+type ModeKey = UiContractModeVarKey;
 export interface ThemeUi {
   shared: Partial<Record<SharedKey, string>>;
   light: Partial<Record<ModeKey, string>>;
@@ -116,6 +115,65 @@ const sharedDefaults: Record<SharedKey, string> = {
   "--ui-segmented-item-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 4.5%, transparent)",
   "--ui-segmented-item-active-color": "var(--sys-on-surface)",
   "--ui-segmented-item-active-shadow": "0 1px 3px color-mix(in srgb, var(--sys-scrim) 10%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--sys-on-surface) 6%, transparent)",
+  "--ui-focus-outline-color": "var(--sys-primary)",
+  "--ui-focus-shadow": "none",
+  "--ui-icon-btn-size": "40px",
+  "--ui-icon-btn-sm-size": "36px",
+  "--ui-split-gap": "2px",
+  "--ui-split-height": "40px",
+  "--ui-split-trailing-width": "40px",
+  "--ui-split-leading-radius": "999px 4px 4px 999px",
+  "--ui-split-trailing-radius": "4px 999px 999px 4px",
+  "--ui-split-inner-hover-radius": "10px",
+  "--ui-split-inner-active-radius": "14px",
+  "--ui-badge-radius": "var(--sys-shape-full)",
+  "--ui-badge-padding-x": "9px",
+  "--ui-badge-font-size": "13px",
+  "--ui-badge-weight": "var(--sys-weight-label)",
+  "--ui-badge-primary-bg": "var(--sys-primary-container)",
+  "--ui-badge-primary-color": "var(--sys-on-primary-container)",
+  "--ui-badge-secondary-bg": "var(--sys-secondary-container)",
+  "--ui-badge-secondary-color": "var(--sys-on-secondary-container)",
+  "--ui-badge-tertiary-bg": "var(--sys-tertiary-container)",
+  "--ui-badge-tertiary-color": "var(--sys-on-tertiary-container)",
+  "--ui-chip-min-height": "36px",
+  "--ui-chip-padding-x": "16px",
+  "--ui-chip-radius": "var(--sys-shape-pill-btn)",
+  "--ui-chip-bg": "var(--sys-surface-container-low)",
+  "--ui-chip-border-color": "var(--sys-outline-variant)",
+  "--ui-chip-color": "var(--sys-on-surface-variant)",
+  "--ui-chip-hover-bg": "var(--sys-surface-container-high)",
+  "--ui-chip-hover-border-color": "var(--sys-outline-variant)",
+  "--ui-chip-active-bg": "var(--sys-secondary-container)",
+  "--ui-chip-active-color": "var(--sys-on-secondary-container)",
+  "--ui-chip-active-border-color": "transparent",
+  "--ui-field-radius": "var(--sys-shape-md)",
+  "--ui-field-border-color": "var(--sys-outline-variant)",
+  "--ui-field-border-bottom-color": "var(--sys-outline-variant)",
+  "--ui-field-focus-border-color": "var(--sys-primary)",
+  "--ui-field-focus-shadow": "0 0 0 1px var(--sys-primary)",
+  "--ui-field-stepper-btn-radius": "var(--sys-shape-sm)",
+  "--ui-checkbox-size": "18px",
+  "--ui-checkbox-radius": "2px",
+  "--ui-checkbox-border-width": "2px",
+  "--ui-checkbox-border-color": "var(--sys-on-surface-variant)",
+  "--ui-checkbox-bg": "transparent",
+  "--ui-checkbox-hover-border-color": "var(--sys-on-surface)",
+  "--ui-checkbox-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 6%, transparent)",
+  "--ui-checkbox-check-inset": "1px",
+  "--ui-radio-border-width": "2px",
+  "--ui-radio-border-color": "var(--sys-on-surface-variant)",
+  "--ui-radio-bg": "transparent",
+  "--ui-radio-checked-border-width": "2px",
+  "--ui-radio-checked-bg": "transparent",
+  "--ui-radio-dot-display": "block",
+  "--ui-disclosure-radius": "var(--sys-shape-md)",
+  "--ui-disclosure-bg": "var(--sys-surface-container-low)",
+  "--ui-alert-radius": "var(--sys-shape-md)",
+  "--ui-alert-border": "0",
+  "--ui-alert-close-radius": "var(--sys-shape-full)",
+  "--ui-specular-rim": "none",
+  "--ui-ambient-glow": "none",
 };
 
 const cardSurface = "color-mix(in srgb, var(--sys-surface-container-lowest) var(--sys-card-opacity), transparent)";
@@ -155,6 +213,26 @@ const lightDefaults: Record<ModeKey, string> = {
   "--ui-selectable-bg": cardSurface,
   "--ui-selectable-hover-bg": surfaceHover,
   "--ui-selectable-selected-bg": "color-mix(in srgb, var(--sys-primary) 9%, var(--sys-surface-container-lowest))",
+  "--ui-badge-neutral-bg": "var(--sys-surface-container)",
+  "--ui-field-bg": "var(--sys-surface-container-low)",
+  "--ui-field-focus-bg": "var(--sys-surface-container-low)",
+  "--ui-disclosure-border": "1px solid color-mix(in srgb, var(--sys-outline-variant) 70%, transparent)",
+  "--ui-alert-info-bg": "var(--sys-secondary-container)",
+  "--ui-alert-info-color": "var(--sys-on-secondary-container)",
+  "--ui-alert-info-border-color": "transparent",
+  "--ui-alert-info-icon-color": "var(--sys-on-secondary-container)",
+  "--ui-alert-success-bg": "color-mix(in srgb, var(--sys-success) 15%, var(--sys-surface-container-low))",
+  "--ui-alert-success-color": "var(--sys-on-surface)",
+  "--ui-alert-success-border-color": "transparent",
+  "--ui-alert-success-icon-color": "var(--sys-success)",
+  "--ui-alert-warning-bg": "color-mix(in srgb, var(--sys-warning) 16%, var(--sys-surface-container-low))",
+  "--ui-alert-warning-color": "var(--sys-on-surface)",
+  "--ui-alert-warning-border-color": "transparent",
+  "--ui-alert-warning-icon-color": "var(--sys-warning)",
+  "--ui-alert-error-bg": "var(--sys-error-container)",
+  "--ui-alert-error-color": "var(--sys-on-error-container)",
+  "--ui-alert-error-border-color": "transparent",
+  "--ui-alert-error-icon-color": "var(--sys-on-error-container)",
 };
 const darkDefaults: Record<ModeKey, string> = {
   ...lightDefaults,
@@ -169,6 +247,26 @@ const darkDefaults: Record<ModeKey, string> = {
   "--ui-card-hover-bg": "color-mix(in srgb, var(--sys-surface-container) 88%, transparent)",
   "--ui-card-hover-border-color": "color-mix(in srgb, var(--sys-on-surface) 15%, transparent)",
   "--ui-segmented-item-active-bg": "var(--sys-surface-container-high)",
+  "--ui-badge-neutral-bg": "var(--sys-surface-container-highest)",
+  "--ui-field-bg": "var(--sys-surface-container)",
+  "--ui-field-focus-bg": "var(--sys-surface-container)",
+  "--ui-disclosure-border": "0",
+  "--ui-alert-info-bg": "var(--sys-secondary-container)",
+  "--ui-alert-info-color": "var(--sys-on-secondary-container)",
+  "--ui-alert-info-border-color": "transparent",
+  "--ui-alert-info-icon-color": "var(--sys-on-secondary-container)",
+  "--ui-alert-success-bg": "color-mix(in srgb, var(--sys-success) 18%, var(--sys-surface-container))",
+  "--ui-alert-success-color": "var(--sys-on-surface)",
+  "--ui-alert-success-border-color": "transparent",
+  "--ui-alert-success-icon-color": "var(--sys-success)",
+  "--ui-alert-warning-bg": "color-mix(in srgb, var(--sys-warning) 18%, var(--sys-surface-container))",
+  "--ui-alert-warning-color": "var(--sys-on-surface)",
+  "--ui-alert-warning-border-color": "transparent",
+  "--ui-alert-warning-icon-color": "var(--sys-warning)",
+  "--ui-alert-error-bg": "var(--sys-error-container)",
+  "--ui-alert-error-color": "var(--sys-on-error-container)",
+  "--ui-alert-error-border-color": "transparent",
+  "--ui-alert-error-icon-color": "var(--sys-on-error-container)",
 };
 
 // 每类值只允许一个封闭的语法。不能拼接选择器、额外声明、url 或其他组件的变量。
@@ -187,6 +285,9 @@ function isPixels(value: string, min: number, max: number): boolean {
 }
 function isValue(key: string, value: string): boolean {
   if (key === "--ui-rail-gap" || key === "--ui-dock-bar-gap") return isPixels(value, 0, 16);
+  if (/^(?:--ui-(?:icon-btn(?:-sm)?-size|split-(?:gap|height|trailing-width)|chip-min-height|badge-padding-x|checkbox-size|checkbox-border-width|checkbox-check-inset|radio-border-width|radio-checked-border-width))$/.test(key)) {
+    return isPixels(value, 0, 128);
+  }
   if (key === "--ui-action-back-size") return isPixels(value, 28, 44);
   if (key === "--ui-rail-indicator-width") return isPixels(value, 0, 5);
   if (key === "--ui-light-size" || key === "--ui-light-rim-size") return isPixels(value, 16, 240);
@@ -207,6 +308,13 @@ function isValue(key: string, value: string): boolean {
     return lengths.length <= (key === "--ui-menu-item-padding" ? 2 : 3) &&
       lengths.every(length => isPixels(length, 0, 48));
   }
+  if (key === "--ui-split-leading-radius" || key === "--ui-split-trailing-radius") {
+    return value.split(" ").length === 4 && value.split(" ").every(part =>
+      /^(?:0|\d{1,4}(?:\.\d+)?px|var\(--sys-(?:shape-(?:xs|sm|md|lg|xl|pill-btn|full)|control-radius|flyout-radius)\))$/.test(part),
+    );
+  }
+  if (key.endsWith("-font-size")) return isPixels(value, 8, 32);
+  if (key.endsWith("-display")) return /^(?:none|block|inline-flex)$/.test(value);
   if (key.endsWith("-radius") || key.startsWith("--ui-card-radius-")) {
     return /^(?:\d{1,4}(?:\.\d+)?px|var\(--sys-(?:shape-(?:xs|sm|md|lg|xl|pill-btn)|control-radius|flyout-radius)\))$/.test(value);
   }
@@ -216,7 +324,7 @@ function isValue(key: string, value: string): boolean {
     const px = /^(\d{1,3}(?:\.\d+)?)px$/.exec(value);
     return !!px && Number(px[1]) <= 128 && (!key.endsWith("-height") || Number(px[1]) > 0);
   }
-  if (key.endsWith("-shadow")) {
+  if (key.endsWith("-shadow") || key === "--ui-specular-rim" || key === "--ui-ambient-glow") {
     if (value === "none") return true;
     const layers = value.split(/, (?=inset |[-\d])/);
     return layers.length <= 2 && layers.every(layer => {

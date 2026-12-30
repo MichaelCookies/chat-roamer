@@ -66,7 +66,7 @@ export type ThemeSettingsLayout = "separated" | "grouped";
 export type ThemeDialogLayout = "command-bar" | "choice-confirm";
 export type ThemeFocusRingStyle = "md3-outline" | "fluent-dual-ring";
 export type ThemePackOrigin = "fallback" | "bundled" | "user";
-export type StyleColorSystemMode = "default" | "custom";
+export type StyleColorSystemMode = "default" | "custom" | "fluent" | "tonal" | "flat";
 
 export interface CraftTokens {
   surfaceStyle: SurfaceStyleId;
@@ -599,66 +599,72 @@ export function deriveFluent2CraftColors(
   };
 }
 
-export function styleDefaults(
-  styleId: SurfaceStyleId,
-  controlChrome?: ThemeControlChrome,
-) {
-  if (controlChrome === "md3") {
-    return {
-      craft: {
-        surfaceStyle: styleId,
-        surfaceMaterial: "tonal" as ThemeSurfaceMaterial,
-        controlChrome: "md3" as ThemeControlChrome,
-        navChrome: "rail-pill" as ThemeNavChrome,
-        borderWidth: 0,
-        controlRadius: 9999,
-        searchRadius: 9999,
-        flyoutRadius: 20,
-        backdropBlur: 0,
-        cardOpacity: 100,
-        specularRimStrength: 0,
-        ambientGlowStrength: 0,
-        progressTrackHeight: 10,
-        headerChrome: "elevated" as ThemeHeaderChrome,
-        turnLayout: "cards" as ThemeTurnLayout,
-        settingsLayout: "separated" as ThemeSettingsLayout,
-        dialogLayout: "command-bar" as ThemeDialogLayout,
-        focusRingStyle: "md3-outline" as ThemeFocusRingStyle,
-      },
-      shape: DEFAULT_SHAPE_SCALE,
-      state: DEFAULT_STATE_TOKENS,
-      elevation: DEFAULT_ELEVATION_TOKENS,
-      typography: DEFAULT_TYPOGRAPHY_TOKENS,
-      layout: DEFAULT_LAYOUT_TOKENS,
-      motion: DEFAULT_MOTION_SYSTEM,
-    };
-  }
+const TONAL_STYLE_DEFAULTS = {
+  craft: {
+    surfaceMaterial: "tonal" as ThemeSurfaceMaterial,
+    controlChrome: "md3" as ThemeControlChrome,
+    navChrome: "rail-pill" as ThemeNavChrome,
+    borderWidth: 0,
+    controlRadius: 9999,
+    searchRadius: 9999,
+    flyoutRadius: 20,
+    backdropBlur: 0,
+    cardOpacity: 100,
+    specularRimStrength: 0,
+    ambientGlowStrength: 0,
+    progressTrackHeight: 10,
+    headerChrome: "elevated" as ThemeHeaderChrome,
+    turnLayout: "cards" as ThemeTurnLayout,
+    settingsLayout: "separated" as ThemeSettingsLayout,
+    dialogLayout: "command-bar" as ThemeDialogLayout,
+    focusRingStyle: "md3-outline" as ThemeFocusRingStyle,
+  },
+  shape: DEFAULT_SHAPE_SCALE,
+  state: DEFAULT_STATE_TOKENS,
+  elevation: DEFAULT_ELEVATION_TOKENS,
+  typography: DEFAULT_TYPOGRAPHY_TOKENS,
+  layout: DEFAULT_LAYOUT_TOKENS,
+  motion: DEFAULT_MOTION_SYSTEM,
+};
+const FLUENT_STYLE_DEFAULTS = {
+  craft: {
+    surfaceMaterial: "mica" as ThemeSurfaceMaterial,
+    controlChrome: "fluent" as ThemeControlChrome,
+    navChrome: "rail-compact" as ThemeNavChrome,
+    borderWidth: 1,
+    controlRadius: 4,
+    searchRadius: 9999,
+    flyoutRadius: 8,
+    backdropBlur: 24,
+    cardOpacity: 74,
+    specularRimStrength: 12,
+    ambientGlowStrength: 6,
+    progressTrackHeight: 1,
+    headerChrome: "seamless" as ThemeHeaderChrome,
+    turnLayout: "bubble-stream" as ThemeTurnLayout,
+    settingsLayout: "grouped" as ThemeSettingsLayout,
+    dialogLayout: "command-bar" as ThemeDialogLayout,
+    focusRingStyle: "fluent-dual-ring" as ThemeFocusRingStyle,
+  },
+  shape: FLUENT2_SHAPE_SCALE,
+  state: DEFAULT_STATE_TOKENS,
+  elevation: FLUENT2_ELEVATION_TOKENS,
+  typography: FLUENT2_TYPOGRAPHY_TOKENS,
+  layout: FLUENT2_LAYOUT_TOKENS,
+  motion: FLUENT2_MOTION_SYSTEM,
+};
+const STYLE_DEFAULTS_BY_SYSTEM: Record<StyleColorSystemMode, typeof FLUENT_STYLE_DEFAULTS> = {
+  default: FLUENT_STYLE_DEFAULTS,
+  custom: FLUENT_STYLE_DEFAULTS,
+  fluent: FLUENT_STYLE_DEFAULTS,
+  flat: FLUENT_STYLE_DEFAULTS,
+  tonal: TONAL_STYLE_DEFAULTS,
+};
+
+export function styleDefaults(styleId: SurfaceStyleId, system: StyleColorSystemMode = "fluent") {
+  const preset = STYLE_DEFAULTS_BY_SYSTEM[system] ?? FLUENT_STYLE_DEFAULTS;
   return {
-    craft: {
-      surfaceStyle: styleId,
-      surfaceMaterial: "mica" as ThemeSurfaceMaterial,
-      controlChrome: "fluent" as ThemeControlChrome,
-      navChrome: "rail-compact" as ThemeNavChrome,
-      borderWidth: 1,
-      controlRadius: 4,
-      searchRadius: 9999,
-      flyoutRadius: 8,
-      backdropBlur: 24,
-      cardOpacity: 74,
-      specularRimStrength: 12,
-      ambientGlowStrength: 6,
-      progressTrackHeight: 1,
-      headerChrome: "seamless" as ThemeHeaderChrome,
-      turnLayout: "bubble-stream" as ThemeTurnLayout,
-      settingsLayout: "grouped" as ThemeSettingsLayout,
-      dialogLayout: "command-bar" as ThemeDialogLayout,
-      focusRingStyle: "fluent-dual-ring" as ThemeFocusRingStyle,
-    },
-    shape: FLUENT2_SHAPE_SCALE,
-    state: DEFAULT_STATE_TOKENS,
-    elevation: FLUENT2_ELEVATION_TOKENS,
-    typography: FLUENT2_TYPOGRAPHY_TOKENS,
-    layout: FLUENT2_LAYOUT_TOKENS,
-    motion: FLUENT2_MOTION_SYSTEM,
+    ...preset,
+    craft: { ...preset.craft, surfaceStyle: styleId },
   };
 }

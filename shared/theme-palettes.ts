@@ -1,3 +1,4 @@
+import { FLUENT_UI_PRESET } from "./theme-ui-presets";
 import {
   Hct,
   TonalPalette,
@@ -391,29 +392,19 @@ function mergeCraftTokens(
   override: CraftSeedSpec | undefined,
   surfaceStyle: SurfaceStyleId,
 ): CraftTokens {
-  const resolvedMaterial = override?.surfaceMaterial ?? defaults.surfaceMaterial;
-  const resolvedChrome = override?.controlChrome ?? defaults.controlChrome;
-  const defaultSpecular =
-    resolvedMaterial === "immersive" ? 28 : resolvedMaterial === "mica" ? 12 : 0;
-  const defaultAmbient =
-    resolvedMaterial === "immersive" ? 22 : resolvedMaterial === "mica" ? 6 : 0;
   return {
+    ...defaults,
     surfaceStyle,
-    surfaceMaterial: resolvedMaterial,
-    controlChrome: resolvedChrome,
-    navChrome:
-      override?.navChrome ??
-      (resolvedChrome === "md3" ? "rail-pill" : "rail-compact"),
+    navChrome: override?.navChrome ?? defaults.navChrome,
     borderWidth: override?.borderWidth ?? defaults.borderWidth,
     controlRadius: override?.controlRadius ?? defaults.controlRadius,
     searchRadius: override?.searchRadius ?? defaults.searchRadius,
     flyoutRadius: override?.flyoutRadius ?? defaults.flyoutRadius,
     backdropBlur: override?.backdropBlur ?? defaults.backdropBlur,
     cardOpacity: override?.cardOpacity ?? defaults.cardOpacity,
-    specularRimStrength: override?.specularRimStrength ?? defaultSpecular,
-    ambientGlowStrength: override?.ambientGlowStrength ?? defaultAmbient,
-    progressTrackHeight:
-      override?.progressTrackHeight ?? defaults.progressTrackHeight,
+    specularRimStrength: override?.specularRimStrength ?? defaults.specularRimStrength,
+    ambientGlowStrength: override?.ambientGlowStrength ?? defaults.ambientGlowStrength,
+    progressTrackHeight: override?.progressTrackHeight ?? defaults.progressTrackHeight,
     headerChrome: override?.headerChrome ?? defaults.headerChrome,
     turnLayout: override?.turnLayout ?? defaults.turnLayout,
     settingsLayout: override?.settingsLayout ?? defaults.settingsLayout,
@@ -439,7 +430,15 @@ export function createStylePackTemplate(
     motion?: Md3MotionSeedSpec;
   },
 ): StylePackPackage {
-  const base = styleDefaults(styleId, meta?.craft?.controlChrome);
+  const base = styleDefaults(styleId, meta?.colorSystem);
+  const uiPreset = ({ fluent: FLUENT_UI_PRESET } as Partial<Record<string, typeof FLUENT_UI_PRESET>>)[meta?.colorSystem ?? ""];
+  const ui = uiPreset || meta?.ui
+    ? {
+        shared: { ...(uiPreset?.shared ?? {}), ...(meta?.ui?.shared ?? {}) },
+        light: { ...(uiPreset?.light ?? {}), ...(meta?.ui?.light ?? {}) },
+        dark: { ...(uiPreset?.dark ?? {}), ...(meta?.ui?.dark ?? {}) },
+      }
+    : undefined;
   return {
     id: styleId,
     name: meta?.name ?? styleId,
@@ -461,7 +460,7 @@ export function createStylePackTemplate(
       ...(meta?.craft ?? {}),
       surfaceStyle: styleId,
     },
-    ui: meta?.ui,
+    ui,
     capabilities: meta?.capabilities,
     shape: { ...base.shape, ...(meta?.shape ?? {}) },
     state: { ...base.state, ...(meta?.state ?? {}) },
@@ -476,16 +475,16 @@ export function compileSchemeAgainstStylePack(
   scheme: ColorSchemeSeedSpec,
   stylePack: StylePackPackage,
 ): Md3eThemePackage {
-  const material = stylePack.craft.surfaceMaterial;
+  const paletteSystem = stylePack.colorSystem;
   let generatedLight: Md3ColorRoles;
   let generatedDark: Md3ColorRoles;
   let neutralForCraft: TonalPalette | null = null;
 
-  if (material === "tonal") {
+  if (paletteSystem === "tonal") {
     const gen = generateHctPalettes(scheme);
     generatedLight = gen.light;
     generatedDark = gen.dark;
-  } else if (material === "flat") {
+  } else if (paletteSystem === "flat") {
     const gen = generateFlatPalettes(scheme);
     generatedLight = gen.light;
     generatedDark = gen.dark;
@@ -507,7 +506,7 @@ export function compileSchemeAgainstStylePack(
   };
 
   const derivedCraft =
-    material === "tonal" || !neutralForCraft
+    paletteSystem === "tonal" || !neutralForCraft
       ? deriveMd3eCraftColors(light, dark)
       : deriveFluent2CraftColors(neutralForCraft, light, dark);
 
@@ -626,7 +625,7 @@ export function defineMd3eTheme(spec: Md3eThemeSeedSpec): Md3eThemePackage {
   const stylePack = createStylePackTemplate(styleId, {
     origin: spec.origin ?? (spec.builtin ? "bundled" : "user"),
     revision: spec.revision,
-    craft: { ...styleDefaults(styleId, "md3").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
+    craft: { ...styleDefaults(styleId, "tonal").craft, ...(spec.craft ?? {}), surfaceStyle: styleId },
     shape: spec.shape,
     state: spec.state,
     elevation: spec.elevation,

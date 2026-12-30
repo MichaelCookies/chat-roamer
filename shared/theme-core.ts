@@ -38,252 +38,29 @@ export function deriveUiContractTokens(theme: Md3eThemePackage): {
   light: Record<string, string>;
   dark: Record<string, string>;
 } {
-  const { craft } = theme;
   const controls = resolveControlTokens(theme.ui);
-  const isImmersive = craft.surfaceMaterial === "immersive";
-  const isMicaOrFlat =
-    craft.surfaceMaterial === "mica" ||
-    craft.surfaceMaterial === "flat" ||
-    isImmersive;
-  const isFluent = craft.controlChrome === "fluent";
-  const navChrome = craft.navChrome;
-  const isRailPill = navChrome === "rail-pill";
-  const isFluentFocus = craft.focusRingStyle === "fluent-dual-ring";
-  const specularPct = Math.max(0, Math.min(100, Number(craft.specularRimStrength ?? 0)));
-  const ambientPct = Math.max(0, Math.min(100, Number(craft.ambientGlowStrength ?? 0)));
-  const micaCardBg =
-    "color-mix(in srgb, var(--m3-surface-container-lowest) var(--m3-card-opacity), transparent)";
-
-  const shared: Record<string, string> = {
-    "--ui-focus-outline-color": isFluentFocus ? "var(--m3-on-surface)" : "var(--m3-primary)",
-    "--ui-focus-shadow": isFluentFocus ? "0 0 0 1px var(--m3-surface)" : "none",
-    "--ui-menu-check-display": theme.capabilities?.menuIndicator === "check" ? "inline-flex" : "none",
-    ...controls.shared,
-    "--ui-icon-btn-size": isFluent ? "32px" : "40px",
-    "--ui-icon-btn-sm-size": isFluent ? "28px" : "36px",
-    "--ui-split-gap": isFluent ? "1px" : "2px",
-    "--ui-split-height": isFluent ? "32px" : "40px",
-    "--ui-split-trailing-width": isFluent ? "32px" : "40px",
-    "--ui-split-leading-radius": isFluent
-      ? "var(--m3-control-radius) 0 0 var(--m3-control-radius)"
-      : "999px 4px 4px 999px",
-    "--ui-split-trailing-radius": isFluent
-      ? "0 var(--m3-control-radius) var(--m3-control-radius) 0"
-      : "4px 999px 999px 4px",
-    "--ui-split-inner-hover-radius": isFluent ? "0px" : "10px",
-    "--ui-split-inner-active-radius": isFluent ? "0px" : "14px",
-    "--ui-badge-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-full)",
-    "--ui-badge-padding-x": isFluent ? "8px" : "9px",
-    "--ui-badge-font-size": isFluent ? "12px" : "13px",
-    "--ui-badge-weight": isFluent ? "500" : "var(--m3-weight-label)",
-    "--ui-badge-primary-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-primary) 12%, transparent)"
-      : "var(--m3-primary-container)",
-    "--ui-badge-primary-color": isFluent ? "var(--m3-primary)" : "var(--m3-on-primary-container)",
-    "--ui-badge-secondary-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
-      : "var(--m3-secondary-container)",
-    "--ui-badge-secondary-color": isFluent
-      ? "var(--m3-on-surface-variant)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-badge-tertiary-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
-      : "var(--m3-tertiary-container)",
-    "--ui-badge-tertiary-color": isFluent
-      ? "var(--m3-on-surface-variant)"
-      : "var(--m3-on-tertiary-container)",
-    "--ui-chip-min-height": isFluent ? "30px" : "36px",
-    "--ui-chip-padding-x": isFluent ? "12px" : "16px",
-    "--ui-chip-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-pill-btn)",
-    "--ui-chip-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-surface-container-lowest) 76%, transparent)"
-      : "var(--m3-surface-container-low)",
-    "--ui-chip-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "var(--m3-outline-variant)",
-    "--ui-chip-color": isFluent ? "var(--m3-on-surface)" : "var(--m3-on-surface-variant)",
-    "--ui-chip-hover-bg": isFluent
-      ? "var(--m3-surface-container-lowest)"
-      : "var(--m3-surface-container-high)",
-    "--ui-chip-hover-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 14%, transparent)"
-      : "var(--m3-outline-variant)",
-    "--ui-chip-active-bg": isFluent ? "var(--m3-primary)" : "var(--m3-secondary-container)",
-    "--ui-chip-active-color": isFluent
-      ? "var(--m3-on-primary)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-chip-active-border-color": isFluent ? "var(--m3-primary)" : "transparent",
-    "--ui-field-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-md)",
-    "--ui-field-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 10%, transparent)"
-      : "var(--m3-outline-variant)",
-    "--ui-field-border-bottom-color": isFluent
-      ? "var(--craft-control-bottom-stroke)"
-      : "var(--m3-outline-variant)",
-    "--ui-field-focus-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 14%, transparent)"
-      : "var(--m3-primary)",
-    "--ui-field-focus-shadow": isFluent
-      ? "inset 0 -1px 0 0 var(--m3-primary)"
-      : "0 0 0 1px var(--m3-primary)",
-    "--ui-field-stepper-btn-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-sm)",
-    "--ui-checkbox-size": isFluent ? "20px" : "18px",
-    "--ui-checkbox-radius": isFluent ? "var(--m3-control-radius)" : "2px",
-    "--ui-checkbox-border-width": isFluent ? "1px" : "2px",
-    "--ui-checkbox-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 44%, transparent)"
-      : "var(--m3-on-surface-variant)",
-    "--ui-checkbox-bg": isFluent
-      ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
-      : "transparent",
-    "--ui-checkbox-hover-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 58%, transparent)"
-      : "var(--m3-on-surface)",
-    "--ui-checkbox-hover-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 5%, var(--craft-input-fill))"
-      : "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)",
-    "--ui-checkbox-check-inset": isFluent ? "2px" : "1px",
-    "--ui-radio-border-width": isFluent ? "1px" : "2px",
-    "--ui-radio-border-color": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 44%, transparent)"
-      : "var(--m3-on-surface-variant)",
-    "--ui-radio-bg": isFluent
-      ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
-      : "transparent",
-    "--ui-radio-checked-border-width": isFluent ? "5px" : "2px",
-    "--ui-radio-checked-bg": isFluent ? "var(--m3-on-primary)" : "transparent",
-    "--ui-radio-dot-display": isFluent ? "none" : "block",
-    "--ui-disclosure-radius": isMicaOrFlat ? "var(--m3-flyout-radius)" : "var(--m3-shape-md)",
-    "--ui-disclosure-bg": isMicaOrFlat ? micaCardBg : "var(--m3-surface-container-low)",
-    "--ui-alert-radius": isFluent
-      ? "var(--m3-control-radius)"
-      : isMicaOrFlat
-        ? "var(--m3-flyout-radius)"
-        : "var(--m3-shape-md)",
-    "--ui-alert-border": isMicaOrFlat ? "1px solid transparent" : "0",
-    "--ui-alert-close-radius": isFluent ? "var(--m3-control-radius)" : "var(--m3-shape-full)",
-    "--ui-rail-width": isRailPill ? "64px" : "52px",
-    "--ui-rail-item-radius": isRailPill ? "var(--sys-shape-full)" : "var(--sys-control-radius)",
-    "--ui-rail-indicator-display": isRailPill ? "none" : "block",
-    "--ui-specular-rim":
-      specularPct > 0
-        ? `inset 0 1px 0 0 color-mix(in srgb, var(--craft-elevation-highlight) ${specularPct}%, transparent)`
-        : "none",
-    "--ui-ambient-glow":
-      ambientPct > 0
-        ? `0 8px 28px -8px color-mix(in srgb, var(--m3-primary) ${ambientPct}%, transparent)`
-        : "none",
+  const navChrome = theme.craft.navChrome;
+  const specularPct = Math.max(0, Math.min(100, Number(theme.craft.specularRimStrength ?? 0)));
+  const ambientPct = Math.max(0, Math.min(100, Number(theme.craft.ambientGlowStrength ?? 0)));
+  return {
+    shared: {
+      ...controls.shared,
+      "--ui-menu-check-display": theme.capabilities?.menuIndicator === "check" ? "inline-flex" : "none",
+      "--ui-rail-width": navChrome === "rail-pill" ? "64px" : "52px",
+      "--ui-rail-item-radius": navChrome === "rail-pill" ? "var(--sys-shape-full)" : "var(--sys-control-radius)",
+      "--ui-rail-indicator-display": navChrome === "rail-pill" ? "none" : "block",
+      "--ui-specular-rim":
+        specularPct > 0
+          ? `inset 0 1px 0 0 color-mix(in srgb, var(--craft-elevation-highlight) ${specularPct}%, transparent)`
+          : controls.shared["--ui-specular-rim"],
+      "--ui-ambient-glow":
+        ambientPct > 0
+          ? `0 8px 28px -8px color-mix(in srgb, var(--sys-primary) ${ambientPct}%, transparent)`
+          : controls.shared["--ui-ambient-glow"],
+    },
+    light: { ...controls.light },
+    dark: { ...controls.dark },
   };
-
-  const light: Record<string, string> = {
-    ...controls.light,
-    "--ui-badge-neutral-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-field-bg": isFluent
-      ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
-      : "var(--m3-surface-container-low)",
-    "--ui-field-focus-bg": isFluent ? "var(--craft-input-fill)" : "var(--m3-surface-container-low)",
-    "--ui-disclosure-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent)",
-    "--ui-alert-info-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-info) 8%, var(--m3-surface-container-lowest))"
-      : "var(--m3-secondary-container)",
-    "--ui-alert-info-color": isMicaOrFlat
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-alert-info-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 9%, transparent)"
-      : "transparent",
-    "--ui-alert-info-icon-color": isMicaOrFlat
-      ? "var(--m3-info)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-alert-success-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-success) 10%, var(--m3-surface-container-lowest))"
-      : "color-mix(in srgb, var(--m3-success) 15%, var(--m3-surface-container-low))",
-    "--ui-alert-success-color": "var(--m3-on-surface)",
-    "--ui-alert-success-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-success) 28%, transparent)"
-      : "transparent",
-    "--ui-alert-success-icon-color": "var(--m3-success)",
-    "--ui-alert-warning-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-warning) 11%, var(--m3-surface-container-lowest))"
-      : "color-mix(in srgb, var(--m3-warning) 16%, var(--m3-surface-container-low))",
-    "--ui-alert-warning-color": "var(--m3-on-surface)",
-    "--ui-alert-warning-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-warning) 28%, transparent)"
-      : "transparent",
-    "--ui-alert-warning-icon-color": "var(--m3-warning)",
-    "--ui-alert-error-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-error) 10%, var(--m3-surface-container-lowest))"
-      : "var(--m3-error-container)",
-    "--ui-alert-error-color": isMicaOrFlat
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-error-container)",
-    "--ui-alert-error-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-error) 26%, transparent)"
-      : "transparent",
-    "--ui-alert-error-icon-color": isMicaOrFlat
-      ? "var(--m3-error)"
-      : "var(--m3-on-error-container)",
-  };
-
-  const dark: Record<string, string> = {
-    ...controls.dark,
-    "--ui-badge-neutral-bg": isFluent
-      ? "color-mix(in srgb, var(--m3-on-surface) 6%, transparent)"
-      : "var(--m3-surface-container-highest)",
-    "--ui-field-bg": isFluent
-      ? "color-mix(in srgb, var(--craft-input-fill) 86%, transparent)"
-      : "var(--m3-surface-container)",
-    "--ui-field-focus-bg": isFluent ? "var(--craft-input-fill)" : "var(--m3-surface-container)",
-    "--ui-disclosure-border": isMicaOrFlat
-      ? "1px solid color-mix(in srgb, var(--m3-on-surface) 8%, transparent)"
-      : "0",
-    "--ui-alert-info-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-info) 13%, var(--m3-surface-container))"
-      : "var(--m3-secondary-container)",
-    "--ui-alert-info-color": isMicaOrFlat
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-alert-info-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-on-surface) 11%, transparent)"
-      : "transparent",
-    "--ui-alert-info-icon-color": isMicaOrFlat
-      ? "var(--m3-info)"
-      : "var(--m3-on-secondary-container)",
-    "--ui-alert-success-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-success) 15%, var(--m3-surface-container))"
-      : "color-mix(in srgb, var(--m3-success) 18%, var(--m3-surface-container))",
-    "--ui-alert-success-color": "var(--m3-on-surface)",
-    "--ui-alert-success-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-success) 30%, transparent)"
-      : "transparent",
-    "--ui-alert-success-icon-color": "var(--m3-success)",
-    "--ui-alert-warning-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-warning) 15%, var(--m3-surface-container))"
-      : "color-mix(in srgb, var(--m3-warning) 18%, var(--m3-surface-container))",
-    "--ui-alert-warning-color": "var(--m3-on-surface)",
-    "--ui-alert-warning-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-warning) 30%, transparent)"
-      : "transparent",
-    "--ui-alert-warning-icon-color": "var(--m3-warning)",
-    "--ui-alert-error-bg": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-error) 15%, var(--m3-surface-container))"
-      : "var(--m3-error-container)",
-    "--ui-alert-error-color": isMicaOrFlat
-      ? "var(--m3-on-surface)"
-      : "var(--m3-on-error-container)",
-    "--ui-alert-error-border-color": isMicaOrFlat
-      ? "color-mix(in srgb, var(--m3-error) 30%, transparent)"
-      : "transparent",
-    "--ui-alert-error-icon-color": isMicaOrFlat
-      ? "var(--m3-error)"
-      : "var(--m3-on-error-container)",
-  };
-
-  return { shared, light, dark };
 }
 
 function serializeVarMap(map: Readonly<Record<string, string>>): string {

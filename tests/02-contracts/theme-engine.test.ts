@@ -14,6 +14,8 @@ import {
   builtinStylePacks,
   builtinThemes,
   compileThemeCss,
+  compileThemeTokenPayload,
+  fallbackTheme,
   fallbackStylePack,
   fluentWindowsBlueTheme,
   resolveCounterpartThemeId,
@@ -306,4 +308,36 @@ test("Theme HAL 依赖倒置：宿主不再加载特定风格样式表，契约�
     !pickerVue.includes("ui-menu-surface md3e-model-grouped-menu"),
     "ModelConfigPicker.vue 外层定位壳 .md3e-model-grouped-menu 不得混挂视觉表面类 .ui-menu-surface",
   );
+});
+
+test("运行时组件契约只消费 ui 声明，不再从 surfaceMaterial/controlChrome 推导控件表现", () => {
+  const make = (surfaceMaterial: "mica" | "tonal", controlChrome: "fluent" | "md3") =>
+    compileThemeTokenPayload({
+      ...fallbackTheme,
+      craft: {
+        ...fallbackTheme.craft,
+        surfaceMaterial,
+        controlChrome,
+        specularRimStrength: 0,
+        ambientGlowStrength: 0,
+      },
+      ui: {
+        shared: {
+          ...fallbackTheme.ui?.shared,
+          "--ui-badge-radius": "7px",
+          "--ui-field-radius": "9px",
+          "--ui-chip-radius": "11px",
+        },
+        light: { ...fallbackTheme.ui?.light },
+        dark: { ...fallbackTheme.ui?.dark },
+      },
+    });
+
+  const fluent = make("mica", "fluent");
+  const material = make("tonal", "md3");
+  for (const key of ["--ui-badge-radius", "--ui-field-radius", "--ui-chip-radius"] as const) {
+    assert.equal(fluent.shared[key], material.shared[key]);
+  }
+  assert.equal(fluent.light["--ui-alert-info-bg"], material.light["--ui-alert-info-bg"]);
+  assert.equal(fluent.dark["--ui-alert-error-bg"], material.dark["--ui-alert-error-bg"]);
 });

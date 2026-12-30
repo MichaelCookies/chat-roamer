@@ -10,6 +10,7 @@ import {
   type StylePackSummary,
   type SurfaceStyleId,
 } from "./theme-core";
+import { FLUENT_UI_PRESET } from "./theme-ui-presets";
 import { PRODUCT } from "./product";
 
 export const DEFAULT_SURFACE_STYLE: SurfaceStyleId = "default";
@@ -42,7 +43,8 @@ export const fallbackStylePack: StylePackPackage = createStylePackTemplate(
     name: "Default",
     description: "",
     defaultThemeId: DEFAULT_THEME_ID,
-    colorSystem: "custom",
+    colorSystem: "fluent",
+    ui: FLUENT_UI_PRESET,
     origin: "fallback",
     revision: 1,
   },
