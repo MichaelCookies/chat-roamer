@@ -355,6 +355,19 @@ export const UI_CONTRACT_SHARED_VARS = [
   "--ui-dock-bar-backdrop",
   "--ui-specular-rim",
   "--ui-ambient-glow",
+  "--ui-release-inline-close-display",
+  "--ui-release-floating-close-display",
+  "--ui-release-close-radius",
+  "--ui-release-badge-radius",
+  "--ui-release-action-height",
+  "--ui-release-action-radius",
+  "--ui-release-action-bg",
+  "--ui-release-action-border",
+  "--ui-release-action-border-bottom",
+  "--ui-release-action-hover-bg",
+  "--ui-release-action-active-bg",
+  "--ui-release-action-active-border-bottom",
+  "--ui-release-action-active-color",
 ] as const;
 
 export const UI_CONTRACT_MODE_VARS = [

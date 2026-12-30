@@ -575,20 +575,20 @@
     display: none;
   }
   @media (min-width: 660px) {
-    html[data-control-chrome="fluent"] .release-notes-inline-close {
-      display: none;
+    .release-notes-inline-close {
+      display: var(--ui-release-inline-close-display);
     }
-    html[data-control-chrome="fluent"] .release-notes-floating-close {
+    .release-notes-floating-close {
       position: absolute;
       top: 0;
       left: calc(100% + 10px);
       width: 40px;
       height: 40px;
       padding: 0;
-      display: inline-flex;
+      display: var(--ui-release-floating-close-display);
       align-items: center;
       justify-content: center;
-      border-radius: var(--m3-flyout-radius);
+      border-radius: var(--ui-release-close-radius);
       border: 1px solid color-mix(in srgb, var(--m3-on-surface) 11%, transparent);
       background-color: var(--m3-surface);
       color: var(--m3-on-surface);
@@ -596,10 +596,10 @@
       cursor: pointer;
       transition: background-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
     }
-    html[data-control-chrome="fluent"][data-theme-variant="dark"] .release-notes-floating-close {
+    [data-theme-variant="dark"] .release-notes-floating-close {
       background-color: var(--m3-surface-container);
     }
-    html[data-control-chrome="fluent"] .release-notes-floating-close:hover {
+    .release-notes-floating-close:hover {
       background-color: color-mix(in srgb, var(--m3-on-surface) 6%, var(--m3-surface));
     }
   }
@@ -637,7 +637,7 @@
     justify-content: center;
     height: 21px;
     padding: 0 7px;
-    border-radius: 6px;
+    border-radius: var(--ui-release-badge-radius);
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
@@ -648,9 +648,6 @@
   [data-theme-variant="dark"] .release-notes-badge {
     color: var(--m3-on-surface);
     background-color: color-mix(in srgb, var(--m3-on-surface) 20%, var(--m3-surface-container-high));
-  }
-  html[data-control-chrome="fluent"] .release-notes-badge {
-    border-radius: 4px;
   }
   .release-notes-item-summary {
     margin: 8px 0 0;
@@ -667,11 +664,12 @@
     justify-content: center;
     gap: 6px;
     width: 100%;
-    height: 36px;
+    height: var(--ui-release-action-height);
     padding: 0 14px;
-    border-radius: var(--m3-shape-full);
-    border: 1px solid color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 3%, var(--m3-surface-container-lowest));
+    border-radius: var(--ui-release-action-radius);
+    border: var(--ui-release-action-border);
+    border-bottom-color: var(--ui-release-action-border-bottom);
+    background-color: var(--ui-release-action-bg);
     color: var(--m3-on-surface);
     font-family: var(--app-font);
     font-size: 13.5px;
@@ -683,7 +681,7 @@
       border-color var(--m3-motion-effect-fast-duration) var(--m3-motion-effect-fast);
   }
   .release-notes-action-btn:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 7%, var(--m3-surface-container-lowest));
+    background-color: var(--ui-release-action-hover-bg);
   }
   [data-theme-variant="dark"] .release-notes-action-btn {
     background-color: color-mix(in srgb, var(--m3-on-surface) 5%, var(--m3-surface-container-high));
@@ -691,20 +689,10 @@
   [data-theme-variant="dark"] .release-notes-action-btn:hover {
     background-color: color-mix(in srgb, var(--m3-on-surface) 10%, var(--m3-surface-container-high));
   }
-  html[data-control-chrome="fluent"] .release-notes-action-btn {
-    height: 34px;
-    border-radius: var(--m3-control-radius);
-    background-color: color-mix(in srgb, var(--m3-on-surface) 2.5%, var(--m3-surface));
-    border-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
-    border-bottom-color: color-mix(in srgb, var(--m3-on-surface) 20%, transparent);
-  }
-  html[data-control-chrome="fluent"] .release-notes-action-btn:hover {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 6%, var(--m3-surface));
-  }
-  html[data-control-chrome="fluent"] .release-notes-action-btn:active {
-    background-color: color-mix(in srgb, var(--m3-on-surface) 9%, var(--m3-surface));
-    border-bottom-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
-    color: var(--m3-on-surface-variant);
+  .release-notes-action-btn:active {
+    background-color: var(--ui-release-action-active-bg);
+    border-bottom-color: var(--ui-release-action-active-border-bottom);
+    color: var(--ui-release-action-active-color);
   }
 
   /* 通用弹窗空态卡片、协作队列与引导面板语义样式（收口自业务内联外壳） */

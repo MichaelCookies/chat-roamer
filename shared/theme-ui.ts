@@ -175,6 +175,19 @@ const sharedDefaults: Record<SharedKey, string> = {
   "--ui-alert-close-radius": "var(--sys-shape-full)",
   "--ui-specular-rim": "none",
   "--ui-ambient-glow": "none",
+  "--ui-release-inline-close-display": "inline-flex",
+  "--ui-release-floating-close-display": "none",
+  "--ui-release-close-radius": "var(--sys-flyout-radius)",
+  "--ui-release-badge-radius": "6px",
+  "--ui-release-action-height": "36px",
+  "--ui-release-action-radius": "var(--sys-shape-full)",
+  "--ui-release-action-bg": "color-mix(in srgb, var(--sys-on-surface) 3%, var(--sys-surface-container-lowest))",
+  "--ui-release-action-border": "1px solid color-mix(in srgb, var(--sys-on-surface) 14%, transparent)",
+  "--ui-release-action-border-bottom": "color-mix(in srgb, var(--sys-on-surface) 14%, transparent)",
+  "--ui-release-action-hover-bg": "color-mix(in srgb, var(--sys-on-surface) 7%, var(--sys-surface-container-lowest))",
+  "--ui-release-action-active-bg": "color-mix(in srgb, var(--sys-on-surface) 9%, var(--sys-surface-container-lowest))",
+  "--ui-release-action-active-border-bottom": "color-mix(in srgb, var(--sys-on-surface) 10%, transparent)",
+  "--ui-release-action-active-color": "var(--sys-on-surface-variant)",
 };
 
 const cardSurface = "color-mix(in srgb, var(--sys-surface-container-lowest) var(--sys-card-opacity), transparent)";
